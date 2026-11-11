@@ -1,34 +1,61 @@
 # Still
 
-**A quiet Android phone, integrated with your life.**
+**A quiet Android home screen, with an assistant on your Mac.**
 
-Still is a temporary codename for a personal Android environment that helps you finish a task and put your phone away. It combines a minimal launcher, explicit app policies, and an assistant connected to your own services and preferences.
+Still is a temporary codename for a personal Android environment inspired by the simplicity of Niagara and minimalist phone. The first version focuses on functionality and leaves room to change direction.
 
-The assistant performs useful actions instead of becoming another destination: open directions, capture a thought, or choose one worthwhile thing to read in the time available.
+## Version 0.1
 
-## Status
+- Minimal text launcher with app search and long-press favorites.
+- Bottom-right action button opens the assistant.
+- Simple chat with local conversation history and recoverable request retries.
+- A Node.js companion runs queries through the logged-in Codex CLI on your Mac.
+- Private HTTPS connection through Tailscale Serve, plus a pairing token protected with Android Keystore.
+- Signed APK distribution from the companion, with an in-app update check and Android installation confirmation.
 
-Planning only. This repository contains initial product and technical documentation; there is no Android application yet. The working assumption is a personal, sideloaded setup. Device choice, backend integrations, and eventual public distribution are undecided.
+Android 13+ only. No phone-control tools, device-owner restrictions, voice input, or custom lock screen yet. The assistant answers questions; it cannot operate the phone in this version. Codex executes on the Mac, but model inference uses the configured Codex service, not a local model.
 
-## Starting point
+## Quick start
 
-Build above a maintained Android OS:
+See **[setup and updates](docs/setup.md)** for the full install, pairing, service, and signing workflow.
 
-1. A native launcher with a small set of essential apps and intentional actions.
-2. An action executor connected to Android intents and personal services.
-3. Optional device-owner management for enforced app restrictions.
+```sh
+node scripts/setup.mjs
+codex login
+node backend/server.mjs
+# In another terminal, on the Mac:
+tailscale serve --bg --https=8444 http://127.0.0.1:9137
+```
 
-Keep Android's secure lock screen initially. Consider an OS fork only after a concrete requirement exceeds supported application and device-management APIs.
+Build a personal signed release with Java 17 and Android SDK 36 installed:
 
-## Documents
+```sh
+python3 scripts/release.py
+```
 
-- [Product vision](docs/vision.md): goals, interaction principles, and boundaries.
-- [Architecture](docs/architecture.md): components, permissions, and execution model.
-- [Roadmap](docs/roadmap.md): milestones and acceptance criteria.
-- [Research and decisions](docs/research.md): platform constraints, sources, and open questions.
+Install `.local/releases/still.apk` on your phone. In Still → Settings, enter the HTTPS address from Tailscale and the contents of `.local/token`. Test the connection, then choose **Make Still your home**. Long-press an app name to add it to the home screen.
 
 ## Development
 
-The first implementation milestone is a Kotlin/Jetpack Compose launcher prototype. SDK levels, package identifier, build tooling, and backend protocol will be selected when implementation starts and the target device is known.
+The Android prototype uses Java and native Android views with no third-party runtime libraries. This keeps the initial build and permission surface small; the earlier Kotlin/Compose proposal remains an option for a later UI rewrite. The backend uses Node 22+ built-ins with no package dependencies.
 
-Do not commit credentials, private content, signing keys, or device identifiers. No open-source license has been selected.
+```sh
+node --test backend/test/*.test.mjs
+./android/gradlew -p android :app:assembleDebug :app:lintDebug
+```
+
+The debug app has a separate package (`dev.still.launcher.debug`). Only debug builds allow plain HTTP to the emulator host `10.0.2.2` or localhost. Release builds require HTTPS.
+
+With a running emulator and local companion, `python3 scripts/smoke-android.py` exercises pairing, a real Codex reply, and persisted history. It uses your Codex account and changes only the debug app's setup. See [validation](docs/validation.md).
+
+## Documents
+
+- [Setup, deployment, and OTA updates](docs/setup.md)
+- [Current API and implementation](docs/implementation.md)
+- [Validation](docs/validation.md)
+- [Product vision](docs/vision.md)
+- [Architecture proposal](docs/architecture.md)
+- [Roadmap](docs/roadmap.md)
+- [Research and platform constraints](docs/research.md)
+
+No open-source license has been selected. Keep credentials, private content, and signing keys out of Git.

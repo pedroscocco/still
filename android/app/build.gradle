@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'dev.still.launcher'
+    buildFeatures { buildConfig true }
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.still.launcher'
+        minSdk 33
+        targetSdk 36
+        versionCode = (project.findProperty('stillVersionCode') ?: '2').toInteger()
+        versionName = (project.findProperty('stillVersionName') ?: '0.1.0')
+    }
+    signingConfigs {
+        release {
+            if (System.getenv('STILL_KEYSTORE')) {
+                storeFile file(System.getenv('STILL_KEYSTORE'))
+                storePassword System.getenv('STILL_STORE_PASSWORD')
+                keyAlias 'still'
+                keyPassword System.getenv('STILL_STORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
+        release { signingConfig signingConfigs.release }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

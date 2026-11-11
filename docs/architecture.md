@@ -1,6 +1,6 @@
 # Architecture proposal
 
-Status: initial design, not implemented. Kotlin and Jetpack Compose are the proposed native client stack. Keep logical components separable; decide APK boundaries during implementation.
+Status: long-term design. Version 0.1 implements the launcher and a Mac-backed chat assistant using Java/native Android views; see [current implementation](implementation.md). Kotlin/Compose remains an option for a later UI rewrite. Device control and the integrations below are still proposals.
 
 ## Launcher
 

@@ -2,6 +2,10 @@
 
 These are scope gates, not calendar estimates.
 
+## Delivered in 0.1
+
+The user narrowed the first release to a minimal launcher and Mac/Codex chat: app list/search, favorites, assistant button, persistent chat, Tailscale connection, companion LaunchAgent installer, and signed APK update flow. See [implementation](implementation.md). Navigation, reading selection, voice, and device-owner management below remain future milestones; the original milestone 1 is not fully complete.
+
 ## 0 — Establish the target
 
 - Identify the phone model, Android version, and whether a spare device is available.
