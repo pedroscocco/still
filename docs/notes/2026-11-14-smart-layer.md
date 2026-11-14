@@ -27,3 +27,7 @@ A flat record of the idea behind Still, as Pedro described it. Not a spec; [visi
 ## In one line
 
 A no-phone: a smart layer between me and anything I'd want to do on my phone. Features come next, from here.
+
+## Notifications on my terms
+
+Still takes over all notifications, so the phone doesn't show them anymore. The assistant reads each one: if it's urgent, it comes through; if not, it waits. Then I get a summary when there's enough of a group, when the time is right, or every 30 minutes or whatever I set: "Three people messaged you on WhatsApp, nothing urgent. A bunch of emails, nothing urgent." I can decide who or what always reaches me. It gets rid of that pressure of "I need to check my phone in case someone is trying to reach me".
