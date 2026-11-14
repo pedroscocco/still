@@ -4,6 +4,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Store } from './observability.mjs';
 import { runCodex } from './runner.mjs';
 
 const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -17,22 +18,47 @@ export function validateMessages(value) {
   if (value.at(-1).role !== 'user' || size > 48000) throw new Error('Conversation is too long. Start a new chat.');
   return value.map(({ role, content }) => ({ role, content }));
 }
-async function body(req) {
+async function body(req, max = 200000) {
   let size = 0; const chunks = [];
-  for await (const chunk of req) { size += chunk.length; if (size > 200000) throw new Error('Request too large.'); chunks.push(chunk); }
+  for await (const chunk of req) { size += chunk.length; if (size > max) throw new Error('Request too large.'); chunks.push(chunk); }
   return JSON.parse(Buffer.concat(chunks).toString());
 }
-export function createServer({ token, runner = runCodex, releaseDir, ttl = 3600000 } = {}) {
+export function createServer({ token, runner = runCodex, releaseDir, dataDir, ttl = 3600000 } = {}) {
   if (!token || token.length < 32) throw new Error('A token of at least 32 characters is required.');
+  const store = dataDir ? new Store(dataDir) : null;
+  const record = (...args) => { try { store?.record(...args); } catch { console.error("Diagnostic storage failed."); } };
   const jobs = new Map(); let running = false;
   const expected = Buffer.from('Bearer '+token);
   const server = http.createServer(async (req, res) => {
     try {
       const auth = Buffer.from(req.headers.authorization || '');
       if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return json(res, 401, { error: 'Pair this phone with the companion service.' });
-      const path = new URL(req.url, 'http://localhost').pathname;
+      const url = new URL(req.url, 'http://localhost'), path = url.pathname;
+      const started=Date.now();
+      // Successful GETs are mostly chat polling; keep the trail to writes and failures.
+      if (!path.startsWith('/v1/diagnostics') && !path.startsWith('/v1/reports')) res.on('finish',()=>{ if(req.method!=='GET'||res.statusCode>=400) record('server_request',res.statusCode>=400?'error':'info',req.method+' '+path.replace(/\/v1\/jobs\/[^/]+/, '/v1/jobs/:id'),{status:res.statusCode,durationMs:Date.now()-started,requestId:typeof req.headers['x-still-request-id']==='string'?req.headers['x-still-request-id'].slice(0,80):''}); });
+      if (store && (path.startsWith('/v1/diagnostics') || path.startsWith('/v1/reports'))) {
+        try {
+          if(req.method==='POST'&&path==='/v1/diagnostics') return json(res,200,store.ingest((await body(req,600000)).events));
+          if(req.method==='GET'&&path==='/v1/diagnostics') return json(res,200,{events:store.diagnostics({device:url.searchParams.get('device'),session:url.searchParams.get('session'),after:Number(url.searchParams.get('after')||0)})});
+          if(req.method==='GET'&&path==='/v1/diagnostics/summary') return json(res,200,store.summary());
+          if(req.method==='POST'&&path==='/v1/reports') return json(res,200,store.report(await body(req,6200000)));
+          if(req.method==='GET'&&path==='/v1/reports') return json(res,200,{reports:store.list(url.searchParams.get('status'))});
+          const match=path.match(/^\/v1\/reports\/([a-zA-Z0-9_-]{1,80})(?:\/(screen|marked))?$/);
+          if(match) {
+            if(req.method==='PATCH'&&!match[2]) { const update=await body(req);const report=store.update(match[1],update.status,update.resolution);return json(res,report?200:404,report||{error:'Report not found.'}); }
+            if(req.method==='GET') {
+              const report=store.get(match[1]);if(!report)return json(res,404,{error:'Report not found.'});
+              if(!match[2])return json(res,200,report);
+              if(!report.images.includes(match[2]))return json(res,404,{error:'Image not found.'});
+              const bytes=await readFile(join(report.folder,match[2]+'.jpg'));res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store'});res.end(bytes);return;
+            }
+          }
+          return json(res,404,{error:'Not found.'});
+        } catch (e) { return e?.code ? json(res,503,{error:'Report storage unavailable on the Mac. The phone keeps unsent reports.'}) : json(res,400,{error:'Invalid report or diagnostics payload.'}); }
+      }
       for (const [id, job] of jobs) if (job.status !== 'running' && Date.now() - job.created > ttl) jobs.delete(id);
-      if (req.method === 'GET' && path === '/v1/health') return json(res, 200, { status: 'ok', version: '0.1.0', runner: 'codex' });
+      if (req.method === 'GET' && path === '/v1/health') return json(res, 200, { status: 'ok', version: '0.3.0', runner: 'codex' });
       if (req.method === 'POST' && path === '/v1/jobs') {
         let data, messages;
         try { data = await body(req); messages = validateMessages(data.messages); }
@@ -47,10 +73,10 @@ export function createServer({ token, runner = runCodex, releaseDir, ttl = 36000
         if (jobs.size >= 100) return json(res, 429, { error: 'Session capacity reached. Try later.' });
         const controller = new AbortController();
         const job = { status: 'running', created: Date.now(), input, controller };
-        jobs.set(data.id, job); running = true;
+        jobs.set(data.id, job); running = true; record('runner','info','query_started',{requestId:data.id});
         Promise.resolve().then(() => runner(messages, { signal: controller.signal })).then(answer => {
-          job.status = 'done'; job.answer = answer;
-        }).catch(() => { job.status = 'failed'; job.error = 'Codex could not answer. Check login on the Mac, then retry.'; })
+          job.status = 'done'; job.answer = answer; record('runner','info','query_completed',{requestId:data.id,durationMs:Date.now()-job.created});
+        }).catch(() => { record('runner','error','query_failed',{requestId:data.id,durationMs:Date.now()-job.created}); job.status = 'failed'; job.error = 'Codex could not answer. Check login on the Mac, then retry.'; })
           .finally(() => { running = false; });
         return json(res, 202, { id: data.id, status: job.status });
       }
@@ -71,13 +97,13 @@ export function createServer({ token, runner = runCodex, releaseDir, ttl = 36000
       json(res, 404, { error: 'Not found.' });
     } catch { if (!res.headersSent) json(res, 500, { error: 'Companion service error.' }); else res.destroy(); }
   });
-  server.requestTimeout = 15000; server.headersTimeout = 10000;
+  server.requestTimeout = 60000; // Reports with screenshots can be slow on mobile networks. server.headersTimeout = 10000;
   server.on('close', () => { for (const job of jobs.values()) job.controller.abort(); });
   return server;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const token = (await readFile(process.env.STILL_TOKEN_FILE || '.local/token', 'utf8')).trim();
-  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases' });
+  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases', dataDir: process.env.STILL_DATA_DIR || '.local/observability' });
   const port = Number(process.env.PORT || 9137);
   server.listen(port, '127.0.0.1', () => console.log(`Still companion listening on 127.0.0.1:${port}`));
   const stop = () => { server.close(); server.closeAllConnections(); };

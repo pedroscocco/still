@@ -1,5 +1,7 @@
 # Product vision
 
+The owner's raw thinking lives in [notes/](notes/), starting with [a smart layer between me and my phone](notes/2026-11-14-smart-layer.md).
+
 ## Purpose
 
 Make a capable smartphone feel like a deliberately configured tool: almost a dumb phone in daily use, with intelligence available when it removes work.

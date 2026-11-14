@@ -7,8 +7,10 @@ android {
         applicationId 'dev.still.launcher'
         minSdk 33
         targetSdk 36
-        versionCode = (project.findProperty('stillVersionCode') ?: '2').toInteger()
-        versionName = (project.findProperty('stillVersionName') ?: '0.1.0')
+        versionCode = (project.findProperty('stillVersionCode') ?: '6').toInteger()
+        versionName = (project.findProperty('stillVersionName') ?: '0.4.1')
+        // Phones and Apple Silicon emulators; keeps the speech engine to one native library.
+        ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
         release {
@@ -24,5 +26,23 @@ android {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
         release { signingConfig signingConfigs.release }
     }
+    packaging { jniLibs { useLegacyPackaging true } } // Compress the ~24 MB speech engine so OTA updates stay small.
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+// On-device speech (sherpa-onnx, Apache-2.0). Fetched at a pinned version and verified, not committed.
+def sherpaVersion = '2.0.1'
+def sherpaSha256 = '07e042d97f3a6bd5b7fe74d4eef0513dc01a714b16c15a903250095aba43a575'
+def sherpaAar = file("libs/sherpa-onnx-static-link-onnxruntime-${sherpaVersion}.aar")
+if (!sherpaAar.exists()) {
+    sherpaAar.parentFile.mkdirs()
+    def part = file("${sherpaAar}.part")
+    new URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-static-link-onnxruntime-${sherpaVersion}.aar").withInputStream { input -> part.withOutputStream { it << input } }
+    def digest = java.security.MessageDigest.getInstance('SHA-256').digest(part.bytes).encodeHex().toString()
+    if (digest != sherpaSha256) { part.delete(); throw new GradleException("sherpa-onnx AAR checksum mismatch: ${digest}") }
+    part.renameTo(sherpaAar)
+}
+dependencies {
+    implementation files(sherpaAar)
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21' // Required by sherpa-onnx's Kotlin API classes.
 }

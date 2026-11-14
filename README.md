@@ -1,19 +1,19 @@
 # Still
 
-**A quiet Android home screen, with an assistant on your Mac.**
+**A quiet Android home screen with a single-turn assistant that runs from the phone.**
 
-Still is a temporary codename for a personal Android environment inspired by the simplicity of Niagara and minimalist phone. The first version focuses on functionality and leaves room to change direction.
+Still is a temporary codename for a personal Android environment inspired by the simplicity of Niagara and minimalist phone. It favours doing one thing and getting out of the way.
 
-## Version 0.1
+## Version 0.4
 
-- Minimal text launcher with app search and long-press favorites.
-- Bottom-right action button opens the assistant.
-- Simple chat with local conversation history and recoverable request retries.
-- A Node.js companion runs queries through the logged-in Codex CLI on your Mac.
-- Private HTTPS connection through Tailscale Serve, plus a pairing token protected with Android Keystore.
-- Signed APK distribution from the companion, with an in-app update check and Android installation confirmation.
+- **Home:** time, date, weather (Open-Meteo, approximate location), and a greeting that changes with the time of day. The only control is the sound-wave assistant button; long-press anywhere for Settings.
+- **Assistant:** opens straight to a composer with the keyboard up and a talk button at the bottom. Each prompt is one turn. It either opens an app with everything pre-filled (directions in Maps, a search in Spotify or YouTube, a drafted message, a timer, an alarm, a calendar event) or shows one short answer with **Continue in ChatGPT**. There's no reply box.
+- **ChatGPT plan, no backend:** sign in with ChatGPT on the phone. Requests go directly to ChatGPT using `gpt-6.1-terra` with low reasoning, through the same sign-in and endpoint the Codex CLI uses.
+- **On-device dictation:** NVIDIA Parakeet TDT 0.6B v3 (int8) through sherpa-onnx. It handles 25 European languages, audio never leaves the phone, and the ~670 MB model downloads once.
+- **App names work offline:** typing an app's name (or "open …") launches it instantly without the model, and matching apps appear as you type. Settings → All apps is the fallback list.
+- **Mac companion** (optional, for development): signed OTA updates that install silently while Still is out of view, crash/error diagnostics, and shake-to-report with an annotated screenshot.
 
-Android 13+ only. No phone-control tools, device-owner restrictions, voice input, or custom lock screen yet. The assistant answers questions; it cannot operate the phone in this version. Codex executes on the Mac, but model inference uses the configured Codex service, not a local model.
+Android 13+ only. Actions are limited to a small validated set (see [implementation](docs/implementation.md)); Still never sends a message or books anything itself. The ChatGPT endpoint is undocumented and may change or stop working. Diagnostics cover Still only, and shake detection works only while Still is open. No device-owner restrictions or custom lock screen yet.
 
 ## Quick start
 
@@ -33,11 +33,11 @@ Build a personal signed release with Java 17 and Android SDK 36 installed:
 python3 scripts/release.py
 ```
 
-Install `.local/releases/still.apk` on your phone. In Still → Settings, enter the HTTPS address from Tailscale and the contents of `.local/token`. Test the connection, then choose **Make Still your home**. Long-press an app name to add it to the home screen.
+Install `.local/releases/still.apk` on your phone. Long-press the home screen for Settings, then choose **Sign in with ChatGPT** and **Make Still your home**. Optionally download the speech model and pair the Mac companion (HTTPS address from Tailscale plus `.local/token`) for updates and reports.
 
 ## Development
 
-The Android prototype uses Java and native Android views with no third-party runtime libraries. This keeps the initial build and permission surface small; the earlier Kotlin/Compose proposal remains an option for a later UI rewrite. The backend uses Node 22+ built-ins with no package dependencies.
+The Android app uses Java and native Android views. Its only third-party runtime library is sherpa-onnx (Apache-2.0, with the Kotlin standard library it needs) for dictation. Gradle downloads it at a pinned version with a verified checksum, so it isn't committed. The earlier Kotlin/Compose proposal remains an option for a later UI rewrite. The backend uses Node 22+ built-ins with no package dependencies.
 
 ```sh
 node --test backend/test/*.test.mjs
@@ -46,7 +46,7 @@ node --test backend/test/*.test.mjs
 
 The debug app has a separate package (`dev.still.launcher.debug`). Only debug builds allow plain HTTP to the emulator host `10.0.2.2` or localhost. Release builds require HTTPS.
 
-With a running emulator and local companion, `python3 scripts/smoke-android.py` exercises pairing, a real Codex reply, and persisted history. It uses your Codex account and changes only the debug app's setup. See [validation](docs/validation.md).
+With a running emulator, `python3 scripts/smoke-android.py` exercises the home screen, hidden settings, instant app launch, a model action, a single-turn answer, and refusal of unsafe links. It runs against a local fake of the ChatGPT stream, so it uses no quota. See [validation](docs/validation.md).
 
 ## Documents
 

@@ -2,11 +2,35 @@
 
 ## Components
 
-`android/` is a native Android application (Java 17, Android 13+, SDK 36). `MainActivity` provides Home, Apps, Settings, and Assistant views. `Api` owns authenticated HTTP, `Secrets` stores the pairing token using Android Keystore, and `Updater` delegates signed APK installation to Android.
+`android/` is a native Android application (Java 17, Android 13+, SDK 36, arm64-v8a). `MainActivity` provides Home, Assistant, Answer, Settings, and All apps views. `ChatGpt` handles ChatGPT sign-in and model requests, `Assistant` builds the single-turn request, `Actions` validates and executes tool calls, `Dictation` downloads the speech model and runs it, and `Weather` fetches current conditions. `Api` talks to the optional Mac companion, `Secrets` encrypts tokens with Android Keystore, and `Updater` installs signed APKs (automatically in `onStop`, via `PackageInstaller` with `USER_ACTION_NOT_REQUIRED`).
 
-`backend/server.mjs` is a dependency-free Node HTTP service. `backend/runner.mjs` executes a fresh `codex exec` for each turn, sending a bounded conversation over stdin and reading the final response file. All turns run on the Mac; there is no on-phone model or direct model API credential in the app.
+## Assistant on the phone
 
-An async job protocol avoids holding mobile requests open during inference. Jobs are polled, and request IDs allow retry after a connection interruption. The phone owns conversation state and sends recent complete turns; older pairs are dropped to stay within the request budget. The model is the CLI's default when user config is ignored; this first version does not expose model selection.
+Sign-in mirrors the Codex CLI's "Sign in with ChatGPT": OAuth 2.0 with PKCE (S256) against `auth.openai.com`, using the Codex public client ID and scopes `openid profile email offline_access`. `ChatGpt.beginSignIn` binds a one-shot listener on `127.0.0.1:1455` and opens the browser. The callback must carry the same random `state`. The listener only records the code; its page sends the browser back to `still://signed-in`, and `ChatGpt.finishSignIn` exchanges the code at `/oauth/token` from `onResume`, with retries. Android may block network access for a background app, so the exchange can't happen while the browser is in front (0.4.0 failed this way on the phone with `UnknownHostException`). The listener closes after one callback or 10 minutes. Access, refresh, and ID tokens are encrypted with Keystore. Access tokens refresh (JSON `grant_type=refresh_token`) within five minutes of expiry or after a 401; refresh tokens rotate. A rejected refresh signs the user out. The greeting uses the first name from the ID token unless one is set in Settings.
+
+Each prompt is a single, stateless `POST https://chatgpt.com/backend-api/codex/responses` (`stream: true`, `store: false`, `model: gpt-6.1-terra`, `reasoning.effort: low`). It sends the headers `chatgpt-account-id`, `OpenAI-Beta: responses=experimental`, and `originator: codex_cli_rs`, plus `prompt_cache_key` per device. The instructions hold the stable parts (rules, installed apps as `label: package`, deep-link patterns for known installed apps, the user's "About you" text) so they cache. The user message adds the local time. Text deltas stream onto the answer screen. The first completed function call is the action, and anything else is ignored. This endpoint is undocumented and unsupported for third-party clients; it may change, be rate-limited, or be refused.
+
+Tools (strict JSON schemas), validated in `Actions.intent` regardless of what the model says:
+
+- `open_app(package)`: must have a launcher intent; not Still itself.
+- `open_link(url, package|null)`: `ACTION_VIEW` + `BROWSABLE`. `http`, `intent`, `file`, `content`, `javascript`, `data`, `about`, `chrome`, `android-app`, and `package` schemes are refused. The link must resolve to an installed activity (optionally the given installed package). `tel:` opens the dialer and never places a call.
+- `share_text(package, text)`: `ACTION_SEND` text/plain to an installed package, at most 4,000 characters.
+- `set_timer(seconds, label|null)`, `set_alarm(hour, minute, label|null)`: `AlarmClock` intents with `SKIP_UI=false`, so the clock app shows them.
+- `add_event(title, start, end|null, location|null)`: `ACTION_INSERT` into the calendar UI for the user to save.
+
+Nothing is sent, booked, or bought automatically. An exact app name, or "open <name>", launches locally without the model. Answer screens offer **Continue in ChatGPT** (`https://chatgpt.com/?q=<prompt>`) and **Done**; there is no second turn. Diagnostics record prompt and answer lengths, tool names, target packages, timings, and HTTP statuses, never prompt or answer text.
+
+## Dictation
+
+`Dictation` uses sherpa-onnx 2.0.1 (static ONNX Runtime) with `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` at revision `ed5d7456…`. The four files (670,576,784 bytes) download with HTTP Range resume, are checked against pinned SHA-256 hashes, and then a `verified` marker is written. Recording is 16 kHz mono PCM (`VOICE_RECOGNITION` source), up to two minutes. Tap to start and tap to stop; the text is appended to the composer for editing and sending. The model starts loading when the assistant opens (about 700 MB of memory) and is released when Still leaves the screen. Debug builds accept a `debugTranscribe` WAV for tests.
+
+## Home and weather
+
+`Weather` uses the freshest last-known coarse location (or requests one), rounds it to two decimals, and calls Open-Meteo. The result is cached for 30 minutes and shown for up to three hours. Location is requested once on first launch; Settings can request it later. Greetings come in three variants per part of the day, chosen by day and two-hour block.
+
+## Mac companion
+
+`backend/server.mjs` is a dependency-free Node HTTP service, now used for OTA updates, diagnostics, and reports. Its Codex job endpoints (`/v1/jobs`, `backend/runner.mjs`) remain for older app versions but aren't used from 0.4.0.
 
 ## HTTP contract
 
@@ -17,13 +41,27 @@ All routes require `Authorization: Bearer <token>`. Responses use `Cache-Control
 - `GET /v1/jobs/<id>`: `running`, `done` with `answer`, or `failed` with a sanitized `error`. Unknown/expired jobs return 404.
 - `GET /v1/update`: versionCode, versionName, applicationId, sha256 for the published release.
 - `GET /v1/update/apk`: authenticated APK bytes.
+- `POST /v1/diagnostics`: `{ "events": [...] }`, 1–50 events. Each event keeps only known fields (id, at, kind, level, device, session, build, screen, name, detail, stack, requestId, status, durationMs); anything else is dropped. Kinds: `screen`, `action`, `network`, `error`, `crash`, `process_exit`, plus companion-generated `server_request` and `runner`. Duplicate IDs are ignored. A `crash`, any `fatal` event, or a runner failure also opens a report.
+- `GET /v1/diagnostics?device=&session=&after=`, `GET /v1/diagnostics/summary`: recent events and 24-hour error/open-report counts.
+- `POST /v1/reports`: `{ id, at, kind: bug|request|design|other, note, device, session, build, screen, events, log, screenshot?, annotated? }`. Images are base64 JPEG, max 2 MB each; resubmitting an ID returns `duplicate: true`.
+- `GET /v1/reports?status=`, `GET /v1/reports/<id>` (with events near the report's time), `GET /v1/reports/<id>/screen|marked`, `PATCH /v1/reports/<id>` `{ status: new|in_progress|done|wont_fix, resolution }`.
+
+Invalid diagnostics/reports return 400 and the phone drops them; storage failures return 503 and the phone retries.
 
 Messages must alternate user/assistant and end with user. Limits: 40 messages, 16,000 characters per message, 48,000 content characters total, 200,000 request bytes, one concurrent runner, and 100 retained jobs. Runner timeout is three minutes. Model output is capped at 128,000 bytes.
 
+## Diagnostics and reports
+
+`Diagnostics` (installed by `StillApp` before any activity) appends events to a private outbox file and uploads it on resume, after errors, and after reports. A default uncaught-exception handler writes crashes synchronously; ANRs, native crashes, and OS kills come from `ApplicationExitInfo` on the next launch. `Api` logs each request's route, status, duration, and request ID (also sent as `X-Still-Request-Id`, which the companion records). Diagnostic uploads aren't themselves logged, to avoid loops while offline. Events hold names and lengths, never chat text or tokens. Launched app package names are recorded.
+
+`Shake` detects three jolts above 2.2 g within 0.9 s while Still is in the foreground. `ReportDialog` shows the `PixelCopy` screenshot taken just before it opened, with pen/circle markup, undo, and a screenshot on/off toggle. Reports attach the last 40 events from this run and Still's own logcat lines, are saved to the outbox first, and are retried for up to seven days (20 at most).
+
+The companion stores data in `.local/observability/` (`events.json`, 14 days or 5,000 events; `reports/<id>/report.json` with `screen.jpg`/`marked.jpg`, 300 reports max). Successful GETs (chat polling) aren't logged. `node scripts/inspect.mjs summary | reports [status] | report ID | events [device] | update ID STATUS [resolution]` reads it through the local service.
+
 ## Boundaries and next steps
 
-No phone-control command channel exists yet. Responses are plain text, not executable actions. Add a typed, validated device-action protocol when a concrete action is chosen; do not interpret arbitrary assistant text as commands.
+The model can only use the tools above; new capabilities must be added as validated tools, never by interpreting free text. The assistant has no memory between prompts, no access to personal services, and no automatic send/purchase actions. Content recommendations ("something to read") currently rely on the model's general knowledge plus the "About you" text, not a library.
 
-No streaming tokens, push notifications, voice input, app blocking, work-profile apps, custom lock screen, or multi-device conversation synchronization. Favorites are alphabetically displayed. UI strings are English-only. The button is assigned to Assistant; remapping is deferred.
+No push notifications, app blocking, work-profile apps, custom lock screen, or conversation history. UI strings are English-only.
 
 Future device control must define authorization, user confirmation, execution receipts, and how to handle locked/offline phones. Device-owner enforcement remains separate from launcher visibility. A GUI Mac companion can later wrap the current service without replacing the protocol.

@@ -6,9 +6,12 @@ Read README.md and docs/implementation.md before changing the app/service protoc
 - Mac companion: `backend/`, Node 22+, no runtime package dependencies.
 - Validate backend changes with `node --test backend/test/*.test.mjs`.
 - Validate Android changes with `./android/gradlew -p android :app:assembleDebug :app:lintDebug`.
-- Real device smoke scripts consume Codex usage and clear the specified app's data; use only an emulator.
+- Smoke scripts clear the specified app's data; use only an emulator. `smoke-android.py` uses a local fake of the ChatGPT stream (debug builds only) and no quota.
+- The assistant runs on the phone (ChatGPT sign-in, `gpt-6.1-terra`). It may only act through the validated tools in `Actions.java`; add capabilities there, never by interpreting free text.
 - `.local/` contains private pairing/signing data and releases. Never print or commit secrets. Preserve the existing signing key for updates.
 - Keep the release client HTTPS-only. The companion binds to localhost behind Tailscale Serve.
 - Assistant replies are text, never device commands. Add future actions through an explicitly validated protocol.
 - Do not claim phone actions or device-owner enforcement exist until implemented and tested.
+- Bug reports and requests from the phone: in the deployed checkout (`~/code/still`), run `node scripts/inspect.mjs reports new`, then `report <id>`. Images are in `.local/observability/reports/<id>/`. Mark them with `update <id> in_progress|done|wont_fix "<resolution>"`. Reports contain private screenshots; don't copy them into Git.
 - Keep docs aligned with what is delivered; the original roadmap includes future work.
+- Work is tracked with [beans](https://github.com/hmans/beans) in `.beans/` (`beans prime` explains usage). If your task names a bean, keep its checklist current and add a `## Summary of Changes` when done.

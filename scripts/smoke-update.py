@@ -8,12 +8,12 @@ spec=importlib.util.spec_from_file_location('ui',pathlib.Path(__file__).with_nam
 ui=importlib.util.module_from_spec(spec); spec.loader.exec_module(ui)
 run,tap,type_text,tree=ui.run,ui.tap,ui.type_text,ui.tree
 url=os.environ['STILL_TEST_URL']
-run('shell','pm','clear','dev.still.launcher')
+run('shell','pm','clear','dev.still.launcher'); ui.no_prompts('dev.still.launcher')
 run('shell','am','start','-n','dev.still.launcher/.MainActivity'); time.sleep(3)
-tap('Settings'); tap('https://your-mac.ts.net:8444'); type_text(url); run('shell','input','keyevent','4')
-tap('Pairing token (leave blank to keep)'); type_text((ui.root/'.local/token').read_text().strip()); run('shell','input','keyevent','4'); tap('Save connection')
+ui.open_settings(); ui.tap_scrolling('https://your-mac.ts.net:8444'); type_text(url); run('shell','input','keyevent','4')
+tap('Pairing token (leave blank to keep)'); type_text((ui.root/'.local/token').read_text().strip()); run('shell','input','keyevent','4'); ui.tap_scrolling('Save connection')
 run('shell','appops','set','dev.still.launcher','REQUEST_INSTALL_PACKAGES','allow')
-tap('Check for update'); time.sleep(2); tap('Download')
+ui.tap_scrolling('Check for update'); time.sleep(2); tap('Download')
 for _ in range(12):
     texts=[n.get('text','').casefold() for n in tree().iter('node')]
     if 'update' in texts: tap('Update'); break

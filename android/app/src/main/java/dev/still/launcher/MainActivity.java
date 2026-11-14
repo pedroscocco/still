@@ -1,239 +1,438 @@
 package dev.still.launcher;
 
+import android.Manifest;
 import android.app.*;
 import android.app.role.RoleManager;
 import android.content.*;
-import android.content.pm.ResolveInfo;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.SensorManager;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.text.*;
 import android.view.*;
-import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import org.json.*;
+import java.io.File;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
 
+/**
+ * Home: time, date, weather, and a greeting. The only control is the assistant button; long-press anywhere
+ * for Settings. The assistant is single-turn: a prompt becomes either one short answer or one opened app.
+ */
 public class MainActivity extends Activity {
-    private final int background = Color.rgb(16,19,16), foreground = Color.rgb(235,238,229), muted = Color.rgb(153,163,148), accent = Color.rgb(212,232,178);
+    private static final int BACKGROUND = Color.rgb(16,19,16), FOREGROUND = Color.rgb(235,238,229), MUTED = Color.rgb(153,163,148), ACCENT = Color.rgb(212,232,178);
+    private static final int ASK_LOCATION = 1, ASK_MIC = 2;
+    static volatile String currentPage = "home";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private SharedPreferences prefs;
-    private LinearLayout root, chatMessages; private ScrollView chatScroll; private EditText input;
-    private TextView status; private Button send;
-    private String page = "home", pendingId = ""; private JSONArray history = new JSONArray();
-    private boolean busy = false, polling = false, destroyed = false;
-    private String draft = "";
-    private record AppEntry(String label, String component) {}
+    private SharedPreferences prefs; private LinearLayout root; private String page = "home";
+    private boolean destroyed = false, reporting = false; private Shake shake;
+    // Assistant state
+    private List<Actions.App> apps = List.of(); private Assistant running; private EditText input; private TextView status;
+    private TextView downloadLine; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private String draft = "";
 
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state); prefs = getSharedPreferences("still", 0);
-        try { history = new JSONArray(prefs.getString("chat", "[]")); } catch (Exception ignored) {}
-        pendingId = prefs.getString("pending", ""); busy = !pendingId.isEmpty();
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (!page.equals("home")) home(); });
-        home();
+        super.onCreate(state); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
+        shake = new Shake(getSystemService(SensorManager.class), this::openReport);
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (!page.equals("home")) home(); });
+        if (!handle(getIntent())) home();
     }
+
+    // ---- Building blocks ----
+
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private TextView text(String value, int size, int color) {
-        TextView view = new TextView(this); view.setText(value); view.setTextColor(color); view.setTextSize(size); view.setPadding(0, dp(8), 0, dp(8)); return view;
+        TextView view = new TextView(this); view.setText(value); view.setTextColor(color); view.setTextSize(size); view.setPadding(0, dp(6), 0, dp(6)); return view;
     }
     private Button button(String title, Runnable action) {
-        Button view = new Button(this); view.setText(title); view.setAllCaps(false); view.setTextColor(accent); view.setMinHeight(dp(48));
+        Button view = new Button(this); view.setText(title); view.setAllCaps(false); view.setTextColor(ACCENT); view.setTextSize(17); view.setMinHeight(dp(48)); view.setMinWidth(0);
+        android.util.TypedValue ripple = new android.util.TypedValue(); getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        view.setBackgroundResource(ripple.resourceId); view.setGravity(Gravity.START | Gravity.CENTER_VERTICAL); view.setPadding(0, 0, dp(12), 0);
         view.setOnClickListener(v -> action.run()); return view;
     }
     private EditText field(String hint) {
-        EditText view = new EditText(this); view.setTextColor(foreground); view.setHintTextColor(muted); view.setHint(hint); view.setTextSize(18); return view;
+        EditText view = new EditText(this); view.setTextColor(FOREGROUND); view.setHintTextColor(MUTED); view.setHint(hint); view.setTextSize(18); return view;
     }
+    private ImageButton round(int icon, int size, boolean filled, String description, Runnable action) {
+        ImageButton b = new ImageButton(this); b.setImageResource(icon); b.setContentDescription(description); b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setPadding(dp(size / 4), dp(size / 4), dp(size / 4), dp(size / 4)); style(b, filled); b.setOnClickListener(v -> action.run()); return b;
+    }
+    private void style(ImageButton b, boolean filled) {
+        GradientDrawable circle = new GradientDrawable(); circle.setShape(GradientDrawable.OVAL);
+        if (filled) circle.setColor(ACCENT); else circle.setStroke(dp(2), ACCENT);
+        b.setBackground(circle); b.setImageTintList(ColorStateList.valueOf(filled ? BACKGROUND : ACCENT));
+    }
+    private View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1)); return v; }
     private void screen(String name) {
-        if (input != null) draft = input.getText().toString(); input = null; page = name;
-        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(background);
-        root.setPadding(dp(26), dp(12), dp(26), dp(12));
+        if (input != null) draft = input.getText().toString();
+        input = null; status = null; talk = null; downloadLine = null; page = name; currentPage = name; Diagnostics.screen(name);
+        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BACKGROUND);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            {
-                var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                view.setPadding(dp(26)+bars.left, dp(12)+bars.top, dp(26)+bars.right, dp(12)+bars.bottom);
-            }
-            return insets;
+            var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            view.setPadding(dp(28) + bars.left, dp(16) + bars.top, dp(28) + bars.right, dp(16) + bars.bottom); return insets;
         });
-        getWindow().setStatusBarColor(background); getWindow().setNavigationBarColor(background);
+        getWindow().setStatusBarColor(BACKGROUND); getWindow().setNavigationBarColor(BACKGROUND);
         setContentView(root); root.requestApplyInsets();
     }
     private void heading(String title, Runnable back) {
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = text(title, 28, foreground); row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(button("Back", back)); root.addView(row);
+        row.addView(text(title, 28, FOREGROUND), new LinearLayout.LayoutParams(0, -2, 1)); row.addView(button("Back", back)); root.addView(row);
     }
-    private List<AppEntry> apps() {
-        Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<AppEntry> entries = new ArrayList<>(); Set<String> seen = new HashSet<>();
-        for (ResolveInfo info : getPackageManager().queryIntentActivities(query, 0)) {
-            if (info.activityInfo.packageName.equals(getPackageName())) continue;
-            String key = new ComponentName(info.activityInfo.packageName, info.activityInfo.name).flattenToString();
-            if (seen.add(key)) entries.add(new AppEntry(info.loadLabel(getPackageManager()).toString(), key));
-        }
-        entries.sort(Comparator.comparing(AppEntry::label, String.CASE_INSENSITIVE_ORDER)); return entries;
+    private void section(LinearLayout parent, String title) { TextView t = text(title, 13, ACCENT); t.setPadding(0, dp(26), 0, dp(2)); t.setAllCaps(true); t.setLetterSpacing(0.08f); parent.addView(t); }
+
+    // ---- Home ----
+
+    private String name() { String n = prefs.getString("name", "").trim(); return n.isEmpty() ? ChatGpt.firstName(this) : n; }
+
+    /** A few greetings per part of the day; the choice changes every couple of hours, not on every redraw. */
+    private String greeting() {
+        Calendar now = Calendar.getInstance(); int hour = now.get(Calendar.HOUR_OF_DAY); String n = name(), to = n.isEmpty() ? "" : ", " + n;
+        String[] options = hour >= 5 && hour < 12 ? new String[]{"Good morning" + to + ".", "Morning" + to + ".", n.isEmpty() ? "Hello." : "Hi " + n + "."}
+            : hour >= 12 && hour < 17 ? new String[]{"Good afternoon" + to + ".", n.isEmpty() ? "Hello." : "Hi " + n + ".", "Take it slow" + to + "."}
+            : hour >= 17 && hour < 22 ? new String[]{"Good evening" + to + ".", "Evening" + to + ".", "Time to wind down" + to + "."}
+            : new String[]{"Still up" + to + "?", "Rest well" + to + ".", "Quiet hours" + to + "."};
+        return options[(now.get(Calendar.DAY_OF_YEAR) + hour / 2) % options.length];
     }
-    private Set<String> favorites() { return new HashSet<>(prefs.getStringSet("favorites", Set.of())); }
-    private void launch(AppEntry app) {
-        try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); }
-        catch (Exception e) { toast("This app is no longer available."); }
-    }
-    private void toggle(AppEntry app) {
-        Set<String> pinned = favorites(); if (!pinned.remove(app.component)) pinned.add(app.component);
-        prefs.edit().putStringSet("favorites", pinned).apply(); if (page.equals("home")) home(); else allApps();
-    }
-    private TextView appRow(AppEntry app, boolean pinned) {
-        TextView view = text(app.label + (pinned ? "  ·" : ""), 27, foreground); view.setMinHeight(dp(58));
-        view.setOnClickListener(v -> launch(app)); view.setOnLongClickListener(v -> {
-            new AlertDialog.Builder(this).setTitle(app.label).setItems(new String[]{pinned ? "Remove from home" : "Add to home", "App info"}, (dialog, which) -> {
-                if (which == 0) toggle(app); else startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ComponentName.unflattenFromString(app.component).getPackageName())));
-            }).show(); return true;
-        }); return view;
-    }
+
     private void home() {
-        screen("home");
-        TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(54); clock.setTextColor(foreground); clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); root.addView(clock);
-        root.addView(text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, muted));
-        ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setPadding(0, dp(32), 0, 0); scroll.addView(list);
-        Set<String> pinned = favorites(); for (AppEntry app : apps()) if (pinned.contains(app.component)) list.addView(appRow(app, true));
-        if (list.getChildCount() == 0) { list.addView(text("A little room to think.", 26, foreground)); list.addView(text("Find an app below. Hold its name to keep it here.", 16, muted)); }
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout actions = new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(button("Apps", this::allApps)); actions.addView(button("Settings", this::settings));
-        View space = new View(this); actions.addView(space, new LinearLayout.LayoutParams(0, 1, 1));
-        Button assistant = button("✦", this::chat); assistant.setTextSize(28); assistant.setContentDescription("Open assistant");
-        GradientDrawable circle = new GradientDrawable(); circle.setColor(accent); circle.setCornerRadius(dp(32)); assistant.setBackground(circle); assistant.setTextColor(background);
-        actions.addView(assistant, new LinearLayout.LayoutParams(dp(60), dp(60))); root.addView(actions);
+        cancelAssistant(); screen("home");
+        root.setOnLongClickListener(v -> { settings(); return true; });
+        root.setContentDescription("Home. Long-press for settings.");
+        TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(72); clock.setTextColor(FOREGROUND);
+        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); clock.setPadding(0, dp(28), 0, 0); root.addView(clock);
+        root.addView(text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 18, MUTED));
+        TextView weather = text(Weather.cached(this), 18, MUTED); root.addView(weather);
+        if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> weather.setText(line)));
+        else if (!prefs.getBoolean("askedLocation", false)) { prefs.edit().putBoolean("askedLocation", true).apply(); requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION); }
+        root.addView(space());
+        LinearLayout bottom = new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL);
+        TextView hello = text(greeting(), 28, FOREGROUND); hello.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        bottom.addView(hello, new LinearLayout.LayoutParams(0, -2, 1));
+        bottom.addView(round(R.drawable.ic_wave, 64, true, "Open assistant", this::assistant), new LinearLayout.LayoutParams(dp(64), dp(64)));
+        root.addView(bottom);
     }
-    private void allApps() {
-        screen("apps"); heading("Apps", this::home); EditText search = field("Find an app"); search.setSingleLine(true); root.addView(search);
-        ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); scroll.addView(list); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        List<AppEntry> entries = apps(); Set<String> pinned = favorites();
-        java.util.function.Consumer<String> render = filter -> {
-            list.removeAllViews(); for (AppEntry app : entries) if (app.label.toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))) list.addView(appRow(app, pinned.contains(app.component)));
-            if (list.getChildCount() == 0) list.addView(text("No matching apps.", 18, muted));
-        }; render.accept(""); search.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s,int start,int count,int after) {} public void onTextChanged(CharSequence s,int start,int before,int count) { render.accept(s.toString()); } public void afterTextChanged(Editable e) {}
+
+    // ---- Assistant ----
+
+    private void assistant() {
+        screen("assistant"); apps = Actions.installed(this);
+        root.addView(space());
+        input = new EditText(this); input.setTextColor(FOREGROUND); input.setHintTextColor(MUTED); input.setTextSize(26); input.setBackground(null);
+        input.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); input.setHint("Ask, or open something");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        input.setHorizontallyScrolling(false); input.setMaxLines(6); input.setImeOptions(EditorInfo.IME_ACTION_GO);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)}); input.setText(draft); input.setSelection(input.length());
+        input.setOnEditorActionListener((v, action, event) -> { submit(); return true; });
+        root.addView(input);
+        LinearLayout suggestions = new LinearLayout(this); suggestions.setOrientation(LinearLayout.VERTICAL); root.addView(suggestions);
+        status = text("", 15, MUTED); root.addView(status);
+        input.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable e) {
+                suggestions.removeAllViews();
+                for (Actions.App app : Actions.match(apps, e.toString(), 3)) {
+                    TextView row = text("Open " + app.label(), 18, ACCENT); row.setMinHeight(dp(44)); row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setOnClickListener(v -> launch(app)); suggestions.addView(row);
+                }
+            }
+        });
+        root.addView(space());
+        LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER);
+        talk = round(R.drawable.ic_mic, 72, false, "Dictate", this::toggleDictation); bar.addView(talk, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        root.addView(bar);
+        if (Dictation.downloading()) showDownload();
+        // Loading takes a few seconds, so start now in case you speak; it's released when Still leaves the screen.
+        if (Dictation.ready(this)) worker.execute(() -> Dictation.load(this));
+        showKeyboard();
+    }
+    private void showKeyboard() {
+        if (input == null) return; input.requestFocus();
+        input.post(() -> { if (input != null) getWindow().getInsetsController().show(WindowInsets.Type.ime()); });
+    }
+    private void hideKeyboard() { getWindow().getInsetsController().hide(WindowInsets.Type.ime()); }
+
+    private void launch(Actions.App app) {
+        Diagnostics.action("launch_app", app.packageName()); draft = "";
+        try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); home(); }
+        catch (Exception e) { Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
+    }
+
+    private void submit() {
+        if (input == null || running != null || recorder != null || transcribing) return;
+        String prompt = input.getText().toString().trim(); if (prompt.isEmpty()) return;
+        // An app's exact name (or "open <name>") opens it instantly, offline, without the model.
+        String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
+        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { launch(app); return; }
+        if (!ChatGpt.signedIn(this)) { status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
+        Diagnostics.action("assistant_submit", prompt.length() + " chars");
+        input.setEnabled(false); status.setText("Thinking…"); hideKeyboard();
+        Assistant assistant = new Assistant(); running = assistant; long started = System.currentTimeMillis();
+        assistant.run(this, prompt, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
+            TextView answer;
+            public void text(String soFar) { ui(() -> { if (running != assistant) return; if (answer == null) answer = answerScreen(prompt); answer.setText(soFar); }); }
+            public void action(Intent intent, String description) {
+                ui(() -> {
+                    if (running != assistant) return; running = null;
+                    Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms");
+                    try { Actions.start(MainActivity.this, intent); draft = ""; home(); } catch (Exception e) { failed(e.getMessage()); }
+                });
+            }
+            public void answered(String text) {
+                ui(() -> {
+                    if (running != assistant) return; running = null; draft = "";
+                    Diagnostics.action("assistant_answer", text.length() + " chars in " + (System.currentTimeMillis() - started) + " ms");
+                    if (answer == null) answer = answerScreen(prompt); answer.setText(text);
+                });
+            }
+            public void failed(String message) {
+                ui(() -> {
+                    if (running != assistant && running != null) return; running = null;
+                    Diagnostics.error("assistant_failed", message == null ? "" : message);
+                    draft = prompt; if (!page.equals("assistant")) assistant();
+                    input.setEnabled(true); status.setText(message == null ? "Something went wrong. Try again." : message);
+                });
+            }
         });
     }
-    private Api api() throws Exception { return new Api(prefs.getString("url", ""), Secrets.read(this)); }
+
+    /** The single answer. There is no reply box: continue in ChatGPT, or go home. */
+    private TextView answerScreen(String prompt) {
+        screen("answer");
+        TextView asked = text(prompt, 16, MUTED); asked.setMaxLines(3); asked.setEllipsize(TextUtils.TruncateAt.END); asked.setPadding(0, dp(24), 0, dp(12)); root.addView(asked);
+        ScrollView scroll = new ScrollView(this); TextView answer = text("", 24, FOREGROUND); answer.setTextIsSelectable(true);
+        answer.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); answer.setLineSpacing(0, 1.15f);
+        scroll.addView(answer); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout actions = new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.addView(button("Continue in ChatGPT", () -> {
+            Diagnostics.action("continue_in_chatgpt", "");
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/?q=" + URLEncoder.encode(prompt, StandardCharsets.UTF_8)))); home(); }
+            catch (Exception e) { toast("ChatGPT couldn’t be opened."); }
+        }));
+        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1)); actions.addView(button("Done", this::home)); root.addView(actions);
+        return answer;
+    }
+    private void cancelAssistant() {
+        if (running != null) { running.cancel(); running = null; }
+        if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
+    }
+
+    // ---- Dictation ----
+
+    private void toggleDictation() {
+        if (transcribing) return;
+        if (recorder != null) { stopDictation(); return; }
+        if (!Dictation.ready(this)) { offerDownload(); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
+        try { recorder = new Dictation.Recorder(level -> ui(() -> { if (talk != null && recorder != null) { float s = 1 + level * 0.25f; talk.setScaleX(s); talk.setScaleY(s); } })); }
+        catch (Exception e) { Diagnostics.error("dictation_start", e); status.setText("The microphone isn’t available."); return; }
+        worker.execute(() -> Dictation.load(this)); // Load the model while you speak.
+        hideKeyboard(); talk.setImageResource(R.drawable.ic_stop); talk.setContentDescription("Stop dictating"); style(talk, true); status.setText("Listening…");
+    }
+    private void stopDictation() {
+        Dictation.Recorder r = recorder; recorder = null; transcribing = true;
+        talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); style(talk, false); talk.setAlpha(0.4f); status.setText("Transcribing…");
+        worker.execute(() -> {
+            String text; try { text = Dictation.transcribe(this, r.stop()); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
+            String result = text; ui(() -> { transcribing = false; insertDictation(result); });
+        });
+    }
+    private void insertDictation(String text) {
+        if (talk != null) talk.setAlpha(1f);
+        if (input == null) return;
+        if (text == null) { status.setText("Couldn’t transcribe that. Try again."); return; }
+        status.setText(text.isEmpty() ? "Didn’t catch anything." : "");
+        if (!text.isEmpty()) { String before = input.getText().toString().trim(); input.setText(before.isEmpty() ? text : before + " " + text); input.setSelection(input.length()); }
+        showKeyboard();
+    }
+    private void offerDownload() {
+        if (Dictation.downloading()) { showDownload(); return; }
+        boolean metered = getSystemService(ConnectivityManager.class).isActiveNetworkMetered();
+        new AlertDialog.Builder(this).setTitle("Download the speech model?")
+            .setMessage("Dictation runs entirely on this phone. The model is about 670 MB" + (metered ? ". You’re on a metered connection; Wi-Fi is recommended." : ", downloaded once."))
+            .setNegativeButton("Not now", null).setPositiveButton("Download", (d, w) -> startDownload()).show();
+    }
+    private void startDownload() {
+        Dictation.download(this, new Dictation.Progress() {
+            public void update(long done, long total) { ui(MainActivity.this::showDownload); }
+            public void finished(String error) { ui(() -> {
+                if (status != null) status.setText(error == null ? "Speech model ready. Tap the microphone to talk." : error);
+                if (page.equals("settings")) settings();
+            }); }
+        });
+        showDownload();
+    }
+    private void showDownload() {
+        if (!Dictation.downloading()) return; String line = "Downloading speech model… " + Dictation.downloaded() * 100 / Dictation.TOTAL_BYTES + "%";
+        if (status != null) status.setText(line); if (downloadLine != null) downloadLine.setText(line);
+    }
+
+    // ---- Settings ----
+
     private void settings() {
-        screen("settings"); heading("Settings", this::home);
-        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); scroll.addView(content); root.addView(scroll);
+        cancelAssistant(); screen("settings"); heading("Settings", this::home);
+        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        section(content, "Assistant");
+        boolean signedIn = ChatGpt.signedIn(this);
+        content.addView(text(signedIn ? "Signed in to ChatGPT as " + ChatGpt.email(this) + ". Requests use your ChatGPT plan with " + ChatGpt.MODEL + " (" + ChatGpt.EFFORT + " reasoning)."
+            : "Sign in with your ChatGPT account. Requests go straight from this phone to ChatGPT and use your plan.", 15, MUTED));
+        content.addView(button(signedIn ? "Sign out of ChatGPT" : "Sign in with ChatGPT", () -> {
+            if (ChatGpt.signedIn(this)) { ChatGpt.signOut(this); settings(); return; }
+            try { startActivity(ChatGpt.beginSignIn(this)); }
+            catch (Exception e) { Diagnostics.error("chatgpt_signin_start", e); toast("Couldn’t start sign-in. Try again."); }
+        }));
+        EditText nameField = field(ChatGpt.firstName(this).isEmpty() ? "Your name" : "Your name (" + ChatGpt.firstName(this) + ")"); nameField.setSingleLine(true); nameField.setText(prefs.getString("name", "")); content.addView(nameField);
+        EditText about = field("What should the assistant know about you? Apps you prefer, how you get around, what you like to read…");
+        about.setMinLines(3); about.setGravity(Gravity.TOP); about.setText(prefs.getString("about", "")); about.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)}); content.addView(about);
+        content.addView(button("Save", () -> { prefs.edit().putString("name", nameField.getText().toString().trim()).putString("about", about.getText().toString().trim()).apply(); toast("Saved."); }));
+
+        section(content, "Dictation");
+        content.addView(downloadLine = text(Dictation.ready(this) ? "On-device speech model ready (Parakeet v3, ~670 MB). Audio never leaves the phone."
+            : Dictation.downloading() ? "Downloading speech model… " + Dictation.downloaded() * 100 / Dictation.TOTAL_BYTES + "%"
+            : "Dictation uses an on-device model (Parakeet v3, ~670 MB, 25 languages).", 15, MUTED));
+        if (Dictation.ready(this)) content.addView(button("Delete speech model", () -> { worker.execute(() -> { Dictation.delete(this); ui(this::settings); }); }));
+        else if (!Dictation.downloading()) content.addView(button("Download speech model", this::offerDownload));
+
+        section(content, "Home");
+        if (!Weather.permitted(this)) content.addView(button("Show weather (approximate location)", () -> requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION)));
         content.addView(button("Make Still your home", () -> {
             RoleManager manager = getSystemService(RoleManager.class);
             if (manager.isRoleAvailable(RoleManager.ROLE_HOME)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 1);
             else startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         }));
-        content.addView(text("Companion on your Mac", 22, foreground));
+        content.addView(button("All apps", this::allApps));
+        content.addView(button("Android settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS))));
+
+        section(content, "Mac companion (updates and reports)");
         EditText url = field("https://your-mac.ts.net:8444"); url.setSingleLine(true); url.setInputType(17); url.setText(prefs.getString("url", "")); content.addView(url);
         EditText token = field("Pairing token (leave blank to keep)"); token.setSingleLine(true); token.setInputType(129); content.addView(token);
         content.addView(button("Save connection", () -> {
-            if (busy) { toast("Wait for the current answer before changing connection."); return; }
             try { String secret = token.getText().toString().trim(); if (secret.isEmpty()) secret = Secrets.read(this);
                 Api checked = new Api(url.getText().toString(), secret); Secrets.save(this, secret); prefs.edit().putString("url", checked.base).apply(); token.setText(""); toast("Connection saved.");
             } catch (Exception e) { toast(e.getMessage()); }
         }));
         content.addView(button("Test connection", () -> task(() -> { api().request("/v1/health", null); return "Connected to your Mac."; })));
-        content.addView(text("Keep Tailscale connected on both devices. Queries run through Codex on your Mac. Your Codex provider processes the conversation.", 15, muted));
         content.addView(button("Check for update", this::checkUpdate));
-        content.addView(button("Android settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS))));
-        content.addView(text("Still " + BuildConfig.VERSION_NAME + "\nHold an app name to pin or unpin it. Assistant is the bottom-right action.", 15, muted));
+        content.addView(button("Report a problem", this::openReport));
+        int waiting = Diagnostics.pendingReports();
+        content.addView(text("Or shake the phone anywhere in Still. Crashes, errors, and connection failures go to your Mac; prompts and answers don’t." + (waiting > 0 ? "\n" + waiting + " report" + (waiting == 1 ? "" : "s") + " waiting to send." : ""), 15, MUTED));
+        content.addView(text("Still " + BuildConfig.VERSION_NAME + ". Long-press the home screen to open Settings.", 15, MUTED));
     }
-    private void chat() {
-        screen("chat"); heading("Assistant", this::home);
-        root.addView(button("New conversation", () -> {
-            new AlertDialog.Builder(this).setTitle("Clear this conversation?").setMessage("Messages on this phone will be cleared. Any running Mac query will finish in the background.")
-                .setNegativeButton("Keep", null).setPositiveButton("Clear", (d,w) -> { busy = false; polling = false; pendingId = ""; history = new JSONArray(); draft = ""; input = null; persist(); chat(); }).show();
-        }));
-        chatScroll = new ScrollView(this); chatMessages = new LinearLayout(this); chatMessages.setOrientation(LinearLayout.VERTICAL); chatScroll.addView(chatMessages); root.addView(chatScroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        status = text(busy ? "Thinking on your Mac…" : "", 14, muted); root.addView(status);
-        LinearLayout compose = new LinearLayout(this); compose.setGravity(Gravity.BOTTOM);
-        input = field("Ask anything"); input.setMaxLines(5); input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16000)}); input.setText(draft);
-        compose.addView(input, new LinearLayout.LayoutParams(0, -2, 1)); send = button("Send", this::submit); send.setEnabled(!busy); compose.addView(send); root.addView(compose);
-        redrawChat(); if (busy) poll();
-    }
-    private void redrawChat() {
-        if (!page.equals("chat")) return; chatMessages.removeAllViews();
-        if (history.length() == 0) { chatMessages.addView(text("What’s on your mind?", 26, foreground)); chatMessages.addView(text("A direct line to your assistant. No phone actions yet.", 16, muted)); }
-        for (int i = 0; i < history.length(); i++) {
-            JSONObject m = history.optJSONObject(i); chatMessages.addView(text(m.optString("role").equals("user") ? "YOU" : "STILL", 12, accent));
-            TextView message = text(m.optString("content"), 19, foreground); message.setTextIsSelectable(true); chatMessages.addView(message);
-        }
-        chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
-    }
-    private void persist() { prefs.edit().putString("chat", history.toString()).putString("pending", pendingId).apply(); }
-    private void submit() {
-        if (busy) return;
-        String prompt = input.getText().toString().trim(); if (prompt.isEmpty()) return;
-        try { api(); } catch (Exception e) { toast("Set up your Mac connection in Settings first."); return; }
-        try {
-            history.put(new JSONObject().put("role", "user").put("content", prompt));
-            // Retain complete user/assistant pairs and leave room for this answer.
-            while (history.length() > 19 || history.toString().length() > 45000) {
-                if (history.length() <= 1) break; history.remove(0); history.remove(0);
+
+    private void allApps() {
+        screen("apps"); heading("Apps", this::settings); EditText search = field("Find an app"); search.setSingleLine(true); root.addView(search);
+        ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); scroll.addView(list); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        List<Actions.App> entries = Actions.installed(this);
+        java.util.function.Consumer<String> render = filter -> {
+            list.removeAllViews();
+            for (Actions.App app : entries) if (app.label().toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))) {
+                TextView row = text(app.label(), 24, FOREGROUND); row.setMinHeight(dp(54)); row.setOnClickListener(v -> launch(app));
+                row.setOnLongClickListener(v -> { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.packageName()))); return true; });
+                list.addView(row);
             }
-            pendingId = UUID.randomUUID().toString(); busy = true; persist(); input.setText(""); draft = "";
-            send.setEnabled(false); status.setText("Thinking on your Mac…"); redrawChat(); startRequest();
-        } catch (Exception e) { fail(e.getMessage()); }
-    }
-    private void startRequest() {
-        String id = pendingId; String messages = history.toString();
-        worker.execute(() -> {
-            try { api().request("/v1/jobs", new JSONObject().put("id", id).put("messages", new JSONArray(messages))); ui(this::poll); }
-            catch (Exception e) { ui(() -> { if (id.equals(pendingId)) connectionFailure(e.getMessage()); }); }
+            if (list.getChildCount() == 0) list.addView(text("No matching apps.", 18, MUTED));
+        };
+        render.accept(""); search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) { render.accept(s.toString()); } public void afterTextChanged(Editable e) {}
         });
     }
-    private void connectionFailure(String error) {
-        // Keep the ID for an idempotent retry if the server accepted the request before disconnection.
-        if (!page.equals("chat")) { toast(error); return; }
-        status.setText(error); send.setEnabled(true); send.setText("Retry"); send.setOnClickListener(v -> { send.setEnabled(false); status.setText("Reconnecting…"); startRequest(); });
-    }
-    private void poll() {
-        if (!busy || polling || destroyed) return; polling = true; String id = pendingId;
-        worker.execute(() -> {
-            try {
-                JSONObject result = api().request("/v1/jobs/" + id, null);
-                ui(() -> {
-                    polling = false; if (!id.equals(pendingId)) return;
-                    if (result.optString("status").equals("done")) {
-                        try { history.put(new JSONObject().put("role", "assistant").put("content", result.getString("answer"))); } catch (Exception ignored) {}
-                        busy = false; pendingId = ""; persist(); if (page.equals("chat")) chat();
-                    } else if (result.optString("status").equals("failed")) fail(result.optString("error"));
-                    else handler.postDelayed(this::poll, 1200);
-                });
-            } catch (Exception e) { ui(() -> { polling = false; if (id.equals(pendingId)) connectionFailure(e.getMessage()); }); }
-        });
-    }
-    private void fail(String error) {
-        if (history.length() > 0 && history.optJSONObject(history.length()-1).optString("role").equals("user")) {
-            draft = history.optJSONObject(history.length()-1).optString("content"); history.remove(history.length()-1);
-        }
-        busy = false; pendingId = ""; persist(); if (page.equals("chat")) { input = null; chat(); status.setText(error); } else toast(error);
-    }
+
+    // ---- Companion, updates, reports ----
+
+    private Api api() throws Exception { return new Api(prefs.getString("url", ""), Secrets.read(this)); }
     private void checkUpdate() {
         task(() -> {
             Api client = api(); JSONObject release = client.request("/v1/update", null);
             if (release.getLong("versionCode") <= BuildConfig.VERSION_CODE) return "You’re up to date.";
             if (!getPackageName().equals(release.getString("applicationId"))) return "This update is for the release app. Install the release APK first.";
             ui(() -> new AlertDialog.Builder(this).setTitle("Update to " + release.optString("versionName"))
-                .setMessage("Download from your Mac and open Android’s installer?").setNegativeButton("Later", null).setPositiveButton("Download", (d,w) -> {
+                .setMessage("Download from your Mac and install?").setNegativeButton("Later", null).setPositiveButton("Download", (d,w) -> {
                     if (!getPackageManager().canRequestPackageInstalls()) {
                         toast("Allow updates from Still, then check again."); startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+getPackageName()))); return;
                     }
-                    task(() -> { Updater.install(this, client, release); return "Update ready. Follow Android’s installation prompt."; });
+                    task(() -> { Updater.install(this, client, release); return "Installing update…"; });
                 }).show()); return "Update available.";
         });
     }
     private interface Work { String run() throws Exception; }
-    private void task(Work task) { worker.execute(() -> { try { String message = task.run(); ui(() -> toast(message)); } catch (Exception e) { ui(() -> toast(e.getMessage())); } }); }
+    private void task(Work task) { worker.execute(() -> { try { String message = task.run(); ui(() -> toast(message)); } catch (Exception e) { Diagnostics.error("task", e); ui(() -> toast(e.getMessage())); } }); }
     private void ui(Runnable action) { handler.post(() -> { if (!destroyed) action.run(); }); }
-    private void toast(String value) { Toast.makeText(this, value == null ? "Connection failed. Check Tailscale and the Mac service." : value, Toast.LENGTH_LONG).show(); }
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); home(); }
-    @Override protected void onDestroy() { destroyed = true; handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
+    private void toast(String value) { Toast.makeText(this, value == null ? "Something went wrong." : value, Toast.LENGTH_LONG).show(); }
+
+    /** Capture the screen first, so the report shows what was there rather than the report form. */
+    private void openReport() {
+        if (reporting || destroyed || isFinishing()) return; reporting = true; Diagnostics.action("report_opened", page);
+        View view = getWindow().getDecorView(); Bitmap shot = null;
+        try { if (view.getWidth() > 0 && view.getHeight() > 0) shot = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888); }
+        catch (OutOfMemoryError e) { Diagnostics.error("report_screenshot", e); }
+        if (shot == null) { showReport(null); return; }
+        Bitmap target = shot;
+        try { PixelCopy.request(getWindow(), target, result -> showReport(result == PixelCopy.SUCCESS ? target : null), handler); }
+        catch (Exception e) { Diagnostics.error("report_screenshot", e); showReport(null); }
+    }
+    private void showReport(Bitmap shot) {
+        if (destroyed || isFinishing()) { reporting = false; return; }
+        ReportDialog dialog = new ReportDialog(this, shot, page, this::toast);
+        dialog.setOnDismissListener(d -> reporting = false); dialog.show();
+    }
+
+    // ---- Lifecycle ----
+
+    /** still:// links (after ChatGPT sign-in) and, in debug builds only, test hooks. Returns true if it showed a page. */
+    private boolean handle(Intent intent) {
+        if (intent == null) return false;
+        if (intent.getData() != null && "still".equals(intent.getData().getScheme())) { settings(); return true; }
+        if (BuildConfig.DEBUG) {
+            String endpoint = intent.getStringExtra("debugResponses"); if (endpoint != null) ChatGpt.debugEndpoint = endpoint;
+            String prompt = intent.getStringExtra("debugPrompt");
+            if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
+            String wav = intent.getStringExtra("debugTranscribe");
+            if (wav != null) {
+                assistant(); transcribing = true; status.setText("Transcribing…");
+                worker.execute(() -> { String text; try { text = Dictation.transcribe(this, Dictation.readWav(new File(getFilesDir(), wav))); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
+                    String result = text; ui(() -> { transcribing = false; insertDictation(result); }); });
+                return true;
+            }
+        }
+        return false;
+    }
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+        if (code == ASK_LOCATION && granted && page.equals("home")) home();
+        if (code == ASK_LOCATION && page.equals("settings")) settings();
+        if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
+    }
+    @Override protected void onResume() {
+        super.onResume(); shake.start(); Diagnostics.flushSoon();
+        ChatGpt.finishSignIn(this, error -> ui(() -> { toast(error == null ? "Signed in to ChatGPT." : error); if (page.equals("settings")) settings(); }));
+        JSONObject ready = Updater.stagedRelease(this);
+        if (ready != null && Updater.needsConfirmation(this)) {
+            Updater.needsConfirmation(this, false);
+            new AlertDialog.Builder(this).setTitle("Still " + ready.optString("versionName") + " is ready")
+                .setMessage("Android needs you to approve this update. If Play Protect warns about it, choose \u201cInstall anyway\u201d.")
+                .setNegativeButton("Later", null).setPositiveButton("Install", (d, w) -> Updater.applyStaged(this, false)).show();
+        } else try { Updater.check(this, api()); } catch (Exception ignored) {} // Not paired with the Mac.
+    }
+    @Override protected void onPause() { shake.stop(); super.onPause(); }
+    @Override protected void onStop() {
+        super.onStop();
+        if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); if (talk != null) { talk.setImageResource(R.drawable.ic_mic); style(talk, false); } }
+        worker.execute(Dictation::release); // ~700 MB; reloads in a second or two while you speak.
+        Updater.applyStaged(this, true); // Installing restarts Still, so automatic updates wait until it's out of view.
+    }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); if (!handle(intent)) home(); }
+    @Override protected void onDestroy() { destroyed = true; cancelAssistant(); handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
 }

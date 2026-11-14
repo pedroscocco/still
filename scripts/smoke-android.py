@@ -1,46 +1,102 @@
 #!/usr/bin/env python3
-"""Exercise the debug launcher on an emulator against a running local companion."""
-import os, pathlib, re, subprocess, time, xml.etree.ElementTree as ET
-root=pathlib.Path(__file__).resolve().parent.parent
-adb=os.environ.get('ADB',str(pathlib.Path.home()/'Library/Android/sdk/platform-tools/adb'))
-serial=os.environ.get('ANDROID_SERIAL','emulator-5554')
-def run(*args): return subprocess.check_output([adb,'-s',serial,*args],text=True)
+"""Emulator smoke test for the home screen and single-turn assistant, plus UI helpers for the other smoke scripts.
+
+Uses debug-build test hooks and a local fake of the ChatGPT stream (scripts/fake-responses.mjs), so it uses
+no ChatGPT or Codex quota. Clears the debug app's data. Set STILL_TEST_DICTATION=1 to also download the
+~670 MB speech model in the emulator and transcribe a sample recording.
+"""
+import json, os, pathlib, re, subprocess, time, xml.etree.ElementTree as ET
+root = pathlib.Path(__file__).resolve().parent.parent
+adb = os.environ.get('ADB', str(pathlib.Path.home()/'Library/Android/sdk/platform-tools/adb'))
+serial = os.environ.get('ANDROID_SERIAL', 'emulator-5554')
+app = 'dev.still.launcher.debug'
+
+def run(*args): return subprocess.check_output([adb, '-s', serial, *args], text=True)
 def tree():
     for attempt in range(4):
-        run('shell','rm','-f','/sdcard/still-ui.xml')
-        run('shell','uiautomator','dump','/sdcard/still-ui.xml')
+        run('shell', 'rm', '-f', '/sdcard/still-ui.xml')
+        run('shell', 'uiautomator', 'dump', '/sdcard/still-ui.xml')
         try:
-            result=ET.fromstring(run('shell','cat','/sdcard/still-ui.xml'))
+            result = ET.fromstring(run('shell', 'cat', '/sdcard/still-ui.xml'))
             if list(result): return result
         except (subprocess.CalledProcessError, ET.ParseError): pass
         time.sleep(1)
     raise AssertionError('No UI tree')
+def texts(): return [n.get('text', '') for n in tree().iter('node')]
 def tap(label):
     for item in tree().iter('node'):
-        if item.get('text','').casefold()==label.casefold() or item.get('content-desc')==label:
-            x1,y1,x2,y2=map(int,re.findall(r'\d+',item.get('bounds')))
-            run('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2)); return
+        if item.get('text', '').casefold() == label.casefold() or item.get('content-desc') == label:
+            x1, y1, x2, y2 = map(int, re.findall(r'\d+', item.get('bounds')))
+            run('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2)); return
     raise AssertionError('Missing UI element: '+label)
-def type_text(value): run('shell','input','text',value.replace(' ','%s'))
+def tap_scrolling(label):
+    """Tap an element that may be below the fold, scrolling down to find it."""
+    for _ in range(8):
+        try: return tap(label)
+        except AssertionError: run('shell', 'input', 'swipe', '540', '1800', '540', '900', '300'); time.sleep(0.5)
+    raise AssertionError('Missing UI element: '+label)
+def no_prompts(package=app):
+    """Pre-grant location so the first-run weather prompt doesn't cover the home screen in tests."""
+    run('shell', 'pm', 'grant', package, 'android.permission.ACCESS_COARSE_LOCATION')
+def type_text(value): run('shell', 'input', 'text', value.replace(' ', '%s'))
+def top(): return run('shell', 'dumpsys', 'activity', 'activities').split('topResumedActivity=')[1].split('\n')[0]
+def start(package=app, *extras): run('shell', 'am', 'start', '-n', package+'/dev.still.launcher.MainActivity', *extras); time.sleep(2)
+def open_settings():
+    """Settings is hidden behind a long-press on the home screen."""
+    for attempt in range(3):  # A long-press right after a cold start can land before the first frame settles.
+        run('shell', 'input', 'swipe', '540', '1300', '540', '1300', '1200'); time.sleep(2)
+        if 'Settings' in texts(): return
+    raise AssertionError('long-press did not open Settings')
+
 def main():
-    run('install','-r',str(root/'android/app/build/outputs/apk/debug/app-debug.apk'))
-    run('shell','pm','clear','dev.still.launcher.debug')
-    run('shell','am','start','-n','dev.still.launcher.debug/dev.still.launcher.MainActivity')
-    time.sleep(3)
-    tap('Apps'); assert any(n.get('text')=='Find an app' for n in tree().iter('node'))
-    tap('Back'); tap('Settings'); tap('https://your-mac.ts.net:8444'); type_text('http://10.0.2.2:9137')
-    run('shell','input','keyevent','4')
-    tap('Pairing token (leave blank to keep)'); type_text((root/'.local/token').read_text().strip())
-    run('shell','input','keyevent','4'); tap('Save connection'); tap('Back'); tap('Open assistant')
-    tap('Ask anything'); type_text('Reply exactly: Connected from Android.'); tap('Send'); run('shell','input','keyevent','4')
-    for attempt in range(30):
-        ui=tree()
-        if any(n.get('text')=='Connected from Android.' for n in ui.iter('node')): break
-        time.sleep(1)
-    else: raise AssertionError('Assistant did not reply on device')
-    run('shell','am','force-stop','dev.still.launcher.debug')
-    run('shell','am','start','-n','dev.still.launcher.debug/dev.still.launcher.MainActivity'); time.sleep(1); tap('Open assistant')
-    assert any(n.get('text')=='Connected from Android.' for n in tree().iter('node'))
-    print('PASS: app list, pairing, real Codex reply, and conversation persistence after process restart.')
+    run('install', '-r', '-d', str(root/'android/app/build/outputs/apk/debug/app-debug.apk'))  # -d: smoke-ota leaves a higher test version
+    run('shell', 'pm', 'clear', app)
+    run('shell', 'pm', 'grant', app, 'android.permission.ACCESS_COARSE_LOCATION')
+    log = '/tmp/still-fake-last.json'
+    fake = subprocess.Popen(['node', str(root/'scripts/fake-responses.mjs')], env=dict(os.environ, PORT='9150', FAKE_LOG=log), stdout=subprocess.DEVNULL)
+    try:
+        time.sleep(1); start()
+        ui = texts(); assert any(re.fullmatch(r'\d{1,2}:\d{2}', t) for t in ui), 'clock missing'
+        assert not {'Apps', 'Settings'} & set(ui), 'home should have no buttons besides the assistant'
+        open_settings(); assert 'Sign in with ChatGPT' in texts(); run('shell', 'input', 'keyevent', '4')
+
+        tap('Open assistant'); time.sleep(1); type_text('Cloc')
+        assert 'Open Clock' in texts(), 'app suggestions missing'
+        type_text('k'); run('shell', 'input', 'keyevent', '66'); time.sleep(3)
+        assert 'deskclock' in top(), 'typing an app name should open it without the model: ' + top()
+        run('shell', 'input', 'keyevent', '3'); time.sleep(1)
+
+        hook = ['--es', 'debugResponses', 'http://10.0.2.2:9150/responses', '--es', 'debugPrompt']
+        start(app, *hook, "'Get me directions to the Barbican'"); time.sleep(4)
+        assert 'com.google.android.apps.maps' in top(), 'directions should open Maps: ' + top()
+        sent = json.load(open(log))['body']
+        assert sent['model'] == 'gpt-6.1-terra' and sent['reasoning'] == {'effort': 'low'} and sent['store'] is False and sent['stream'] is True
+        assert 'Installed apps' in sent['instructions'] and 'Local time:' in sent['input'][0]['content'][0]['text']
+        run('shell', 'input', 'keyevent', '3'); time.sleep(1)
+
+        start(app, *hook, "'How long is a marathon at 5 min per km?'"); time.sleep(4)
+        ui = texts(); assert any('3 hours 31 minutes' in t for t in ui) and 'Continue in ChatGPT' in ui, 'answer screen missing'
+        assert not any(n.get('class') == 'android.widget.EditText' for n in tree().iter('node')), 'answers must be single-turn (no reply box)'
+        tap('Done'); time.sleep(1)
+
+        start(app, *hook, "'evil link please'"); time.sleep(4)
+        assert 'That link can’t be opened.' in texts() and app in top(), 'unsafe link was not refused'
+
+        if os.environ.get('STILL_TEST_DICTATION') == '1':
+            run('shell', 'input', 'keyevent', '3'); start(); open_settings(); tap('Download speech model'); tap('Download')
+            for _ in range(240):
+                if 'verified' in run('shell', 'run-as', app, 'ls', 'files/models/parakeet-tdt-0.6b-v3-int8'): break
+                time.sleep(5)
+            else: raise AssertionError('speech model download did not finish')
+            wav = root/'scripts/fixtures/dictation.wav'
+            run('push', str(wav), '/data/local/tmp/still-dictation.wav')
+            run('shell', f"run-as {app} sh -c 'cat /data/local/tmp/still-dictation.wav > files/dictation.wav'")
+            start(app, '--es', 'debugTranscribe', 'dictation.wav'); time.sleep(25)
+            composer = [n.get('text', '') for n in tree().iter('node') if n.get('class') == 'android.widget.EditText']
+            assert any('spotify' in t.lower() for t in composer), f'unexpected transcription: {composer}'
+        print('PASS: home, hidden settings, instant app launch, model action (Maps), single-turn answer, unsafe link refused'
+              + (', on-device dictation' if os.environ.get('STILL_TEST_DICTATION') == '1' else '') + '.')
+    finally:
+        fake.terminate()
 
 if __name__ == '__main__': main()

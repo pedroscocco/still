@@ -16,3 +16,10 @@ node_modules/
 *.log
 __pycache__/
 *.pyc
+
+# Downloaded at build time (see android/app/build.gradle)
+android/app/libs/
+
+# Coordinator thread only (see .claude/hooks/coordinator-brief.sh)
+.claude/settings.local.json
+.claude/hooks/coordinator-brief.sh

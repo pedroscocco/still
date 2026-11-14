@@ -1,0 +1,61 @@
+package dev.still.launcher;
+
+import android.content.Context;
+import android.content.Intent;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.net.HttpURLConnection;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** One request, one outcome: a short answer, or one validated action. There is no conversation. */
+final class Assistant {
+    interface Listener { void text(String soFar); void action(Intent intent, String description); void answered(String text); void failed(String message); }
+
+    private final AtomicReference<HttpURLConnection> connection = new AtomicReference<>();
+    private final AtomicBoolean cancelled = new AtomicBoolean();
+
+    static String instructions(Context c, List<Actions.App> apps, String name, String about) {
+        String who = name.isEmpty() ? "the user" : name;
+        return "You are Still, the interface of " + who + "'s minimalist Android phone. Its purpose is to help them use the phone less: do the one thing asked, then get out of the way.\n\n"
+            + "Every request is a single turn. You cannot ask follow-up questions and there is no conversation afterwards. Decide:\n"
+            + "1. If they want to do something on the phone (open an app, directions, play or find something, message, email or call someone, set a timer or alarm, add an event, save a note), call exactly one tool with everything pre-filled. They finish it in the app (for example, pressing send), so never claim it was done.\n"
+            + "2. Otherwise answer in plain text: short (usually one to three sentences), no markdown headings or lists unless essential, no follow-up questions or offers of more help.\n"
+            + "If a request is ambiguous, make the most reasonable choice. Prefer their installed apps. URL-encode link parameters.\n\n"
+            + Actions.catalog(apps)
+            + (about.isBlank() ? "" : "\nAbout " + who + " (their own words):\n" + about.trim() + "\n");
+    }
+
+    void run(Context c, String prompt, List<Actions.App> apps, String name, String about, Listener listener) {
+        new Thread(() -> {
+            StringBuilder answer = new StringBuilder(); AtomicReference<Exception> invalid = new AtomicReference<>(); AtomicBoolean acted = new AtomicBoolean();
+            try {
+                String now = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) + " (" + ZoneId.systemDefault().getId() + ")";
+                JSONObject body = new JSONObject().put("model", ChatGpt.MODEL).put("instructions", instructions(c, apps, name, about))
+                    .put("input", new JSONArray().put(new JSONObject().put("type", "message").put("role", "user")
+                        .put("content", new JSONArray().put(new JSONObject().put("type", "input_text").put("text", "Local time: " + now + "\n\n" + prompt)))))
+                    .put("tools", Actions.tools()).put("tool_choice", "auto").put("parallel_tool_calls", false)
+                    .put("reasoning", new JSONObject().put("effort", ChatGpt.EFFORT)).put("store", false).put("stream", true)
+                    .put("prompt_cache_key", "still-" + Diagnostics.device());
+                ChatGpt.respond(c, body, new ChatGpt.Stream() {
+                    public void text(String delta) { if (cancelled.get()) return; answer.append(delta); listener.text(answer.toString()); }
+                    public void tool(String tool, JSONObject args) {
+                        if (cancelled.get() || acted.get()) return;
+                        try { Intent intent = Actions.intent(c, tool, args); acted.set(true); listener.action(intent, Actions.describe(c, tool, intent)); }
+                        catch (Exception e) { invalid.set(e); Diagnostics.error("assistant_action_invalid", tool + ": " + e.getMessage()); }
+                    }
+                }, connection);
+                if (cancelled.get() || acted.get()) return;
+                if (answer.length() > 0) listener.answered(answer.toString().trim());
+                else listener.failed(invalid.get() != null ? invalid.get().getMessage() : "No answer came back. Try again.");
+            } catch (Exception e) { if (!cancelled.get()) listener.failed(e.getMessage()); }
+        }, "still-assistant").start();
+    }
+
+    void cancel() { cancelled.set(true); HttpURLConnection conn = connection.get(); if (conn != null) conn.disconnect(); }
+}

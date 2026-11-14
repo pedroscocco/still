@@ -69,3 +69,61 @@ test('release metadata is served only after authentication', async t => {
   assert.deepEqual((await call('/v1/update')).body,release);
   assert.equal((await call('/v1/update',null,'bad')).status,401);
 });
+const jpeg = Buffer.from([255,216,255,224,0,16,74,70,73,70]).toString('base64');
+const event = (extra = {}) => ({ id: randomUUID(), at: Date.now(), kind: 'action', level: 'info', device: 'phone-1', session: 'session-1', build: '0.2.0', name: 'tap', ...extra });
+async function observed(t, options = {}) {
+  const dataDir = await mkdtemp(join(tmpdir(),'still-observe-')); t.after(() => rm(dataDir,{recursive:true,force:true}));
+  const server = createServer({ token, dataDir, ...options }); await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const call = async (path, { method = 'GET', body, auth = token } = {}) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, headers: { Authorization: 'Bearer '+auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, type: res.headers.get('content-type'), body: res.headers.get('content-type') === 'application/json' ? await res.json() : Buffer.from(await res.arrayBuffer()) };
+  };
+  return { call, dataDir };
+}
+test('diagnostics are authenticated, deduplicated, and stripped to known fields', async t => {
+  const { call } = await observed(t);
+  const first = event({ secret: 'drop me', detail: 'x'.repeat(900) });
+  assert.equal((await call('/v1/diagnostics', { method: 'POST', body: { events: [first] }, auth: 'bad' })).status, 401);
+  assert.equal((await call('/v1/diagnostics', { method: 'POST', body: { events: [first, first] } })).status, 200);
+  assert.equal((await call('/v1/diagnostics', { method: 'POST', body: { events: [first] } })).status, 200);
+  const { events } = (await call('/v1/diagnostics?device=phone-1')).body;
+  assert.equal(events.length, 1); assert.equal(events[0].secret, undefined); assert.equal(events[0].detail.length, 500);
+  assert.equal((await call('/v1/diagnostics', { method: 'POST', body: { events: [event({ kind: 'shell' })] } })).status, 400);
+  assert.equal((await call('/v1/diagnostics', { method: 'POST', body: { events: Array.from({ length: 51 }, () => event()) } })).status, 400);
+});
+test('crashes and runner failures open incident reports', async t => {
+  const { call } = await observed(t, { runner: async () => { throw new Error('PRIVATE'); } });
+  const crash = event({ kind: 'crash', level: 'fatal', name: 'java.lang.IllegalStateException', stack: 'at dev.still.Main' });
+  await call('/v1/diagnostics', { method: 'POST', body: { events: [crash] } });
+  await call('/v1/jobs', { method: 'POST', body: { id: randomUUID(), messages } }); await new Promise(r => setTimeout(r, 20));
+  const reports = (await call('/v1/reports')).body.reports;
+  assert.deepEqual(reports.map(r => r.kind).sort(), ['crash', 'incident']);
+  assert.equal((await call('/v1/reports/'+crash.id)).body.events[0].stack, 'at dev.still.Main');
+  assert.ok(!JSON.stringify(reports).includes('PRIVATE'));
+  assert.equal((await call('/v1/diagnostics/summary')).body.openReports, 2);
+});
+test('reports store screenshots, context, and a status queue', async t => {
+  const { call } = await observed(t);
+  const trail = [event({ kind: 'screen', name: 'chat' })];
+  await call('/v1/diagnostics', { method: 'POST', body: { events: [event({ kind: 'network', level: 'error', name: 'POST /v1/jobs', status: 0 })] } });
+  const report = { id: randomUUID(), at: Date.now(), kind: 'bug', note: 'Send button stuck', device: 'phone-1', session: 'session-1', build: '0.2.0', screen: 'chat', events: trail, screenshot: jpeg, annotated: jpeg, log: 'I/Still: hello' };
+  assert.equal((await call('/v1/reports', { method: 'POST', body: report })).body.duplicate, false);
+  assert.equal((await call('/v1/reports', { method: 'POST', body: report })).body.duplicate, true);
+  for (const bad of [{ ...report, id: randomUUID(), kind: 'rm -rf' }, { ...report, id: randomUUID(), note: ' ' }, { ...report, id: randomUUID(), screenshot: Buffer.from('not a jpeg').toString('base64') }, { ...report, id: '../escape' }])
+    assert.equal((await call('/v1/reports', { method: 'POST', body: bad })).status, 400);
+  const stored = (await call('/v1/reports/'+report.id)).body;
+  assert.deepEqual(stored.images, ['screen', 'marked']); assert.equal(stored.log, 'I/Still: hello');
+  assert.equal(stored.relatedEvents.some(e => e.kind === 'network'), true);
+  const image = await call('/v1/reports/'+report.id+'/marked'); assert.equal(image.type, 'image/jpeg'); assert.equal(image.body.toString('base64'), jpeg);
+  assert.equal((await call('/v1/reports/'+report.id, { method: 'PATCH', body: { status: 'done', resolution: 'Fixed in 0.2.1' } })).body.status, 'done');
+  assert.equal((await call('/v1/reports?status=new')).body.reports.length, 0);
+  assert.equal((await call('/v1/reports')).body.reports[0].log, undefined);
+  assert.equal((await call('/v1/reports/'+report.id, { method: 'PATCH', body: { status: 'deleted' } })).status, 400);
+});
+test('diagnostics persist across companion restarts', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(),'still-observe-')); t.after(() => rm(dataDir,{recursive:true,force:true}));
+  const { Store } = await import('../observability.mjs');
+  const item = event(); new Store(dataDir).ingest([item]);
+  assert.equal(new Store(dataDir).diagnostics({ device: 'phone-1' })[0].id, item.id);
+});
