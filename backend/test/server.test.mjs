@@ -119,6 +119,9 @@ test('reports store screenshots, context, and a status queue', async t => {
   assert.equal((await call('/v1/reports/'+report.id, { method: 'PATCH', body: { status: 'done', resolution: 'Fixed in 0.2.1' } })).body.status, 'done');
   assert.equal((await call('/v1/reports?status=new')).body.reports.length, 0);
   assert.equal((await call('/v1/reports')).body.reports[0].log, undefined);
+  const picked = (await call('/v1/reports?ids='+report.id+',missing')).body.reports;
+  assert.deepEqual(picked.map(r => [r.id, r.note]), [[report.id, report.note]]);
+  assert.equal((await call('/v1/reports?ids=missing')).body.reports.length, 0);
   assert.equal((await call('/v1/reports/'+report.id, { method: 'PATCH', body: { status: 'deleted' } })).status, 400);
 });
 test('diagnostics persist across companion restarts', async t => {

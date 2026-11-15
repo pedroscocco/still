@@ -40,7 +40,12 @@ def no_prompts(package=app):
     run('shell', 'pm', 'grant', package, 'android.permission.ACCESS_COARSE_LOCATION')
 def type_text(value): run('shell', 'input', 'text', value.replace(' ', '%s'))
 def top(): return run('shell', 'dumpsys', 'activity', 'activities').split('topResumedActivity=')[1].split('\n')[0]
-def start(package=app, *extras): run('shell', 'am', 'start', '-n', package+'/dev.still.launcher.MainActivity', *extras); time.sleep(2)
+def dismiss_whats_new():
+    """After an install over an older build, the What's new card opens once on the home screen; close it."""
+    if 'Got it' in texts(): tap('Got it'); time.sleep(1)
+def start(package=app, *extras):
+    run('shell', 'am', 'start', '-n', package+'/dev.still.launcher.MainActivity', *extras); time.sleep(2)
+    if not extras: time.sleep(1); dismiss_whats_new()
 def open_settings():
     """Settings is hidden behind a long-press on the home screen."""
     for attempt in range(3):  # A long-press right after a cold start can land before the first frame settles.

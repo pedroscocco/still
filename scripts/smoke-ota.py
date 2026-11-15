@@ -25,7 +25,7 @@ def wait_for(code, seconds=40):
         time.sleep(1)
     return False
 def leave_still(): ui.run('shell', 'input', 'keyevent', '3')  # HOME: the emulator's own launcher, so Still stops.
-def open_still(): ui.run('shell', 'am', 'start', '-n', app+'/dev.still.launcher.MainActivity'); time.sleep(3)
+def open_still(): ui.run('shell', 'am', 'start', '-n', app+'/dev.still.launcher.MainActivity'); time.sleep(3); ui.dismiss_whats_new()
 
 apks = {code: build(code) for code in (10, 11, 12)}
 server = subprocess.Popen(['node', str(root/'backend/server.mjs')], cwd=root, env=dict(os.environ, PORT=port, STILL_TOKEN_FILE=str(work/'token'), STILL_RELEASE_DIR=str(releases), STILL_DATA_DIR=str(work/'data')), stdout=subprocess.DEVNULL)

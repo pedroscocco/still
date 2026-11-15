@@ -101,6 +101,7 @@ final class ReportDialog extends Dialog {
                     .put("events", Diagnostics.trail()).put("log", Diagnostics.ownLogs());
                 if (withShot) report.put("screenshot", jpeg(shot)); if (marked != null) report.put("annotated", jpeg(marked));
                 Diagnostics.action("report_filed", reportKind);
+                WhatsNew.rememberReport(activity, report.getString("id"), report.getLong("at"), text);
                 Diagnostics.submitReport(report, sent -> activity.runOnUiThread(() -> toast.accept(sent ? "Report sent to your Mac." : "Report saved. It will send when your Mac is reachable.")));
             } catch (Exception e) { Diagnostics.error("report_build", e); activity.runOnUiThread(() -> toast.accept("Could not create the report.")); }
         }, "still-report").start();

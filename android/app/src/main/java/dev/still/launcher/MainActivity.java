@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs; private LinearLayout root; private String page = "home";
-    private boolean destroyed = false, reporting = false; private Shake shake;
+    private boolean destroyed = false, reporting = false; private Shake shake; private WhatsNew.Card whatsNew;
     // Assistant state
     private List<Actions.App> apps = List.of(); private Assistant running; private EditText input; private TextView status;
     private TextView downloadLine; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private String draft = "";
@@ -329,6 +329,8 @@ public class MainActivity extends Activity {
         content.addView(button("Report a problem", this::openReport));
         int waiting = Diagnostics.pendingReports();
         content.addView(text("Or shake the phone anywhere in Still. Crashes, errors, and connection failures go to your Mac; prompts and answers don’t." + (waiting > 0 ? "\n" + waiting + " report" + (waiting == 1 ? "" : "s") + " waiting to send." : ""), 15, MUTED));
+        section(content, "About");
+        content.addView(button("What’s new", () -> showWhatsNew(false)));
         content.addView(text("Still " + BuildConfig.VERSION_NAME + ". Long-press the home screen to open Settings.", 15, MUTED));
     }
 
@@ -389,6 +391,21 @@ public class MainActivity extends Activity {
         dialog.setOnDismissListener(d -> reporting = false); dialog.show();
     }
 
+    // ---- What's new ----
+
+    /** Opens the card: by itself once per new entry (on the home screen, after an update), or from Settings with every entry. */
+    private void showWhatsNew(boolean onlyIfNew) {
+        if (whatsNew != null && whatsNew.isShowing() || reporting || destroyed) return;
+        List<WhatsNew.Entry> entries = WhatsNew.load(this); Set<String> fresh = WhatsNew.unseen(this, prefs, entries);
+        if (entries.isEmpty() || onlyIfNew && fresh.isEmpty()) { if (!onlyIfNew) toast("Nothing new yet."); return; }
+        whatsNew = new WhatsNew.Card(this, entries, fresh);
+        whatsNew.setOnDismissListener(d -> { WhatsNew.markSeen(prefs, entries); Diagnostics.action("whats_new_closed", ""); });
+        whatsNew.show();
+        try { Api client = api(); WhatsNew.Card card = whatsNew;
+            worker.execute(() -> { WhatsNew.fetchReports(this, client, entries); ui(() -> { if (card.isShowing()) card.refresh(); }); });
+        } catch (Exception ignored) {} // Not paired: only reports this phone remembers sending are quoted.
+    }
+
     // ---- Lifecycle ----
 
     /** still:// links (after ChatGPT sign-in) and, in debug builds only, test hooks. Returns true if it showed a page. */
@@ -397,6 +414,7 @@ public class MainActivity extends Activity {
         if (intent.getData() != null && "still".equals(intent.getData().getScheme())) { settings(); return true; }
         if (BuildConfig.DEBUG) {
             String endpoint = intent.getStringExtra("debugResponses"); if (endpoint != null) ChatGpt.debugEndpoint = endpoint;
+            String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
             String prompt = intent.getStringExtra("debugPrompt");
             if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
             String wav = intent.getStringExtra("debugTranscribe");
@@ -424,7 +442,11 @@ public class MainActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("Still " + ready.optString("versionName") + " is ready")
                 .setMessage("Android needs you to approve this update. If Play Protect warns about it, choose \u201cInstall anyway\u201d.")
                 .setNegativeButton("Later", null).setPositiveButton("Install", (d, w) -> Updater.applyStaged(this, false)).show();
-        } else try { Updater.check(this, api()); } catch (Exception ignored) {} // Not paired with the Mac.
+        } else {
+            try { Updater.check(this, api()); } catch (Exception ignored) {} // Not paired with the Mac.
+            // After an update (often installed in the background), the next visit home shows what changed.
+            handler.post(() -> { if (page.equals("home")) showWhatsNew(true); });
+        }
     }
     @Override protected void onPause() { shake.stop(); super.onPause(); }
     @Override protected void onStop() {
@@ -434,5 +456,5 @@ public class MainActivity extends Activity {
         Updater.applyStaged(this, true); // Installing restarts Still, so automatic updates wait until it's out of view.
     }
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); if (!handle(intent)) home(); }
-    @Override protected void onDestroy() { destroyed = true; cancelAssistant(); handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { destroyed = true; if (whatsNew != null) whatsNew.dismiss(); cancelAssistant(); handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
 }

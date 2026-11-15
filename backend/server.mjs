@@ -43,7 +43,11 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
           if(req.method==='GET'&&path==='/v1/diagnostics') return json(res,200,{events:store.diagnostics({device:url.searchParams.get('device'),session:url.searchParams.get('session'),after:Number(url.searchParams.get('after')||0)})});
           if(req.method==='GET'&&path==='/v1/diagnostics/summary') return json(res,200,store.summary());
           if(req.method==='POST'&&path==='/v1/reports') return json(res,200,store.report(await body(req,6200000)));
-          if(req.method==='GET'&&path==='/v1/reports') return json(res,200,{reports:store.list(url.searchParams.get('status'))});
+          if(req.method==='GET'&&path==='/v1/reports') {
+            // ?ids=a,b: just those reports (the phone's What's new card quotes the ones a change fixed).
+            const ids=url.searchParams.has('ids')?new Set(url.searchParams.get('ids').split(',').slice(0,50)):null;
+            return json(res,200,{reports:store.list(url.searchParams.get('status')).filter(r=>!ids||ids.has(r.id))});
+          }
           const match=path.match(/^\/v1\/reports\/([a-zA-Z0-9_-]{1,80})(?:\/(screen|marked))?$/);
           if(match) {
             if(req.method==='PATCH'&&!match[2]) { const update=await body(req);const report=store.update(match[1],update.status,update.resolution);return json(res,report?200:404,report||{error:'Report not found.'}); }

@@ -28,6 +28,16 @@ Nothing is sent, booked, or bought automatically. An exact app name, or "open <n
 
 `Weather` uses the freshest last-known coarse location (or requests one), rounds it to two decimals, and calls Open-Meteo. The result is cached for 30 minutes and shown for up to three hours. Location is requested once on first launch; Settings can request it later. Greetings come in three variants per part of the day, chosen by day and two-hour block.
 
+## What's new
+
+`WhatsNew` shows a bottom-sheet card on the home screen once per new entry. Entries ship inside the APK: `android/app/src/main/assets/whatsnew/entries.json` (newest first) with images beside it. Each entry has `id`, `version`, `date`, `title`, one to four `points`, and either an `image` (a cropped emulator screenshot, `scripts/whatsnew-shot.py`) or an `icon` (`still`, `wave`, `mic`, `report`, `update`), plus optional `reports` (ids of in-app reports the change fixes). `backend/test/whatsnew.test.mjs` checks the file.
+
+Why bundled rather than served by the companion: the companion is optional (the assistant works without it), the card describes the build it ships in, and it has to work offline right after a background install. No protocol is needed for entries or images, and a few small JPEGs don't matter beside the 24 MB speech engine. The cost is that an entry can only change with a release, which is when it's meant to change.
+
+After an update, `onResume` on the home page opens the card if any entry id isn't in the `whatsNewSeen` preference. It starts at the newest entry and marks every entry seen when closed; the arrows (or a sideways swipe) step through the rest, labelled by version and date. A fresh install marks everything seen without showing it (the card is for updates). Settings › About › What's new reopens it with every entry.
+
+A report a change fixes is shown as "Fixed · you reported this on <date>" with the note quoted. The note never goes in the APK or Git: the phone keeps the id, time and note of each report it sends (newest 50, in its private preferences), and for reports it doesn't know (filed before 0.5.0 or from another phone) it asks the paired companion with `GET /v1/reports?ids=`. Unpaired, it shows "Fixed" without the quote. Debug builds accept a `debugWhatsNew` extra naming a file in the app's files directory to use instead of the bundled entries, for testing.
+
 ## Mac companion
 
 `backend/server.mjs` is a dependency-free Node HTTP service, now used for OTA updates, diagnostics, and reports. Its Codex job endpoints (`/v1/jobs`, `backend/runner.mjs`) remain for older app versions but aren't used from 0.4.0.
@@ -44,7 +54,7 @@ All routes require `Authorization: Bearer <token>`. Responses use `Cache-Control
 - `POST /v1/diagnostics`: `{ "events": [...] }`, 1–50 events. Each event keeps only known fields (id, at, kind, level, device, session, build, screen, name, detail, stack, requestId, status, durationMs); anything else is dropped. Kinds: `screen`, `action`, `network`, `error`, `crash`, `process_exit`, plus companion-generated `server_request` and `runner`. Duplicate IDs are ignored. A `crash`, any `fatal` event, or a runner failure also opens a report.
 - `GET /v1/diagnostics?device=&session=&after=`, `GET /v1/diagnostics/summary`: recent events and 24-hour error/open-report counts.
 - `POST /v1/reports`: `{ id, at, kind: bug|request|design|other, note, device, session, build, screen, events, log, screenshot?, annotated? }`. Images are base64 JPEG, max 2 MB each; resubmitting an ID returns `duplicate: true`.
-- `GET /v1/reports?status=`, `GET /v1/reports/<id>` (with events near the report's time), `GET /v1/reports/<id>/screen|marked`, `PATCH /v1/reports/<id>` `{ status: new|in_progress|done|wont_fix, resolution }`.
+- `GET /v1/reports?status=&ids=a,b` (ids: only those reports, at most 50; What's new uses it to quote the reports a change fixed), `GET /v1/reports/<id>` (with events near the report's time), `GET /v1/reports/<id>/screen|marked`, `PATCH /v1/reports/<id>` `{ status: new|in_progress|done|wont_fix, resolution }`.
 
 Invalid diagnostics/reports return 400 and the phone drops them; storage failures return 503 and the phone retries.
 

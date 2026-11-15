@@ -34,7 +34,7 @@ def bounds(label):
 
 ui.run('install', '-r', str(root/'android/app/build/outputs/apk/debug/app-debug.apk'))
 ui.run('shell', 'pm', 'clear', app); ui.no_prompts()
-ui.run('shell', 'am', 'start', '-n', app+'/dev.still.launcher.MainActivity'); time.sleep(3)
+ui.run('shell', 'am', 'start', '-n', app+'/dev.still.launcher.MainActivity'); time.sleep(3); ui.dismiss_whats_new()
 ui.open_settings(); ui.tap_scrolling('https://your-mac.ts.net:8444'); ui.type_text(f'http://10.0.2.2:{port}'); ui.run('shell', 'input', 'keyevent', '4')
 ui.tap('Pairing token (leave blank to keep)'); ui.type_text(token); ui.run('shell', 'input', 'keyevent', '4')
 ui.tap_scrolling('Save connection'); ui.run('shell', 'input', 'keyevent', '4'); time.sleep(1)
