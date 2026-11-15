@@ -2,7 +2,10 @@ package dev.still.launcher;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
@@ -16,17 +19,19 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Shake-to-report: the screenshot taken before this opened, markup, a type, and a note. */
+/** Shake-to-report: the screenshot taken before this opened, markup, a type, and a note (typed or dictated). */
 final class ReportDialog extends Dialog {
     private static final int BACKGROUND = Color.rgb(16,19,16), FOREGROUND = Color.rgb(235,238,229), MUTED = Color.rgb(153,163,148), ACCENT = Color.rgb(212,232,178);
     private static final String[][] KINDS = {{"bug", "Bug"}, {"request", "Request"}, {"design", "Design"}, {"other", "Other"}};
-    private final Activity activity; private final Bitmap shot; private final String page; private final Consumer<String> toast;
+    static final int ASK_MIC = 3;
+    private final Activity activity; private final Bitmap shot; private final String page; private final Consumer<String> toast; private final Runnable offerDownload;
     private String kind = "bug"; private boolean includeShot = true;
-    private Markup markup;
+    private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing;
 
-    ReportDialog(Activity activity, Bitmap shot, String page, Consumer<String> toast) {
+    /** {@code offerDownload} is the assistant's speech-model prompt; MainActivity forwards download progress and the mic permission result. */
+    ReportDialog(Activity activity, Bitmap shot, String page, Consumer<String> toast, Runnable offerDownload) {
         super(activity, android.R.style.Theme_Material_NoActionBar);
-        this.activity = activity; this.shot = shot; this.page = page; this.toast = toast;
+        this.activity = activity; this.shot = shot; this.page = page; this.toast = toast; this.offerDownload = offerDownload;
     }
     private int dp(int n) { return Math.round(n * getContext().getResources().getDisplayMetrics().density); }
     private Button button(String title, Runnable action) {
@@ -34,6 +39,13 @@ final class ReportDialog extends Dialog {
         view.setOnClickListener(v -> action.run()); return view;
     }
     private GradientDrawable pill(boolean on) { GradientDrawable d = new GradientDrawable(); d.setCornerRadius(dp(20)); if (on) d.setColor(ACCENT); else d.setStroke(dp(1), MUTED); return d; }
+    /** The assistant's round mic: outlined while idle, filled with a stop icon while listening. */
+    private void styleTalk(boolean listening) {
+        GradientDrawable circle = new GradientDrawable(); circle.setShape(GradientDrawable.OVAL);
+        if (listening) circle.setColor(ACCENT); else circle.setStroke(dp(2), ACCENT);
+        talk.setBackground(circle); talk.setImageTintList(ColorStateList.valueOf(listening ? BACKGROUND : ACCENT));
+        talk.setImageResource(listening ? R.drawable.ic_stop : R.drawable.ic_mic); talk.setContentDescription(listening ? "Stop dictating" : "Dictate");
+    }
 
     @Override protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
@@ -75,11 +87,15 @@ final class ReportDialog extends Dialog {
             root.addView(missing); root.addView(new View(c), new LinearLayout.LayoutParams(-1, 0, 1));
         }
 
-        EditText note = new EditText(c); note.setHint("What happened, or what should change?"); note.setTextColor(FOREGROUND); note.setHintTextColor(MUTED); note.setTextSize(17);
+        status = new TextView(c); status.setTextColor(MUTED); status.setTextSize(14); status.setVisibility(View.GONE); root.addView(status);
+        note = new EditText(c); note.setHint("What happened, or what should change?"); note.setTextColor(FOREGROUND); note.setHintTextColor(MUTED); note.setTextSize(17);
         note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); note.setMinLines(2); note.setMaxLines(5);
         note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4000)});
-        LinearLayout compose = new LinearLayout(c); compose.setGravity(Gravity.BOTTOM);
+        LinearLayout compose = new LinearLayout(c); compose.setGravity(Gravity.BOTTOM); compose.setBaselineAligned(false); compose.setClipChildren(false); root.setClipChildren(false); root.setClipToPadding(false); // Mic and Send stay at the bottom as the note grows; the mic pulses past the row.
         compose.addView(note, new LinearLayout.LayoutParams(0, -2, 1));
+        talk = new ImageButton(c); talk.setScaleType(ImageView.ScaleType.CENTER_INSIDE); talk.setPadding(dp(11), dp(11), dp(11), dp(11)); styleTalk(false);
+        talk.setOnClickListener(v -> toggleDictation());
+        LinearLayout.LayoutParams talkSize = new LinearLayout.LayoutParams(dp(44), dp(44)); talkSize.setMargins(dp(4), 0, dp(8), 0); compose.addView(talk, talkSize);
         Button send = button("Send", () -> {}); send.setBackground(pill(true)); send.setTextColor(BACKGROUND);
         compose.addView(send, new LinearLayout.LayoutParams(-2, dp(44))); root.addView(compose);
         send.setOnClickListener(v -> {
@@ -88,6 +104,48 @@ final class ReportDialog extends Dialog {
             send.setEnabled(false); submit(text);
         });
         setContentView(root); root.requestApplyInsets();
+    }
+
+    // ---- Dictation, as in the assistant: tap to start, tap to stop, and the text is appended to the note. ----
+
+    void status(String text) { if (status == null) return; status.setText(text); status.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE); }
+    void micPermission(boolean granted) { if (granted) toggleDictation(); else status("Dictation needs microphone access."); }
+    private void toggleDictation() {
+        if (transcribing || !isShowing()) return;
+        if (recorder != null) { stopDictation(); return; }
+        if (!Dictation.ready(activity)) { if (Dictation.downloading()) status("Downloading speech model… " + Dictation.downloaded() * 100 / Dictation.TOTAL_BYTES + "%"); else offerDownload.run(); return; }
+        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
+        try { recorder = new Dictation.Recorder(level -> activity.runOnUiThread(() -> { if (recorder != null) { float s = 1 + level * 0.25f; talk.setScaleX(s); talk.setScaleY(s); } })); }
+        catch (Exception e) { Diagnostics.error("dictation_start", e); status("The microphone isn’t available."); return; }
+        new Thread(() -> Dictation.load(activity), "still-model-load").start(); // Load the model while you speak.
+        getContext().getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(note.getWindowToken(), 0);
+        styleTalk(true); status("Listening…");
+    }
+    private void stopDictation() {
+        Dictation.Recorder r = recorder; recorder = null; transcribing = true;
+        talk.setScaleX(1); talk.setScaleY(1); styleTalk(false); talk.setAlpha(0.4f); status("Transcribing…");
+        new Thread(() -> {
+            String text; try { text = Dictation.transcribe(activity, r.stop()); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
+            String result = text; activity.runOnUiThread(() -> { transcribing = false; talk.setAlpha(1f); insertDictation(result); });
+        }, "still-report-dictation").start();
+    }
+    private void insertDictation(String text) {
+        if (text == null) { status("Couldn’t transcribe that. Try again."); return; }
+        status(text.isEmpty() ? "Didn’t catch anything." : "");
+        if (!text.isEmpty()) { String before = note.getText().toString().trim(); note.setText(before.isEmpty() ? text : before + " " + text); note.setSelection(note.length()); note.setError(null); }
+    }
+    @Override protected void onStop() {
+        if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; new Thread(r::stop, "still-recorder-stop").start(); }
+        super.onStop();
+    }
+
+    /** Debug/test hook: dictate a 16 kHz WAV from the app's files into the note. */
+    void debugTranscribe(String wav) {
+        transcribing = true; talk.setAlpha(0.4f); status("Transcribing…");
+        new Thread(() -> {
+            String text; try { text = Dictation.transcribe(activity, Dictation.readWav(new java.io.File(activity.getFilesDir(), wav))); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
+            String result = text; activity.runOnUiThread(() -> { transcribing = false; talk.setAlpha(1f); insertDictation(result); });
+        }, "still-report-dictation").start();
     }
 
     private void submit(String text) {
