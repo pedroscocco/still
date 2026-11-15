@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs; private LinearLayout root; private String page = "home";
-    private boolean destroyed = false, reporting = false; private Shake shake; private WhatsNew.Card whatsNew;
+    private boolean destroyed = false, reporting = false; private Shake shake; private WhatsNew.Card whatsNew; private ReportDialog report; private String debugReportWav;
     // Assistant state
     private List<Actions.App> apps = List.of(); private Assistant running; private EditText input; private TextView status;
     private TextView downloadLine; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private String draft = "";
@@ -268,6 +268,7 @@ public class MainActivity extends Activity {
             public void update(long done, long total) { ui(MainActivity.this::showDownload); }
             public void finished(String error) { ui(() -> {
                 if (status != null) status.setText(error == null ? "Speech model ready. Tap the microphone to talk." : error);
+                if (report != null) report.status(error == null ? "Speech model ready. Tap the microphone to talk." : error);
                 if (page.equals("settings")) settings();
             }); }
         });
@@ -275,7 +276,7 @@ public class MainActivity extends Activity {
     }
     private void showDownload() {
         if (!Dictation.downloading()) return; String line = "Downloading speech model… " + Dictation.downloaded() * 100 / Dictation.TOTAL_BYTES + "%";
-        if (status != null) status.setText(line); if (downloadLine != null) downloadLine.setText(line);
+        if (status != null) status.setText(line); if (downloadLine != null) downloadLine.setText(line); if (report != null) report.status(line);
     }
 
     // ---- Settings ----
@@ -387,8 +388,9 @@ public class MainActivity extends Activity {
     }
     private void showReport(Bitmap shot) {
         if (destroyed || isFinishing()) { reporting = false; return; }
-        ReportDialog dialog = new ReportDialog(this, shot, page, this::toast);
-        dialog.setOnDismissListener(d -> reporting = false); dialog.show();
+        ReportDialog dialog = new ReportDialog(this, shot, page, this::toast, this::offerDownload); report = dialog;
+        dialog.setOnDismissListener(d -> { reporting = false; if (report == dialog) report = null; }); dialog.show();
+        if (debugReportWav != null) { dialog.debugTranscribe(debugReportWav); debugReportWav = null; }
     }
 
     // ---- What's new ----
@@ -417,6 +419,8 @@ public class MainActivity extends Activity {
             String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
             String prompt = intent.getStringExtra("debugPrompt");
             if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
+            debugReportWav = intent.getStringExtra("debugReportTranscribe");
+            if (debugReportWav != null) { home(); handler.postDelayed(this::openReport, 500); return true; }
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
                 assistant(); transcribing = true; status.setText("Transcribing…");
@@ -431,6 +435,7 @@ public class MainActivity extends Activity {
         boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
         if (code == ASK_LOCATION && granted && page.equals("home")) home();
         if (code == ASK_LOCATION && page.equals("settings")) settings();
+        if (code == ReportDialog.ASK_MIC && report != null) report.micPermission(granted);
         if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
