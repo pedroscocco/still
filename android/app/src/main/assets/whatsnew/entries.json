@@ -1,12 +1,12 @@
 {
   "entries": [
     {
-      "id": "0.7.1-livelier-voice",
-      "version": "0.7.1",
+      "id": "0.7.2-livelier-voice",
+      "version": "0.7.2",
       "date": "2026-11-15",
       "title": "The water keeps up with you",
       "points": [
-        "While you speak, the waves in the mic pebble and the rings around the mic move faster, and quicker the louder you talk."
+        "While you speak, the waves in the mic pebble race along, faster the louder you talk, and the rings around Still's mic move quicker too."
       ],
       "icon": "wave"
     },
