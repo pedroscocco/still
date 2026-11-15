@@ -176,10 +176,12 @@ public class MainActivity extends Activity {
     private void hideKeyboard() { getWindow().getInsetsController().hide(WindowInsets.Type.ime()); }
 
     private void launch(Actions.App app) {
-        Diagnostics.action("launch_app", app.packageName()); draft = "";
+        Diagnostics.action("launch_app", app.packageName()); forget();
         try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); home(); }
         catch (Exception e) { actedAt = 0; Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
     }
+    /** Done with this request: the composer starts empty next time (screen() would otherwise keep its text as the draft). */
+    private void forget() { draft = ""; if (input != null) input.setText(""); }
     /** Remembers a request that opened something, in case you come straight back (see cameBack). */
     private void acted(String prompt, String description, String label) {
         actedPrompt = prompt; actedDescription = description; actedLabel = label; actedAt = SystemClock.elapsedRealtime();
@@ -234,12 +236,12 @@ public class MainActivity extends Activity {
                 ui(() -> {
                     if (running != assistant) return; running = null;
                     Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms");
-                    try { Actions.start(MainActivity.this, intent); acted(prompt, description, label(intent)); draft = ""; home(); } catch (Exception e) { failed(e.getMessage()); }
+                    try { Actions.start(MainActivity.this, intent); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
                 });
             }
             public void answered(String text) {
                 ui(() -> {
-                    if (running != assistant) return; running = null; draft = "";
+                    if (running != assistant) return; running = null; forget();
                     Diagnostics.action("assistant_answer", text.length() + " chars in " + (System.currentTimeMillis() - started) + " ms");
                     if (answer == null) answer = answerScreen(prompt); answer.setText(text);
                 });

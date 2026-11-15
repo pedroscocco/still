@@ -80,7 +80,7 @@ def main():
         assert sent['model'] == 'gpt-6.1-terra' and sent['reasoning'] == {'effort': 'low'} and sent['store'] is False and sent['stream'] is True
         assert 'Installed apps' in sent['instructions'] and 'Local time:' in sent['input'][0]['content'][0]['text']
         # Straight back after an action: the request is offered again; "Try something else" asks the model to avoid what it did.
-        run('shell', 'input', 'keyevent', '3'); time.sleep(2)
+        start()  # Back to Still (the debug build isn't the emulator's home app, so the Home key wouldn't land here).
         assert 'Try something else' in texts() and 'Get me directions to the Barbican' in texts(), 'coming straight back should offer the request again'
         tap('Try something else'); time.sleep(4)
         assert 'came straight back' in json.load(open(log))['body']['input'][0]['content'][0]['text'], 'retry should tell the model what it did'
