@@ -1,0 +1,554 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-15T19:53:28Z",
+  "title": "Design System: Still",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "oklch(94.0% 0.007 88.6)",
+        "tonalRamp": [
+          "#121110",
+          "#2A2926",
+          "#44423F",
+          "#5F5D5A",
+          "#82807C",
+          "#A6A4A1",
+          "#CCCAC7",
+          "#EFEEEB"
+        ]
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "canonical": "oklch(96.7% 0.005 95.1)",
+        "tonalRamp": [
+          "#121210",
+          "#292927",
+          "#434240",
+          "#5E5E5A",
+          "#81807D",
+          "#A5A4A1",
+          "#CBCAC8",
+          "#EFEEEC"
+        ]
+      },
+      "wash": {
+        "role": "neutral",
+        "displayName": "Wash",
+        "canonical": "oklch(90.2% 0.018 289.6)",
+        "tonalRamp": [
+          "#111116",
+          "#29282F",
+          "#42414A",
+          "#5D5C66",
+          "#807F8A",
+          "#A4A3AD",
+          "#CAC9D2",
+          "#EEEDF5"
+        ]
+      },
+      "ink": {
+        "role": "primary",
+        "displayName": "Cobalt Ink",
+        "canonical": "oklch(42.3% 0.222 269.4)",
+        "tonalRamp": [
+          "#050044",
+          "#111374",
+          "#212FA0",
+          "#344ACF",
+          "#5070FB",
+          "#819FFE",
+          "#B6C9FE",
+          "#E8EEFF"
+        ]
+      },
+      "soft": {
+        "role": "secondary",
+        "displayName": "Soft Ink",
+        "canonical": "oklch(47.9% 0.143 276.2)",
+        "tonalRamp": [
+          "#0B0836",
+          "#1E2059",
+          "#34397F",
+          "#4B53A7",
+          "#6C77D0",
+          "#919EED",
+          "#BCC7FE",
+          "#EAEEFE"
+        ]
+      },
+      "hint": {
+        "role": "neutral",
+        "displayName": "Hint Ink",
+        "canonical": "oklch(49.6% 0.137 276.7)",
+        "tonalRamp": [
+          "#0C0933",
+          "#202156",
+          "#36397B",
+          "#4E54A2",
+          "#6F77CB",
+          "#949EE8",
+          "#BDC6FF",
+          "#EAEDFF"
+        ]
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "On Accent",
+        "canonical": "oklch(96.4% 0.007 97.4)",
+        "tonalRamp": [
+          "#121210",
+          "#292926",
+          "#43423F",
+          "#5E5E5A",
+          "#81807C",
+          "#A5A5A1",
+          "#CBCAC7",
+          "#EFEEEC"
+        ]
+      },
+      "rule": {
+        "role": "outline",
+        "displayName": "Rule",
+        "canonical": "oklch(82.7% 0.033 283.7)",
+        "tonalRamp": [
+          "#10101A",
+          "#272734",
+          "#404151",
+          "#5B5C6F",
+          "#7D7E93",
+          "#A2A3B6",
+          "#C8C9D9",
+          "#ECEDFB"
+        ]
+      },
+      "marker": {
+        "role": "tertiary",
+        "displayName": "Vermilion Correction Pen",
+        "canonical": "oklch(60.9% 0.197 32.1)",
+        "tonalRamp": [
+          "#290200",
+          "#510800",
+          "#7D1301",
+          "#AD1C00",
+          "#D9472E",
+          "#F87962",
+          "#FFB6A6",
+          "#FFE9E4"
+        ]
+      },
+      "night-paper": {
+        "role": "neutral",
+        "displayName": "Ink-Night Paper",
+        "canonical": "oklch(21.6% 0.067 275.6)",
+        "tonalRamp": [
+          "#0D1023",
+          "#222740",
+          "#3A4060",
+          "#545B81",
+          "#757DA7",
+          "#9BA2C7",
+          "#C2C9E9",
+          "#EAEEFE"
+        ]
+      },
+      "night-sheet": {
+        "role": "neutral",
+        "displayName": "Ink-Night Sheet",
+        "canonical": "oklch(25.6% 0.079 276.3)",
+        "tonalRamp": [
+          "#0C0F26",
+          "#222644",
+          "#393F64",
+          "#535A87",
+          "#747CAD",
+          "#99A2CD",
+          "#C1C8EE",
+          "#EAEEFE"
+        ]
+      },
+      "night-wash": {
+        "role": "neutral",
+        "displayName": "Ink-Night Wash",
+        "canonical": "oklch(27.9% 0.088 275.6)",
+        "tonalRamp": [
+          "#0C0E28",
+          "#212547",
+          "#383E68",
+          "#51598B",
+          "#727CB2",
+          "#98A1D2",
+          "#BFC8F2",
+          "#EAEEFF"
+        ]
+      },
+      "night-ink": {
+        "role": "primary",
+        "displayName": "Paper White",
+        "canonical": "oklch(93.1% 0.019 292.6)",
+        "tonalRamp": [
+          "#121116",
+          "#29282F",
+          "#42414A",
+          "#5E5C67",
+          "#807E8A",
+          "#A5A3AE",
+          "#CAC9D2",
+          "#EEEDF5"
+        ]
+      },
+      "night-soft": {
+        "role": "secondary",
+        "displayName": "Ink-Night Soft",
+        "canonical": "oklch(74.8% 0.071 280.0)",
+        "tonalRamp": [
+          "#0E0F24",
+          "#242641",
+          "#3C3F61",
+          "#565A82",
+          "#787CA8",
+          "#9DA1C9",
+          "#C4C8EA",
+          "#EBEDFF"
+        ]
+      },
+      "night-hint": {
+        "role": "neutral",
+        "displayName": "Ink-Night Hint",
+        "canonical": "oklch(68.8% 0.080 279.2)",
+        "tonalRamp": [
+          "#0E0E26",
+          "#232544",
+          "#3B3E64",
+          "#555987",
+          "#767CAD",
+          "#9BA1CD",
+          "#C2C8EE",
+          "#EBEDFE"
+        ]
+      },
+      "night-accent": {
+        "role": "primary",
+        "displayName": "Periwinkle",
+        "canonical": "oklch(79.6% 0.105 280.1)",
+        "tonalRamp": [
+          "#0E0C2C",
+          "#23234C",
+          "#3A3C6F",
+          "#545693",
+          "#7579BA",
+          "#9A9FDA",
+          "#C1C6F9",
+          "#EBEDFE"
+        ]
+      },
+      "night-rule": {
+        "role": "outline",
+        "displayName": "Ink-Night Rule",
+        "canonical": "oklch(37.3% 0.095 276.2)",
+        "tonalRamp": [
+          "#0C0E2A",
+          "#202549",
+          "#383E6B",
+          "#50588F",
+          "#727BB6",
+          "#97A1D5",
+          "#BFC8F6",
+          "#EAEEFF"
+        ]
+      },
+      "night-marker": {
+        "role": "tertiary",
+        "displayName": "Correction Pen, night",
+        "canonical": "oklch(72.9% 0.169 34.1)",
+        "tonalRamp": [
+          "#280300",
+          "#4F0C00",
+          "#7A1901",
+          "#A32F15",
+          "#CD543A",
+          "#ED8269",
+          "#FFB6A4",
+          "#FFE9E4"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent (Cobalt Ink by day)",
+        "canonical": "oklch(42.3% 0.222 269.4)",
+        "tonalRamp": [
+          "#050044",
+          "#111374",
+          "#212FA0",
+          "#344ACF",
+          "#5070FB",
+          "#819FFE",
+          "#B6C9FE",
+          "#E8EEFF"
+        ]
+      },
+      "night-on-accent": {
+        "role": "neutral",
+        "displayName": "On Accent, night",
+        "canonical": "oklch(21.6% 0.067 275.6)",
+        "tonalRamp": [
+          "#0D1023",
+          "#222740",
+          "#3A4060",
+          "#545B81",
+          "#757DA7",
+          "#9BA2C7",
+          "#C2C9E9",
+          "#EAEEFE"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The home clock only (mono casual, tabular)."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Date, weather, echoed prompt, meta (mono casual)."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Screen titles: Settings, Apps, Report."
+      },
+      "spoken": {
+        "displayName": "Spoken",
+        "purpose": "Greeting, composer input, answer, What's new titles, app names."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Settings section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Panel copy, points, fields, status."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Pill, link and dialog button labels; never caps."
+      }
+    },
+    "shadows": [
+      {
+        "name": "pebble-ready",
+        "value": "elevation 4dp; ambient ink @50%, spot ink @60% (night: black)",
+        "purpose": "Filled pebbles."
+      },
+      {
+        "name": "pill-filled",
+        "value": "elevation 3dp, ink-tinted",
+        "purpose": "Filled pills."
+      },
+      {
+        "name": "segment-selected",
+        "value": "elevation 2dp, ink-tinted",
+        "purpose": "Selected report kind."
+      },
+      {
+        "name": "pebble-waiting",
+        "value": "elevation 1.5dp, ink-tinted",
+        "purpose": "Tonal pebbles (mic)."
+      },
+      {
+        "name": "sheet-dim",
+        "value": "window dim 0.42 (night 0.6)",
+        "purpose": "Behind the What's new sheet."
+      }
+    ],
+    "motion": [
+      {
+        "name": "water-line-draw",
+        "value": "1600ms, 150ms delay, DecelerateInterpolator(1.6); echo starts at 25%",
+        "purpose": "Home water line draws in once; skipped when animators are disabled."
+      },
+      {
+        "name": "press-ripple",
+        "value": "RippleDrawable, ink @14% (night: paper)",
+        "purpose": "Pressed state on pills, pebbles, segments."
+      }
+    ],
+    "breakpoints": [],
+    "materialRoles": {
+      "primary": "#2630C4",
+      "onPrimary": "#F4F3EE",
+      "secondary": "#4A51AC",
+      "tertiaryMarker": "#E0442A",
+      "surface": "#F5F4F0",
+      "background": "#EDEBE6",
+      "surfaceVariant": "#DEDDEA",
+      "outlineVariant": "#C3C4DC",
+      "onBackground": "#2630C4",
+      "night": {
+        "primary": "#AFB5FF",
+        "onPrimary": "#121538",
+        "secondary": "#A4A9DA",
+        "tertiaryMarker": "#FF7A5C",
+        "surface": "#1A1D48",
+        "background": "#121538",
+        "surfaceVariant": "#1E2253",
+        "outlineVariant": "#343A72",
+        "onBackground": "#E8E6F4"
+      }
+    },
+    "iconography": {
+      "source": "scripts/ink-icons.py",
+      "grid": "24",
+      "stroke": "1.8-2.4, round caps and joins, seeded wobble",
+      "tint": "accent; on-accent inside filled controls",
+      "weather": [
+        "ic_w_sun",
+        "ic_w_moon",
+        "ic_w_partly",
+        "ic_w_cloud",
+        "ic_w_fog",
+        "ic_w_rain",
+        "ic_w_snow",
+        "ic_w_storm"
+      ]
+    },
+    "fonts": {
+      "source": "Recursive_VF_1.085.ttf (OFL)",
+      "pinned": "slnt=0 CRSV=0.5",
+      "instances": {
+        "still_mono_casual": "MONO 1 CASL 1 wght 430",
+        "still_sans_casual": "MONO 0 CASL 1 wght 420",
+        "still_sans": "MONO 0 CASL 0.3 wght 400",
+        "still_sans_medium": "MONO 0 CASL 0.3 wght 600"
+      },
+      "layoutFeatures": "kern,liga,calt,tnum,case",
+      "unicodes": "U+0020-007E,U+00A0-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+20AC,U+2122,U+2190-2193,U+2212"
+    }
+  },
+  "components": [
+    {
+      "name": "Filled Pill",
+      "kind": "button",
+      "refersTo": "pill-filled",
+      "description": "The one finishing action on a screen: Done, Got it, Send.",
+      "html": "<button class=\"ds-pill-filled\">Got it</button>",
+      "css": ".ds-pill-filled{height:52px;min-width:96px;padding:0 22px;border:0;border-radius:26px;background:#2630C4;color:#F4F3EE;font-family:Recursive,'Recursive Sans',sans-serif;font-weight:600;font-size:16px;font-variation-settings:'CASL' 0.3;box-shadow:0 2px 6px rgba(38,48,196,.35);cursor:pointer}.ds-pill-filled:hover{background:#2029A8}.ds-pill-filled:focus-visible{outline:3px solid #AFB5FF;outline-offset:3px}.ds-pill-filled:active{background:#1C2496}"
+    },
+    {
+      "name": "Tonal Pill",
+      "kind": "button",
+      "refersTo": "pill-tonal",
+      "description": "Alternatives and app suggestions: Try something else, Continue in ChatGPT, Open Maps.",
+      "html": "<button class=\"ds-pill-tonal\">Try something else</button>",
+      "css": ".ds-pill-tonal{height:52px;min-width:96px;padding:0 22px;border:0;border-radius:26px;background:#DEDDEA;color:#2630C4;font-family:Recursive,'Recursive Sans',sans-serif;font-weight:600;font-size:16px;cursor:pointer}.ds-pill-tonal:hover{background:#D2D1E4}.ds-pill-tonal:focus-visible{outline:3px solid #2630C4;outline-offset:3px}.ds-pill-tonal:active{background:#C9C8DE}"
+    },
+    {
+      "name": "Pebble",
+      "kind": "button",
+      "refersTo": "pebble-filled",
+      "description": "Squarish icon button; filled when ready (assistant, send), tonal while waiting (mic).",
+      "html": "<button class=\"ds-pebble\" aria-label=\"Open assistant\"><svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.3\" stroke-linecap=\"round\"><path d=\"M4 10.4V13.6M8 7.2V16.8M12 3.8V20.2M16 7.8V16.2M20 10.4V13.6\"/></svg></button><button class=\"ds-pebble ds-pebble-tonal\" aria-label=\"Dictate\"><svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M9.1 6.6a2.9 2.9 0 0 1 5.8 0v4.6a2.9 2.9 0 0 1-5.8 0zM6.3 12a5.7 5.7 0 0 0 11.4 0M12 16.9v3.5M9.2 20.6h5.6\"/></svg></button>",
+      "css": ".ds-pebble{width:64px;height:64px;margin-right:16px;border:0;border-radius:26px;background:#2630C4;color:#F4F3EE;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 3px 8px rgba(38,48,196,.4);cursor:pointer}.ds-pebble:hover{background:#2029A8}.ds-pebble:focus-visible{outline:3px solid #AFB5FF;outline-offset:3px}.ds-pebble-tonal{background:#DEDDEA;color:#2630C4;box-shadow:0 1px 3px rgba(38,48,196,.3)}.ds-pebble-tonal:hover{background:#D2D1E4}"
+    },
+    {
+      "name": "Link",
+      "kind": "button",
+      "refersTo": "link",
+      "description": "Plain accent text for secondary choices and panel rows.",
+      "html": "<button class=\"ds-link\">Back</button>",
+      "css": ".ds-link{min-height:48px;padding:0 12px 0 4px;border:0;background:none;color:#2630C4;font-family:Recursive,'Recursive Sans',sans-serif;font-weight:600;font-size:16px;cursor:pointer;border-radius:8px}.ds-link:hover{background:rgba(38,48,196,.08)}.ds-link:focus-visible{outline:3px solid #2630C4;outline-offset:2px}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Rounded field without underline; wash on paper, paper on a wash panel; accent caret.",
+      "html": "<input class=\"ds-field\" placeholder=\"Find an app\">",
+      "css": ".ds-field{width:100%;box-sizing:border-box;padding:13px 16px;border:0;border-radius:16px;background:#DEDDEA;color:#2630C4;caret-color:#2630C4;font-family:Recursive,'Recursive Sans',sans-serif;font-size:17px}.ds-field::placeholder{color:#5057AE}.ds-field:focus-visible{outline:2px solid #2630C4;outline-offset:2px}.ds-field::selection{background:rgba(38,48,196,.25)}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "chip",
+      "refersTo": "segmented-selected",
+      "description": "Report kind: one lifted accent pill in a wash track.",
+      "html": "<div class=\"ds-seg\"><button class=\"on\">Bug</button><button>Request</button><button>Design</button><button>Other</button></div>",
+      "css": ".ds-seg{display:flex;padding:4px;border-radius:24px;background:#DEDDEA}.ds-seg button{flex:1;height:44px;border:0;border-radius:20px;background:none;color:#2630C4;font-family:Recursive,'Recursive Sans',sans-serif;font-weight:600;font-size:16px;cursor:pointer}.ds-seg button:hover{background:rgba(38,48,196,.08)}.ds-seg button:focus-visible{outline:2px solid #2630C4}.ds-seg .on{background:#2630C4;color:#F4F3EE;box-shadow:0 1px 4px rgba(38,48,196,.35)}"
+    },
+    {
+      "name": "Settings Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Wash panel under a casual section heading, holding soft copy and links.",
+      "html": "<div class=\"ds-panel\"><p>Dictation uses an on-device model.</p><button>Download speech model</button></div>",
+      "css": ".ds-panel{padding:12px 18px;border-radius:24px;background:#DEDDEA;color:#4A51AC;font-family:Recursive,'Recursive Sans',sans-serif;font-size:16px}.ds-panel p{margin:6px 0}.ds-panel button{min-height:48px;padding:0 4px;border:0;background:none;color:#2630C4;font:inherit;font-weight:600;cursor:pointer}.ds-panel button:focus-visible{outline:2px solid #2630C4}"
+    },
+    {
+      "name": "Water Line",
+      "kind": "custom",
+      "refersTo": "water-line",
+      "description": "Signature: a hand-drawn ink wave with a faint echo, drawn in once over 1.6 s.",
+      "html": "<svg class=\"ds-water\" viewBox=\"0 0 360 40\" fill=\"none\" stroke-linecap=\"round\"><path class=\"a\" d=\"M4 17C40 26 80 6 120 10S200 26 240 18 320 6 356 15\"/><path class=\"b\" d=\"M33 31C60 35 90 27 120 29S180 34 220 30\"/></svg>",
+      "css": ".ds-water{width:100%;height:40px}.ds-water .a{stroke:#2630C4;stroke-width:2.2;stroke-dasharray:400;stroke-dashoffset:400;animation:ds-draw 1.6s cubic-bezier(.1,.6,.3,1) .15s forwards}.ds-water .b{stroke:#2630C4;stroke-opacity:.43;stroke-width:1.6;stroke-dasharray:200;stroke-dashoffset:200;animation:ds-draw 1.2s cubic-bezier(.1,.6,.3,1) .55s forwards}@keyframes ds-draw{to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){.ds-water path{animation:none;stroke-dashoffset:0}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Risograph",
+    "overview": "\n**Creative North Star: \"The Quiet Risograph\"**\n\nStill is a single cobalt ink printed on pale paper. Every job (words, numbers, controls, icons, the one line of water) is done by the same ink at different strengths; there is no second brand colour and no grey. It refuses the launcher default of black glass, thin system sans and grey icon grids. At night the print inverts: a deep ink ground with paper-white words and periwinkle controls. The theme follows the system; both schemes are designed, neither is a filter of the other.\n\nThe hand shows in three places only: Recursive's casual letterforms, a slight wobble in every icon stroke, and the water line on home. Everything else is calm and plainly built: chunky pills and pebbles, tonal wash panels, wide paper margins. Home is mostly empty on purpose.",
+    "keyCharacteristics": [
+      "One ink on paper by day, ink-night after dark; colours from `res/values(-night)/colors.xml`, read through `Ink.java`.",
+      "Recursive in three voices: mono casual for numbers, sans casual for spoken words, semi-casual sans for body and controls.",
+      "Chunky pill and pebble controls with a soft ink-tinted shadow; flat wash panels.",
+      "Hand-drawn, wobbling line icons from one generator, tinted with the accent.",
+      "A water line on home that draws itself in once, a different shape each day.",
+      "Vermilion exists only as the correction pen in report markup."
+    ],
+    "rules": [
+      {
+        "name": "The One Ink Rule",
+        "body": "Every text, control and icon is the ink, the accent, or a lighter strength of them. A new element gets a role from this list, never a new hue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Correction Pen Rule",
+        "body": "Vermilion appears only as marks drawn on a report screenshot. It never fills a control, an error, a badge or a highlight.",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Floor Rule",
+        "body": "Text holds 4.5:1 on the ground it sits on, in both schemes. Measured: ink 7.7:1 on paper; on-accent on cobalt 8.2:1; ink-night words 14.3:1.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Voices Rule",
+        "body": "Numbers and data are mono casual; words spoken to or by the owner are sans casual; everything you read or press is sans. Don't set a control label in casual or a sentence in mono.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Clock Rule",
+        "body": "Display size exists for the clock only.",
+        "section": "typography"
+      },
+      {
+        "name": "The Only Pressables Lift Rule",
+        "body": "If it isn't pressable, it doesn't cast a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** take every colour from `Ink` (paper, sheet, wash, ink, soft, hint, accent, on-accent, rule, marker) and check it in both schemes.",
+      "**Do** use one filled pill per screen for the finishing action; everything else tonal or a link.",
+      "**Do** give every new icon to `scripts/ink-icons.py` so it shares the wobble and stroke family.",
+      "**Do** keep home to clock, date, weather, water line, greeting and the one pebble.",
+      "**Do** keep 28dp gutters, 48dp targets and sp text.",
+      "**Do** respect the animator setting for any motion; the water line is the model: one gesture, then stillness."
+    ],
+    "donts": [
+      "**Don't** add a second colour. Vermilion is the report pen and nothing else.",
+      "**Don't** use unicode glyphs, emoji or a stock icon set for icons.",
+      "**Don't** use a system or network font; Recursive ships in the APK.",
+      "**Don't** put a grey or black shadow under a light-scheme control; lift is ink-tinted.",
+      "**Don't** add looping or ambient motion to home."
+    ]
+  }
+}

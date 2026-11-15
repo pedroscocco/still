@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.6.0-ink-on-paper",
+      "version": "0.6.0",
+      "date": "2026-11-15",
+      "title": "Ink on paper",
+      "points": [
+        "A new look: cobalt ink on pale paper by day, the same print inverted at night. It follows your phone’s dark theme.",
+        "The clock, date and weather are set in a friendly hand, with a small drawing of the weather.",
+        "A line of still water draws itself in when you come home.",
+        "Chunkier buttons everywhere, including the report form and this card."
+      ],
+      "image": "ink-on-paper.jpg"
+    },
+    {
       "id": "0.5.1-instant-assistant",
       "version": "0.5.1",
       "date": "2026-11-15",

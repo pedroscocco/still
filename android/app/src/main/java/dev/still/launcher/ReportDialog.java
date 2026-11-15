@@ -5,9 +5,7 @@ import android.app.Dialog;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.util.Base64;
 import android.view.*;
@@ -21,83 +19,80 @@ import java.util.function.Consumer;
 
 /** Shake-to-report: the screenshot taken before this opened, markup, a type, and a note (typed or dictated). */
 final class ReportDialog extends Dialog {
-    private static final int BACKGROUND = Color.rgb(16,19,16), FOREGROUND = Color.rgb(235,238,229), MUTED = Color.rgb(153,163,148), ACCENT = Color.rgb(212,232,178);
     private static final String[][] KINDS = {{"bug", "Bug"}, {"request", "Request"}, {"design", "Design"}, {"other", "Other"}};
     static final int ASK_MIC = 3;
     private final Activity activity; private final Bitmap shot; private final String page; private final Consumer<String> toast; private final Runnable offerDownload;
-    private String kind = "bug"; private boolean includeShot = true;
+    private final Ink ink; private String kind = "bug"; private boolean includeShot = true;
     private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing;
 
     /** {@code offerDownload} is the assistant's speech-model prompt; MainActivity forwards download progress and the mic permission result. */
     ReportDialog(Activity activity, Bitmap shot, String page, Consumer<String> toast, Runnable offerDownload) {
-        super(activity, android.R.style.Theme_Material_NoActionBar);
+        super(activity, R.style.AppTheme); ink = new Ink(activity);
         this.activity = activity; this.shot = shot; this.page = page; this.toast = toast; this.offerDownload = offerDownload;
     }
-    private int dp(int n) { return Math.round(n * getContext().getResources().getDisplayMetrics().density); }
-    private Button button(String title, Runnable action) {
-        Button view = new Button(getContext()); view.setText(title); view.setAllCaps(false); view.setTextColor(ACCENT); view.setMinHeight(dp(44)); view.setMinWidth(0); view.setPadding(dp(10), 0, dp(10), 0);
-        view.setOnClickListener(v -> action.run()); return view;
-    }
-    private GradientDrawable pill(boolean on) { GradientDrawable d = new GradientDrawable(); d.setCornerRadius(dp(20)); if (on) d.setColor(ACCENT); else d.setStroke(dp(1), MUTED); return d; }
-    /** The assistant's round mic: outlined while idle, filled with a stop icon while listening. */
+    private int dp(int n) { return ink.dp(n); }
+    private Button button(String title, Runnable action) { Button b = ink.link(title, action); b.setGravity(Gravity.CENTER); b.setPadding(dp(12), 0, dp(12), 0); return b; }
+    /** The assistant's pebble mic: tonal while idle, filled with a stop icon while listening. */
     private void styleTalk(boolean listening) {
-        GradientDrawable circle = new GradientDrawable(); circle.setShape(GradientDrawable.OVAL);
-        if (listening) circle.setColor(ACCENT); else circle.setStroke(dp(2), ACCENT);
-        talk.setBackground(circle); talk.setImageTintList(ColorStateList.valueOf(listening ? BACKGROUND : ACCENT));
+        ink.paintPebble(talk, listening);
         talk.setImageResource(listening ? R.drawable.ic_stop : R.drawable.ic_mic); talk.setContentDescription(listening ? "Stop dictating" : "Dictate");
     }
 
     @Override protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         Context c = getContext(); Window window = getWindow();
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); window.setStatusBarColor(BACKGROUND); window.setNavigationBarColor(BACKGROUND);
-        LinearLayout root = new LinearLayout(c); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BACKGROUND);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); window.setStatusBarColor(ink.paper); window.setNavigationBarColor(ink.paper);
+        LinearLayout root = new LinearLayout(c); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-            view.setPadding(dp(18) + bars.left, dp(8) + bars.top, dp(18) + bars.right, dp(10) + bars.bottom); return insets;
+            view.setPadding(dp(28) + bars.left, dp(8) + bars.top, dp(28) + bars.right, dp(12) + bars.bottom); return insets;
         });
 
         LinearLayout header = new LinearLayout(c); header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(c); title.setText("Report"); title.setTextSize(26); title.setTextColor(FOREGROUND);
+        TextView title = ink.text("Report", 30, ink.ink, ink.casual); title.setAccessibilityHeading(true);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1)); header.addView(button("Cancel", this::dismiss)); root.addView(header);
 
-        LinearLayout kinds = new LinearLayout(c); List<Button> kindButtons = new ArrayList<>();
+        LinearLayout kinds = new LinearLayout(c); List<Button> kindButtons = new ArrayList<>(); // A chunky segmented control: one pill sits in a tonal track.
+        kinds.setBackground(ink.shape(ink.wash, 24, false)); kinds.setPadding(dp(4), dp(4), dp(4), dp(4)); kinds.setClipChildren(false); kinds.setClipToPadding(false);
         for (String[] k : KINDS) {
-            Button b = button(k[1], () -> {}); b.setTextSize(14); kindButtons.add(b);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1); lp.setMargins(dp(3), dp(4), dp(3), dp(8)); kinds.addView(b, lp);
+            Button b = button(k[1], () -> {}); b.setTextSize(15); b.setStateListAnimator(null); kindButtons.add(b);
+            kinds.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1));
         }
-        Runnable paintKinds = () -> { for (int i = 0; i < KINDS.length; i++) { boolean on = KINDS[i][0].equals(kind); kindButtons.get(i).setBackground(pill(on)); kindButtons.get(i).setTextColor(on ? BACKGROUND : FOREGROUND); } };
+        Runnable paintKinds = () -> { for (int i = 0; i < KINDS.length; i++) { boolean on = KINDS[i][0].equals(kind); Button b = kindButtons.get(i);
+            b.setBackground(on ? ink.shape(ink.accent, 20, false) : ink.pressable(ink.shape(ink.wash, 20, false))); b.setTextColor(on ? ink.onAccent : ink.accent); b.setSelected(on); if (on) ink.lift(b, 2); else b.setElevation(0); } };
         for (int i = 0; i < KINDS.length; i++) { String value = KINDS[i][0]; kindButtons.get(i).setOnClickListener(v -> { kind = value; paintKinds.run(); }); }
-        paintKinds.run(); root.addView(kinds);
+        paintKinds.run(); LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-1, -2); kl.setMargins(0, dp(6), 0, dp(14)); root.addView(kinds, kl);
 
         if (shot != null) {
-            markup = new Markup(c, shot, dp(4)); markup.setContentDescription("Screenshot. Draw to mark it.");
+            markup = new Markup(c, shot, ink.marker, ink.rule, dp(16)); markup.setContentDescription("Screenshot. Draw to mark it.");
             root.addView(markup, new LinearLayout.LayoutParams(-1, 0, 1));
             LinearLayout tools = new LinearLayout(c); tools.setGravity(Gravity.CENTER_VERTICAL);
             Button pen = button("Pen", () -> {}), circle = button("Circle", () -> {});
-            Runnable paintTools = () -> { pen.setTextColor(markup.circle ? MUTED : ACCENT); circle.setTextColor(markup.circle ? ACCENT : MUTED); };
+            Runnable paintTools = () -> { // The chosen tool is a small tonal pill.
+                pen.setTextColor(markup.circle ? ink.soft : ink.accent); circle.setTextColor(markup.circle ? ink.accent : ink.soft);
+                pen.setBackground(markup.circle ? null : ink.shape(ink.wash, 20, false)); circle.setBackground(markup.circle ? ink.shape(ink.wash, 20, false) : null); };
             pen.setOnClickListener(v -> { markup.circle = false; paintTools.run(); }); circle.setOnClickListener(v -> { markup.circle = true; paintTools.run(); });
             paintTools.run(); tools.addView(pen); tools.addView(circle); tools.addView(button("Undo", markup::undo));
             tools.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
             Button include = button("", () -> {});
             include.setOnClickListener(v -> { includeShot = !includeShot; include.setText(includeShot ? "Screenshot on" : "Screenshot off"); markup.setAlpha(includeShot ? 1f : 0.25f); markup.setEnabled(includeShot); });
-            include.setText("Screenshot on"); tools.addView(include); root.addView(tools);
+            include.setText("Screenshot on"); tools.addView(include); tools.setPadding(0, dp(8), 0, dp(4)); root.addView(tools);
         } else {
-            TextView missing = new TextView(c); missing.setText("Screenshot unavailable. Describe what you saw."); missing.setTextColor(MUTED); missing.setPadding(0, dp(12), 0, dp(12));
+            TextView missing = ink.text("Screenshot unavailable. Describe what you saw.", 16, ink.soft, ink.sans); missing.setPadding(0, dp(12), 0, dp(12));
             root.addView(missing); root.addView(new View(c), new LinearLayout.LayoutParams(-1, 0, 1));
         }
 
-        status = new TextView(c); status.setTextColor(MUTED); status.setTextSize(14); status.setVisibility(View.GONE); root.addView(status);
-        note = new EditText(c); note.setHint("What happened, or what should change?"); note.setTextColor(FOREGROUND); note.setHintTextColor(MUTED); note.setTextSize(17);
+        status = ink.text("", 14, ink.soft, ink.sans); status.setVisibility(View.GONE); root.addView(status);
+        note = ink.field("What happened, or what should change?", false);
         note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); note.setMinLines(2); note.setMaxLines(5);
         note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4000)});
         LinearLayout compose = new LinearLayout(c); compose.setGravity(Gravity.BOTTOM); compose.setBaselineAligned(false); compose.setClipChildren(false); root.setClipChildren(false); root.setClipToPadding(false); // Mic and Send stay at the bottom as the note grows; the mic pulses past the row.
-        compose.addView(note, new LinearLayout.LayoutParams(0, -2, 1));
-        talk = new ImageButton(c); talk.setScaleType(ImageView.ScaleType.CENTER_INSIDE); talk.setPadding(dp(11), dp(11), dp(11), dp(11)); styleTalk(false);
+        compose.setPadding(0, dp(6), 0, dp(6)); compose.addView(note, new LinearLayout.LayoutParams(0, -2, 1));
+        talk = new ImageButton(c); talk.setScaleType(ImageView.ScaleType.CENTER_INSIDE); talk.setPadding(dp(13), dp(13), dp(13), dp(13)); styleTalk(false);
         talk.setOnClickListener(v -> toggleDictation());
-        LinearLayout.LayoutParams talkSize = new LinearLayout.LayoutParams(dp(44), dp(44)); talkSize.setMargins(dp(4), 0, dp(8), 0); compose.addView(talk, talkSize);
-        Button send = button("Send", () -> {}); send.setBackground(pill(true)); send.setTextColor(BACKGROUND);
-        compose.addView(send, new LinearLayout.LayoutParams(-2, dp(44))); root.addView(compose);
+        LinearLayout.LayoutParams talkSize = new LinearLayout.LayoutParams(dp(50), dp(50)); talkSize.setMargins(dp(8), 0, dp(8), 0); compose.addView(talk, talkSize);
+        Button send = ink.pill("Send", true, () -> {}); send.setMinWidth(dp(84)); send.setMinimumWidth(dp(84)); send.setPadding(dp(18), 0, dp(18), 0);
+        compose.addView(send, new LinearLayout.LayoutParams(-2, dp(50))); root.addView(compose);
         send.setOnClickListener(v -> {
             String text = note.getText().toString().trim();
             if (text.isEmpty()) { note.setError("Add a short note."); return; }
@@ -176,26 +171,28 @@ final class ReportDialog extends Dialog {
     /** Freehand pen and circles, stored in screenshot pixels so the export matches what was drawn. */
     @android.annotation.SuppressLint("ViewConstructor") // Built in code with its screenshot; never inflated from XML.
     static final class Markup extends View {
-        private final Bitmap shot; private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG), frame = new Paint();
+        private final Bitmap shot; private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG), frame = new Paint(Paint.ANTI_ALIAS_FLAG); private final float radius; private final RectF box = new RectF(); private final Path clip = new Path();
         private final List<Object> marks = new ArrayList<>(); private Path path; private RectF oval; private float startX, startY;
         private float scale = 1, dx, dy; boolean circle;
-        Markup(Context c, Bitmap shot, int frameWidth) {
-            super(c); this.shot = shot;
-            stroke.setColor(Color.rgb(255, 72, 72)); stroke.setStyle(Paint.Style.STROKE); stroke.setStrokeCap(Paint.Cap.ROUND); stroke.setStrokeJoin(Paint.Join.ROUND);
-            stroke.setStrokeWidth(Math.max(6, shot.getWidth() / 110f)); frame.setColor(MUTED); frame.setStyle(Paint.Style.STROKE); frame.setStrokeWidth(frameWidth / 2f);
+        /** {@code pen} is the correction-pen colour, {@code edge} the frame's; {@code radius} rounds the screenshot's corners. */
+        Markup(Context c, Bitmap shot, int pen, int edge, int radius) {
+            super(c); this.shot = shot; this.radius = radius;
+            stroke.setColor(pen); stroke.setStyle(Paint.Style.STROKE); stroke.setStrokeCap(Paint.Cap.ROUND); stroke.setStrokeJoin(Paint.Join.ROUND);
+            stroke.setStrokeWidth(Math.max(6, shot.getWidth() / 110f)); frame.setColor(edge); frame.setStyle(Paint.Style.STROKE); frame.setStrokeWidth(radius / 6f);
         }
         boolean hasMarks() { return !marks.isEmpty(); }
         void undo() { if (!marks.isEmpty()) { marks.remove(marks.size() - 1); invalidate(); } }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             scale = Math.min(w / (float) shot.getWidth(), h / (float) shot.getHeight()); dx = (w - shot.getWidth() * scale) / 2; dy = (h - shot.getHeight() * scale) / 2;
+            box.set(dx, dy, dx + shot.getWidth() * scale, dy + shot.getHeight() * scale); clip.reset(); clip.addRoundRect(box, radius, radius, Path.Direction.CW);
         }
         private void drawMarks(Canvas canvas) {
             for (Object mark : marks) { if (mark instanceof Path p) canvas.drawPath(p, stroke); else canvas.drawOval((RectF) mark, stroke); }
             if (path != null) canvas.drawPath(path, stroke); if (oval != null) canvas.drawOval(oval, stroke);
         }
         @Override protected void onDraw(Canvas canvas) {
-            canvas.save(); canvas.translate(dx, dy); canvas.scale(scale, scale); canvas.drawBitmap(shot, 0, 0, null); drawMarks(canvas); canvas.restore();
-            canvas.drawRect(dx, dy, dx + shot.getWidth() * scale, dy + shot.getHeight() * scale, frame);
+            canvas.save(); canvas.clipPath(clip); canvas.translate(dx, dy); canvas.scale(scale, scale); canvas.drawBitmap(shot, 0, 0, null); drawMarks(canvas); canvas.restore();
+            canvas.drawRoundRect(box, radius, radius, frame);
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (!isEnabled()) return false;

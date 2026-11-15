@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paper: cobalt ink on pale paper. values-night holds ink-night. See DESIGN.md. -->
+<resources>
+    <color name="paper">#EDEBE6</color>
+    <color name="wash">#DEDDEA</color>
+    <color name="ink">#2630C4</color>
+    <color name="soft">#4A51AC</color>
+    <color name="hint">#5057AE</color>
+    <color name="accent">#2630C4</color>
+    <color name="on_accent">#F4F3EE</color>
+    <color name="rule">#C3C4DC</color>
+    <color name="marker">#E0442A</color>
+    <color name="sheet">#F5F4F0</color>
+</resources>

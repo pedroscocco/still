@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ink-night: the print inverted, paper-white words and periwinkle controls on deep ink. See DESIGN.md. -->
+<resources>
+    <color name="paper">#121538</color>
+    <color name="wash">#1E2253</color>
+    <color name="ink">#E8E6F4</color>
+    <color name="soft">#A4A9DA</color>
+    <color name="hint">#9096CC</color>
+    <color name="accent">#AFB5FF</color>
+    <color name="on_accent">#121538</color>
+    <color name="rule">#343A72</color>
+    <color name="marker">#FF7A5C</color>
+    <color name="sheet">#1A1D48</color>
+</resources>

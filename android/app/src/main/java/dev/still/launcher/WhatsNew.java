@@ -25,7 +25,6 @@ import java.util.*;
  * from the APK.
  */
 final class WhatsNew {
-    private static final int BACKGROUND = Color.rgb(16,19,16), SURFACE = Color.rgb(25,29,24), FOREGROUND = Color.rgb(235,238,229), MUTED = Color.rgb(153,163,148), ACCENT = Color.rgb(212,232,178);
     private static final String SEEN = "whatsNewSeen", REPORTS = "sentReports";
     /** Debug builds only: read entries from files/<name> instead of the APK, so tests can add one. */
     static volatile String debugFile;
@@ -98,48 +97,49 @@ final class WhatsNew {
     /** The card: a bottom sheet over the current screen. */
     static final class Card extends Dialog {
         private final List<Entry> entries; private final Set<String> fresh, shown = new HashSet<>(); private int index;
-        private LinearLayout body; private TextView meta; private ImageButton earlier, later;
+        private final Ink ink; private LinearLayout body; private TextView meta, step; private ImageButton earlier, later;
 
         Card(Context c, List<Entry> entries, Set<String> fresh) {
-            super(c, android.R.style.Theme_Material_NoActionBar);
+            super(c, R.style.AppTheme); ink = new Ink(c);
             this.entries = entries; this.fresh = fresh; this.index = 0;
         }
-        private int dp(float n) { return Math.round(n * getContext().getResources().getDisplayMetrics().density); }
-        private TextView text(String value, float size, int color) { TextView t = new TextView(getContext()); t.setText(value); t.setTextSize(size); t.setTextColor(color); return t; }
+        private int dp(float n) { return ink.dp(n); }
 
         @Override protected void onCreate(android.os.Bundle state) {
             super.onCreate(state); Context c = getContext(); Window w = getWindow();
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(-1, -1); w.setDecorFitsSystemWindows(false); w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.setDimAmount(0.6f);
-            w.setNavigationBarColor(SURFACE); w.setStatusBarColor(Color.TRANSPARENT);
+            w.setLayout(-1, -1); w.setDecorFitsSystemWindows(false); w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.setDimAmount(ink.night ? 0.6f : 0.42f);
+            w.setNavigationBarColor(ink.sheet); w.setStatusBarColor(Color.TRANSPARENT);
             FrameLayout outer = new FrameLayout(c); outer.setOnClickListener(v -> dismiss());
 
             LinearLayout sheet = new LinearLayout(c); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setClickable(true);
-            GradientDrawable bg = new GradientDrawable(); bg.setColor(SURFACE); float r = dp(28); bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); sheet.setBackground(bg);
+            GradientDrawable bg = new GradientDrawable(); bg.setColor(ink.sheet); float r = dp(32); bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); sheet.setBackground(bg);
             sheet.setOnApplyWindowInsetsListener((v, insets) -> {
-                var bars = insets.getInsets(WindowInsets.Type.systemBars()); v.setPadding(dp(24) + bars.left, dp(20), dp(24) + bars.right, dp(12) + bars.bottom); return insets;
+                var bars = insets.getInsets(WindowInsets.Type.systemBars()); v.setPadding(dp(24) + bars.left, dp(10), dp(24) + bars.right, dp(14) + bars.bottom); return insets;
             });
             setSwipe(sheet);
 
-            TextView label = text("WHAT’S NEW", 13, ACCENT); label.setLetterSpacing(0.08f); sheet.addView(label);
-            meta = text("", 14, MUTED); meta.setPadding(0, dp(2), 0, dp(14)); sheet.addView(meta);
-            ScrollView scroll = new ScrollView(c); body = new LinearLayout(c); body.setOrientation(LinearLayout.VERTICAL); scroll.addView(body);
+            View handle = new View(c); handle.setBackground(ink.shape(ink.rule, 3, false)); LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(dp(36), dp(5)); hl.gravity = Gravity.CENTER_HORIZONTAL; hl.bottomMargin = dp(12); sheet.addView(handle, hl);
+            LinearLayout head = new LinearLayout(c); head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = ink.text("What’s new", 22, ink.ink, ink.casual); label.setAccessibilityHeading(true); head.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            step = ink.text("", 14, ink.soft, ink.mono); head.addView(step); sheet.addView(head);
+            ScrollView scroll = new ScrollView(c); body = new LinearLayout(c); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(0, dp(10), 0, 0); scroll.addView(body);
             sheet.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
 
-            LinearLayout foot = new LinearLayout(c); foot.setGravity(Gravity.CENTER_VERTICAL); foot.setPadding(0, dp(12), 0, 0);
+            LinearLayout foot = new LinearLayout(c); foot.setGravity(Gravity.CENTER_VERTICAL); foot.setPadding(0, dp(14), 0, 0); foot.setClipChildren(false); foot.setClipToPadding(false);
             earlier = arrow(R.drawable.ic_chevron_left, "Earlier change", () -> show(index + 1));
             later = arrow(R.drawable.ic_chevron_right, "Later change", () -> show(index - 1));
-            foot.addView(earlier, new LinearLayout.LayoutParams(dp(48), dp(48))); foot.addView(later, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(48), dp(48)); al.rightMargin = dp(8);
+            foot.addView(earlier, al); foot.addView(later, new LinearLayout.LayoutParams(dp(48), dp(48)));
             foot.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
-            Button done = new Button(c); done.setText("Got it"); done.setAllCaps(false); done.setTextSize(16); done.setTextColor(BACKGROUND); done.setMinHeight(dp(48)); done.setMinWidth(dp(120));
-            GradientDrawable pill = new GradientDrawable(); pill.setColor(ACCENT); pill.setCornerRadius(dp(24)); done.setBackground(pill); done.setOnClickListener(v -> dismiss());
-            foot.addView(done, new LinearLayout.LayoutParams(-2, dp(48))); sheet.addView(foot);
+            Button done = ink.pill("Got it", true, this::dismiss); done.setMinWidth(dp(128)); done.setMinimumWidth(dp(128));
+            foot.addView(done, new LinearLayout.LayoutParams(-2, dp(52))); sheet.addView(foot);
 
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); lp.topMargin = dp(48); outer.addView(sheet, lp);
             setContentView(outer); show(0);
         }
         private ImageButton arrow(int icon, String description, Runnable action) {
-            ImageButton b = new ImageButton(getContext()); b.setImageResource(icon); b.setContentDescription(description); b.setBackground(null);
+            ImageButton b = new ImageButton(getContext()); b.setImageResource(icon); b.setContentDescription(description); b.setBackground(ink.pressable(ink.shape(ink.wash, 24, false)));
             b.setOnClickListener(v -> action.run()); return b;
         }
         /** Swipe the card sideways to step through entries, like the arrows. */
@@ -159,9 +159,9 @@ final class WhatsNew {
             if (i < 0 || i >= entries.size()) return; index = i; Entry e = entries.get(i); Context c = getContext();
             if (i != index || !shown.contains(e.id())) { shown.add(e.id()); Diagnostics.action("whats_new_shown", e.id()); }
             String version = e.version().isEmpty() ? "" : "Still " + e.version() + " · ";
-            meta.setText(version + day(e.date()) + (entries.size() > 1 ? " · " + (i + 1) + " of " + entries.size() : "") + (fresh.contains(e.id()) ? " · New" : ""));
-            earlier.setEnabled(i < entries.size() - 1); earlier.setImageTintList(android.content.res.ColorStateList.valueOf(i < entries.size() - 1 ? FOREGROUND : 0x40FFFFFF));
-            later.setEnabled(i > 0); later.setImageTintList(android.content.res.ColorStateList.valueOf(i > 0 ? FOREGROUND : 0x40FFFFFF));
+            step.setText(entries.size() > 1 ? (i + 1) + " of " + entries.size() : "");
+            for (ImageButton b : new ImageButton[]{earlier, later}) { boolean on = b == earlier ? i < entries.size() - 1 : i > 0;
+                b.setEnabled(on); b.setAlpha(on ? 1f : 0.35f); b.setImageTintList(android.content.res.ColorStateList.valueOf(ink.accent)); }
 
             body.removeAllViews();
             ImageView picture = new ImageView(c); picture.setContentDescription(e.image() != null ? "Screenshot: " + e.title() : null);
@@ -169,22 +169,25 @@ final class WhatsNew {
             body.addView(picture, new LinearLayout.LayoutParams(-1, (c.getResources().getDisplayMetrics().widthPixels - dp(48)) / 2));
             picture.post(() -> { if (picture.getWidth() > 0 && picture.getHeight() > 0) picture.setImageBitmap(frame(c, e, picture.getWidth(), picture.getHeight())); });
 
-            TextView title = text(e.title(), 24, FOREGROUND); title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); title.setPadding(0, dp(18), 0, dp(4));
+            TextView title = ink.text(e.title(), 24, ink.ink, ink.casual); title.setPadding(0, dp(18), 0, dp(2)); title.setLineSpacing(0, 1.05f);
             title.setAccessibilityHeading(true); body.addView(title);
+            meta = ink.text(version + day(e.date()) + (fresh.contains(e.id()) ? " · New" : ""), 13, ink.soft, ink.mono); meta.setPadding(0, 0, 0, dp(6)); body.addView(meta);
             for (String p : e.points()) {
                 LinearLayout row = new LinearLayout(c); row.setPadding(0, dp(6), 0, 0);
-                View dot = new View(c); GradientDrawable d = new GradientDrawable(); d.setShape(GradientDrawable.OVAL); d.setColor(MUTED); dot.setBackground(d);
-                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(5), dp(5)); dl.setMargins(dp(2), dp(10), dp(12), 0); row.addView(dot, dl);
-                TextView t = text(p, 16, FOREGROUND); t.setLineSpacing(0, 1.1f); row.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); body.addView(row);
+                ImageView dot = new ImageView(c); dot.setImageResource(R.drawable.ic_tilde); dot.setImageTintList(android.content.res.ColorStateList.valueOf(ink.accent)); // A little ink wave for a bullet.
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(14), dp(14)); dl.setMargins(0, dp(10), dp(12), 0); row.addView(dot, dl);
+                TextView t = ink.text(p, 16, ink.ink, ink.sans); t.setPadding(0, dp(5), 0, dp(3)); row.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); body.addView(row);
             }
             for (String id : e.reports()) {
                 JSONObject r = report(c, id);
                 LinearLayout row = new LinearLayout(c); row.setOrientation(LinearLayout.VERTICAL); row.setPadding(dp(14), dp(12), dp(14), dp(12));
-                GradientDrawable box = new GradientDrawable(); box.setCornerRadius(dp(14)); box.setStroke(dp(1), 0x40D4E8B2); row.setBackground(box);
+                row.setBackground(ink.shape(ink.wash, 18, false));
                 String when = r != null && r.optLong("at") > 0 ? " on " + new SimpleDateFormat("d MMM", Locale.getDefault()).format(new Date(r.optLong("at"))) : "";
-                row.addView(text("✓  Fixed · you reported this" + when, 14, ACCENT));
+                TextView fixed = ink.text("Fixed · you reported this" + when, 14, ink.accent, ink.medium); fixed.setPadding(0, 0, 0, 0);
+                android.graphics.drawable.Drawable check = c.getDrawable(R.drawable.ic_check).mutate(); check.setTint(ink.accent); check.setBounds(0, 0, dp(18), dp(18));
+                fixed.setCompoundDrawablesRelative(check, null, null, null); fixed.setCompoundDrawablePadding(dp(8)); row.addView(fixed);
                 if (r != null && !r.optString("note").isEmpty()) {
-                    TextView quote = text("“" + r.optString("note") + "”", 15, MUTED); quote.setPadding(0, dp(4), 0, 0); quote.setMaxLines(4); quote.setEllipsize(TextUtils.TruncateAt.END); row.addView(quote);
+                    TextView quote = ink.text("“" + r.optString("note") + "”", 15, ink.soft, ink.casual); quote.setPadding(0, dp(6), 0, 0); quote.setMaxLines(4); quote.setEllipsize(TextUtils.TruncateAt.END); row.addView(quote);
                 }
                 LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2); rl.topMargin = dp(16); body.addView(row, rl);
             }
@@ -202,8 +205,9 @@ final class WhatsNew {
         float density = c.getResources().getDisplayMetrics().density;
         Bitmap out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888); Canvas canvas = new Canvas(out);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        Path panel = new Path(); panel.addRoundRect(new RectF(0, 0, width, height), 18 * density, 18 * density, Path.Direction.CW); canvas.clipPath(panel);
-        paint.setShader(new LinearGradient(0, 0, width, height, Color.rgb(44,52,38), Color.rgb(28,33,27), Shader.TileMode.CLAMP)); canvas.drawRect(0, 0, width, height, paint); paint.setShader(null);
+        Path panel = new Path(); panel.addRoundRect(new RectF(0, 0, width, height), 22 * density, 22 * density, Path.Direction.CW); canvas.clipPath(panel);
+        int wash = c.getColor(R.color.wash), accent = c.getColor(R.color.accent), rule = c.getColor(R.color.rule);
+        paint.setColor(wash); canvas.drawRect(0, 0, width, height, paint);
         Bitmap shot = null;
         if (e.image() != null) try (InputStream in = c.getAssets().open("whatsnew/" + e.image())) { shot = BitmapFactory.decodeStream(in); } catch (Exception ex) { Diagnostics.error("whats_new_image", ex); }
         if (shot != null) {
@@ -211,13 +215,13 @@ final class WhatsNew {
             RectF dst = new RectF(pad, top, pad + w, top + h); float radius = 12 * density;
             canvas.save(); Path clip = new Path(); clip.addRoundRect(dst, radius, radius, Path.Direction.CW); canvas.clipPath(clip);
             canvas.drawBitmap(shot, null, dst, paint); canvas.restore();
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(density); paint.setColor(0x33EBEEE5); canvas.drawRoundRect(dst, radius, radius, paint);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(1.5f * density); paint.setColor(rule); canvas.drawRoundRect(dst, radius, radius, paint);
         } else {
             int icon = switch (e.icon() == null ? "" : e.icon()) {
                 case "wave" -> R.drawable.ic_wave; case "mic" -> R.drawable.ic_mic; case "report" -> R.drawable.ic_report; case "update" -> R.drawable.ic_update;
                 default -> R.drawable.ic_still_mark;
             };
-            var drawable = c.getDrawable(icon).mutate(); drawable.setTint(ACCENT); int size = Math.round(height * 0.38f);
+            var drawable = c.getDrawable(icon).mutate(); drawable.setTint(accent); int size = Math.round(height * 0.38f);
             drawable.setBounds((width - size) / 2, (height - size) / 2, (width + size) / 2, (height + size) / 2); drawable.draw(canvas);
         }
         return out;

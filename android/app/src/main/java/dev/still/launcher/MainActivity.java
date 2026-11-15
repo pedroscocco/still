@@ -5,11 +5,7 @@ import android.app.*;
 import android.app.role.RoleManager;
 import android.content.*;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.SensorManager;
 import android.net.ConnectivityManager;
 import android.net.Uri;
@@ -32,7 +28,7 @@ import java.util.concurrent.*;
  * for Settings. The assistant is single-turn: a prompt becomes either one short answer or one opened app.
  */
 public class MainActivity extends Activity {
-    private static final int BACKGROUND = Color.rgb(16,19,16), FOREGROUND = Color.rgb(235,238,229), MUTED = Color.rgb(153,163,148), ACCENT = Color.rgb(212,232,178);
+    private Ink ink; // Palette, type and controls; see Ink and DESIGN.md.
     private static final int ASK_LOCATION = 1, ASK_MIC = 2;
     static volatile String currentPage = "home";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -48,7 +44,7 @@ public class MainActivity extends Activity {
     private String retryPrompt, retryDescription; private View retryRow; // "Not what you wanted?" on the assistant page.
 
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
+        super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
         shake = new Shake(getSystemService(SensorManager.class), this::openReport);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (!page.equals("home")) home(); });
         if (!handle(getIntent())) home();
@@ -56,45 +52,40 @@ public class MainActivity extends Activity {
 
     // ---- Building blocks ----
 
-    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
-    private TextView text(String value, int size, int color) {
-        TextView view = new TextView(this); view.setText(value); view.setTextColor(color); view.setTextSize(size); view.setPadding(0, dp(6), 0, dp(6)); return view;
-    }
-    private Button button(String title, Runnable action) {
-        Button view = new Button(this); view.setText(title); view.setAllCaps(false); view.setTextColor(ACCENT); view.setTextSize(17); view.setMinHeight(dp(48)); view.setMinWidth(0);
-        android.util.TypedValue ripple = new android.util.TypedValue(); getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
-        view.setBackgroundResource(ripple.resourceId); view.setGravity(Gravity.START | Gravity.CENTER_VERTICAL); view.setPadding(0, 0, dp(12), 0);
-        view.setOnClickListener(v -> action.run()); return view;
-    }
-    private EditText field(String hint) {
-        EditText view = new EditText(this); view.setTextColor(FOREGROUND); view.setHintTextColor(MUTED); view.setHint(hint); view.setTextSize(18); return view;
-    }
-    private ImageButton round(int icon, int size, boolean filled, String description, Runnable action) {
-        ImageButton b = new ImageButton(this); b.setImageResource(icon); b.setContentDescription(description); b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        b.setPadding(dp(size / 4), dp(size / 4), dp(size / 4), dp(size / 4)); style(b, filled); b.setOnClickListener(v -> action.run()); return b;
-    }
-    private void style(ImageButton b, boolean filled) {
-        GradientDrawable circle = new GradientDrawable(); circle.setShape(GradientDrawable.OVAL);
-        if (filled) circle.setColor(ACCENT); else circle.setStroke(dp(2), ACCENT);
-        b.setBackground(circle); b.setImageTintList(ColorStateList.valueOf(filled ? BACKGROUND : ACCENT));
-    }
+    private int dp(int n) { return ink.dp(n); }
+    private TextView text(String value, int size, int color) { return ink.text(value, size, color, ink.sans); }
+    private Button button(String title, Runnable action) { return ink.link(title, action); }
+    private EditText field(String hint) { return ink.field(hint, true); }
     private View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1)); return v; }
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
         input = null; status = null; talk = null; downloadLine = null; retryRow = null; retryPrompt = null; retryDescription = null; page = name; currentPage = name; Diagnostics.screen(name);
-        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BACKGROUND);
+        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-            view.setPadding(dp(28) + bars.left, dp(16) + bars.top, dp(28) + bars.right, dp(16) + bars.bottom); return insets;
+            view.setPadding(dp(28) + bars.left, dp(16) + bars.top, dp(28) + bars.right, dp(20) + bars.bottom); return insets;
         });
-        getWindow().setStatusBarColor(BACKGROUND); getWindow().setNavigationBarColor(BACKGROUND);
+        getWindow().setStatusBarColor(ink.paper); getWindow().setNavigationBarColor(ink.paper);
         setContentView(root); root.requestApplyInsets();
     }
     private void heading(String title, Runnable back) {
-        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(text(title, 28, FOREGROUND), new LinearLayout.LayoutParams(0, -2, 1)); row.addView(button("Back", back)); root.addView(row);
+        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(8), 0, dp(8));
+        TextView t = ink.text(title, 32, ink.ink, ink.casual); t.setAccessibilityHeading(true);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); row.addView(button("Back", back)); root.addView(row);
     }
-    private void section(LinearLayout parent, String title) { TextView t = text(title, 13, ACCENT); t.setPadding(0, dp(26), 0, dp(2)); t.setAllCaps(true); t.setLetterSpacing(0.08f); parent.addView(t); }
+    /** A settings group: its title in the casual voice, then a tonal panel holding the rows. */
+    private LinearLayout section(LinearLayout parent, String title) {
+        TextView t = ink.text(title, 20, ink.ink, ink.casual); t.setPadding(0, dp(26), 0, dp(8)); t.setAccessibilityHeading(true); parent.addView(t);
+        LinearLayout panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(18), dp(12), dp(18), dp(12));
+        panel.setBackground(ink.shape(ink.wash, 24, false)); parent.addView(panel); return panel;
+    }
+    /** A panel's main action: a filled pill on its own line, under the fields it saves. */
+    private View primary(Button pill) {
+        LinearLayout row = new LinearLayout(this); row.setPadding(0, dp(6), 0, dp(10)); row.setClipChildren(false); row.setClipToPadding(false);
+        row.addView(pill, new LinearLayout.LayoutParams(-2, dp(52))); return row;
+    }
+    /** Space between a field and what follows it, inside a panel. */
+    private void gap(LinearLayout parent, int height) { parent.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(height))); }
 
     // ---- Home ----
 
@@ -118,19 +109,29 @@ public class MainActivity extends Activity {
     private void home() {
         cancelAssistant(); screen("home"); refreshName();
         root.setOnLongClickListener(v -> { settings(); return true; });
+        root.setClipChildren(false); root.setClipToPadding(false); // The pebble's shadow may fall past its row; home has nothing that scrolls.
         root.setContentDescription("Home. Long-press for settings.");
-        TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(72); clock.setTextColor(FOREGROUND);
-        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); clock.setPadding(0, dp(28), 0, 0); root.addView(clock);
-        root.addView(text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 18, MUTED));
-        TextView weather = text(Weather.cached(this), 18, MUTED); root.addView(weather);
-        if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> weather.setText(line)));
+        TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(84); clock.setTextColor(ink.ink);
+        clock.setTypeface(ink.mono); clock.setFontFeatureSettings("'tnum'"); clock.setLetterSpacing(-0.03f); clock.setIncludeFontPadding(false); clock.setPadding(0, dp(36), 0, dp(10)); root.addView(clock);
+        TextView date = ink.text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, ink.soft, ink.mono); root.addView(date);
+        TextView weather = ink.text(Weather.cached(this), 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10)); weatherIcon(weather); root.addView(weather);
+        if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> { weather.setText(line); weatherIcon(weather); }));
         else if (!prefs.getBoolean("askedLocation", false)) { prefs.edit().putBoolean("askedLocation", true).apply(); requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION); }
         root.addView(space());
-        LinearLayout bottom = new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL);
-        TextView hello = text(greeting(), 28, FOREGROUND); hello.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        Ink.WaterLine water = new Ink.WaterLine(this, ink); root.addView(water, new LinearLayout.LayoutParams(-1, dp(40))); water.draw();
+        LinearLayout bottom = new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL); bottom.setPadding(0, dp(14), 0, dp(4)); bottom.setClipChildren(false); bottom.setClipToPadding(false);
+        TextView hello = ink.text(greeting(), 28, ink.ink, ink.casual); hello.setLineSpacing(0, 1.0f);
         bottom.addView(hello, new LinearLayout.LayoutParams(0, -2, 1));
-        bottom.addView(round(R.drawable.ic_wave, 64, true, "Open assistant", this::assistant), new LinearLayout.LayoutParams(dp(64), dp(64)));
+        ImageButton assistant = ink.pebble(R.drawable.ic_wave, "Open assistant", true, this::assistant); assistant.setPadding(dp(17), dp(17), dp(17), dp(17));
+        bottom.addView(assistant, new LinearLayout.LayoutParams(dp(64), dp(64)));
         root.addView(bottom);
+    }
+    /** A small ink doodle of the weather beside the weather line. */
+    private void weatherIcon(TextView weather) {
+        int icon = Ink.weatherIcon(weather.getText().toString());
+        android.graphics.drawable.Drawable d = icon == 0 ? null : getDrawable(icon).mutate();
+        if (d != null) { d.setTint(ink.accent); d.setBounds(0, 0, dp(22), dp(22)); }
+        weather.setCompoundDrawablesRelative(d, null, null, null);
     }
 
     // ---- Assistant ----
@@ -139,29 +140,30 @@ public class MainActivity extends Activity {
     private void assistant(boolean keyboard) {
         screen("assistant"); if (apps.isEmpty()) refreshApps();
         root.addView(space());
-        input = new EditText(this); input.setTextColor(FOREGROUND); input.setHintTextColor(MUTED); input.setTextSize(26); input.setBackground(null);
-        input.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); input.setHint("Ask, or open something");
+        input = new EditText(this); input.setTextColor(ink.ink); input.setHintTextColor(ink.hint); input.setTextSize(28); input.setBackground(null); input.setPadding(0, dp(8), 0, dp(8));
+        input.setTypeface(ink.casual); input.setLineSpacing(0, 1.08f); input.setHint("Ask, or open something"); ink.caret(input);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
         input.setHorizontallyScrolling(false); input.setMaxLines(6); input.setImeOptions(EditorInfo.IME_ACTION_GO);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)}); input.setText(draft); input.setSelection(input.length());
         input.setOnEditorActionListener((v, action, event) -> { submit(); return true; });
         root.addView(input);
         LinearLayout suggestions = new LinearLayout(this); suggestions.setOrientation(LinearLayout.VERTICAL); root.addView(suggestions);
-        status = text("", 15, MUTED); root.addView(status);
+        status = text("", 15, ink.soft); root.addView(status);
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(Editable e) {
                 updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
                 suggestions.removeAllViews();
                 for (Actions.App app : Actions.match(apps, e.toString(), 3)) {
-                    TextView row = text("Open " + app.label(), 18, ACCENT); row.setMinHeight(dp(44)); row.setGravity(Gravity.CENTER_VERTICAL);
-                    row.setOnClickListener(v -> launch(app)); suggestions.addView(row);
+                    Button row = ink.pill("Open " + app.label(), false, () -> launch(app)); row.setMinHeight(dp(48)); row.setMinimumHeight(dp(48));
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48)); lp.topMargin = dp(8); suggestions.addView(row, lp);
                 }
             }
         });
         root.addView(space());
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER);
-        talk = round(R.drawable.ic_mic, 72, false, "Dictate", this::talkPressed); updateTalk(); bar.addView(talk, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        talk = ink.pebble(R.drawable.ic_mic, "Dictate", false, this::talkPressed); talk.setPadding(dp(21), dp(21), dp(21), dp(21)); updateTalk();
+        bar.addView(talk, new LinearLayout.LayoutParams(dp(76), dp(76))); bar.setClipChildren(false); bar.setPadding(0, dp(4), 0, dp(10));
         root.addView(bar);
         if (Dictation.downloading()) showDownload();
         // The speech model (~670 MB) loads only when you tap the microphone, while you speak: loading it here
@@ -172,7 +174,7 @@ public class MainActivity extends Activity {
     private void talkPressed() { if (recorder == null && !transcribing && input != null && !input.getText().toString().isBlank()) submit(); else toggleDictation(); }
     private void updateTalk() {
         if (talk == null || recorder != null) return; boolean send = input != null && !input.getText().toString().isBlank();
-        talk.setImageResource(send ? R.drawable.ic_send : R.drawable.ic_mic); talk.setContentDescription(send ? "Send" : "Dictate"); style(talk, send);
+        talk.setImageResource(send ? R.drawable.ic_send : R.drawable.ic_mic); talk.setContentDescription(send ? "Send" : "Dictate"); ink.paintPebble(talk, send);
     }
     /** The app list takes a PackageManager query per launch; keep it off the tap path and refresh it in the background. */
     private void refreshApps() {
@@ -213,7 +215,7 @@ public class MainActivity extends Activity {
         draft = prompt; assistant(false); retryPrompt = prompt; retryDescription = previous;
         status.setText("Opened " + actedLabel + ". Not what you wanted?");
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(button("Try something else", () -> { clearRetry(); ask(prompt, previous); }));
+        row.setPadding(0, dp(6), 0, 0); row.addView(ink.pill("Try something else", false, () -> { clearRetry(); ask(prompt, previous); }), new LinearLayout.LayoutParams(-2, dp(52)));
         row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         row.addView(button("Clear", () -> { Diagnostics.action("assistant_return_clear", ""); input.setText(""); showKeyboard(); }));
         root.addView(row, root.indexOfChild(status) + 1); retryRow = row;
@@ -270,17 +272,18 @@ public class MainActivity extends Activity {
     /** The single answer. There is no reply box: continue in ChatGPT, or go home. */
     private TextView answerScreen(String prompt) {
         screen("answer");
-        TextView asked = text(prompt, 16, MUTED); asked.setMaxLines(3); asked.setEllipsize(TextUtils.TruncateAt.END); asked.setPadding(0, dp(24), 0, dp(12)); root.addView(asked);
-        ScrollView scroll = new ScrollView(this); TextView answer = text("", 24, FOREGROUND); answer.setTextIsSelectable(true);
-        answer.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); answer.setLineSpacing(0, 1.15f);
+        TextView asked = ink.text(prompt, 15, ink.soft, ink.mono); asked.setMaxLines(3); asked.setEllipsize(TextUtils.TruncateAt.END); asked.setPadding(0, dp(28), 0, dp(14)); root.addView(asked);
+        ScrollView scroll = new ScrollView(this); TextView answer = ink.text("", 24, ink.ink, ink.casual); answer.setTextIsSelectable(true);
+        answer.setLineSpacing(0, 1.2f); answer.setHighlightColor(Ink.alpha(ink.accent, 0.25f));
         scroll.addView(answer); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout actions = new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL);
-        actions.addView(button("Continue in ChatGPT", () -> {
+        actions.setPadding(0, dp(12), 0, dp(10)); actions.setClipChildren(false);
+        actions.addView(ink.pill("Continue in ChatGPT", false, () -> {
             Diagnostics.action("continue_in_chatgpt", "");
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/?q=" + URLEncoder.encode(prompt, StandardCharsets.UTF_8)))); home(); }
             catch (Exception e) { toast("ChatGPT couldn’t be opened."); }
         }));
-        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1)); actions.addView(button("Done", this::home)); root.addView(actions);
+        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1)); actions.addView(ink.pill("Done", true, this::home)); root.addView(actions);
         return answer;
     }
     private void cancelAssistant() {
@@ -298,11 +301,11 @@ public class MainActivity extends Activity {
         try { recorder = new Dictation.Recorder(level -> ui(() -> { if (talk != null && recorder != null) { float s = 1 + level * 0.25f; talk.setScaleX(s); talk.setScaleY(s); } })); }
         catch (Exception e) { Diagnostics.error("dictation_start", e); status.setText("The microphone isn’t available."); return; }
         worker.execute(() -> Dictation.load(this)); // Load the model while you speak.
-        hideKeyboard(); talk.setImageResource(R.drawable.ic_stop); talk.setContentDescription("Stop dictating"); style(talk, true); status.setText("Listening…");
+        hideKeyboard(); talk.setImageResource(R.drawable.ic_stop); talk.setContentDescription("Stop dictating"); ink.paintPebble(talk, true); status.setText("Listening…");
     }
     private void stopDictation() {
         Dictation.Recorder r = recorder; recorder = null; transcribing = true;
-        talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); style(talk, false); talk.setAlpha(0.4f); status.setText("Transcribing…");
+        talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); ink.paintPebble(talk, false); talk.setAlpha(0.4f); status.setText("Transcribing…");
         worker.execute(() -> {
             String text; try { text = Dictation.transcribe(this, r.stop()); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
             String result = text; ui(() -> { transcribing = false; insertDictation(result); });
@@ -346,67 +349,69 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        section(content, "Assistant");
+        LinearLayout assistantPanel = section(content, "Assistant");
         boolean signedIn = ChatGpt.signedIn(this);
-        content.addView(text(signedIn ? "Signed in to ChatGPT as " + ChatGpt.email(this) + ". Requests use your ChatGPT plan with " + ChatGpt.MODEL + " (" + ChatGpt.EFFORT + " reasoning)."
-            : "Sign in with your ChatGPT account. Requests go straight from this phone to ChatGPT and use your plan.", 15, MUTED));
-        content.addView(button(signedIn ? "Sign out of ChatGPT" : "Sign in with ChatGPT", () -> {
+        assistantPanel.addView(text(signedIn ? "Signed in to ChatGPT as " + ChatGpt.email(this) + ". Requests use your ChatGPT plan with " + ChatGpt.MODEL + " (" + ChatGpt.EFFORT + " reasoning)."
+            : "Sign in with your ChatGPT account. Requests go straight from this phone to ChatGPT and use your plan.", 15, ink.soft));
+        assistantPanel.addView(button(signedIn ? "Sign out of ChatGPT" : "Sign in with ChatGPT", () -> {
             if (ChatGpt.signedIn(this)) { ChatGpt.signOut(this); settings(); return; }
             try { startActivity(ChatGpt.beginSignIn(this)); }
             catch (Exception e) { Diagnostics.error("chatgpt_signin_start", e); toast("Couldn’t start sign-in. Try again."); }
         }));
-        EditText nameField = field(ChatGpt.firstName(this).isEmpty() ? "Your name" : "Your name (" + ChatGpt.firstName(this) + ")"); nameField.setSingleLine(true); nameField.setText(prefs.getString("name", "")); content.addView(nameField);
+        EditText nameField = field(ChatGpt.firstName(this).isEmpty() ? "Your name" : "Your name (" + ChatGpt.firstName(this) + ")"); nameField.setSingleLine(true); nameField.setText(prefs.getString("name", "")); gap(assistantPanel, 4); assistantPanel.addView(nameField); gap(assistantPanel, 10);
         EditText about = field("What should the assistant know about you? Apps you prefer, how you get around, what you like to read…");
-        about.setMinLines(3); about.setGravity(Gravity.TOP); about.setText(prefs.getString("about", "")); about.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)}); content.addView(about);
-        content.addView(button("Save", () -> { prefs.edit().putString("name", nameField.getText().toString().trim()).putString("about", about.getText().toString().trim()).apply(); toast("Saved."); }));
+        about.setMinLines(3); about.setGravity(Gravity.TOP); about.setText(prefs.getString("about", "")); about.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)}); assistantPanel.addView(about); gap(assistantPanel, 4);
+        assistantPanel.addView(primary(ink.pill("Save", true, () -> { prefs.edit().putString("name", nameField.getText().toString().trim()).putString("about", about.getText().toString().trim()).apply(); toast("Saved."); })));
 
-        section(content, "Dictation");
-        content.addView(downloadLine = text(Dictation.ready(this) ? "On-device speech model ready (Parakeet v3, ~670 MB). Audio never leaves the phone."
+        LinearLayout dictationPanel = section(content, "Dictation");
+        dictationPanel.addView(downloadLine = text(Dictation.ready(this) ? "On-device speech model ready (Parakeet v3, ~670 MB). Audio never leaves the phone."
             : Dictation.downloading() ? "Downloading speech model… " + Dictation.downloaded() * 100 / Dictation.TOTAL_BYTES + "%"
-            : "Dictation uses an on-device model (Parakeet v3, ~670 MB, 25 languages).", 15, MUTED));
-        if (Dictation.ready(this)) content.addView(button("Delete speech model", () -> { worker.execute(() -> { Dictation.delete(this); ui(this::settings); }); }));
-        else if (!Dictation.downloading()) content.addView(button("Download speech model", this::offerDownload));
+            : "Dictation uses an on-device model (Parakeet v3, ~670 MB, 25 languages).", 15, ink.soft));
+        if (Dictation.ready(this)) dictationPanel.addView(button("Delete speech model", () -> { worker.execute(() -> { Dictation.delete(this); ui(this::settings); }); }));
+        else if (!Dictation.downloading()) dictationPanel.addView(button("Download speech model", this::offerDownload));
 
-        section(content, "Home");
-        if (!Weather.permitted(this)) content.addView(button("Show weather (approximate location)", () -> requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION)));
-        content.addView(button("Make Still your home", () -> {
+        LinearLayout homePanel = section(content, "Home");
+        if (!Weather.permitted(this)) homePanel.addView(button("Show weather (approximate location)", () -> requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION)));
+        homePanel.addView(button("Make Still your home", () -> {
             RoleManager manager = getSystemService(RoleManager.class);
             if (manager.isRoleAvailable(RoleManager.ROLE_HOME)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 1);
             else startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         }));
-        content.addView(button("All apps", this::allApps));
-        content.addView(button("Android settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS))));
+        homePanel.addView(button("All apps", this::allApps));
+        homePanel.addView(button("Android settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS))));
 
-        section(content, "Mac companion (updates and reports)");
-        EditText url = field("https://your-mac.ts.net:8444"); url.setSingleLine(true); url.setInputType(17); url.setText(prefs.getString("url", "")); content.addView(url);
-        EditText token = field("Pairing token (leave blank to keep)"); token.setSingleLine(true); token.setInputType(129); content.addView(token);
-        content.addView(button("Save connection", () -> {
+        LinearLayout macPanel = section(content, "Mac companion (updates and reports)");
+        EditText url = field("https://your-mac.ts.net:8444"); url.setSingleLine(true); url.setInputType(17); url.setText(prefs.getString("url", "")); gap(macPanel, 6); macPanel.addView(url); gap(macPanel, 10);
+        EditText token = field("Pairing token (leave blank to keep)"); token.setSingleLine(true); token.setInputType(129); token.setTypeface(ink.sans); macPanel.addView(token); gap(macPanel, 4); // The password input type switches to monospace; setTypeface restores the body face.
+        macPanel.addView(primary(ink.pill("Save connection", true, () -> {
             try { String secret = token.getText().toString().trim(); if (secret.isEmpty()) secret = Secrets.read(this);
                 Api checked = new Api(url.getText().toString(), secret); Secrets.save(this, secret); prefs.edit().putString("url", checked.base).apply(); token.setText(""); toast("Connection saved.");
             } catch (Exception e) { toast(e.getMessage()); }
-        }));
-        content.addView(button("Test connection", () -> task(() -> { api().request("/v1/health", null); return "Connected to your Mac."; })));
-        content.addView(button("Check for update", this::checkUpdate));
-        content.addView(button("Report a problem", this::openReport));
+        })));
+        macPanel.addView(button("Test connection", () -> task(() -> { api().request("/v1/health", null); return "Connected to your Mac."; })));
+        macPanel.addView(button("Check for update", this::checkUpdate));
+        macPanel.addView(button("Report a problem", this::openReport));
         int waiting = Diagnostics.pendingReports();
-        content.addView(text("Or shake the phone anywhere in Still. Crashes, errors, and connection failures go to your Mac; prompts and answers don’t." + (waiting > 0 ? "\n" + waiting + " report" + (waiting == 1 ? "" : "s") + " waiting to send." : ""), 15, MUTED));
-        section(content, "About");
-        content.addView(button("What’s new", () -> showWhatsNew(false)));
-        content.addView(text("Still " + BuildConfig.VERSION_NAME + ". Long-press the home screen to open Settings.", 15, MUTED));
+        macPanel.addView(text("Or shake the phone anywhere in Still. Crashes, errors, and connection failures go to your Mac; prompts and answers don’t." + (waiting > 0 ? "\n" + waiting + " report" + (waiting == 1 ? "" : "s") + " waiting to send." : ""), 15, ink.soft));
+        LinearLayout aboutPanel = section(content, "About");
+        aboutPanel.addView(button("What’s new", () -> showWhatsNew(false)));
+        aboutPanel.addView(text("Still " + BuildConfig.VERSION_NAME + ". Long-press the home screen to open Settings.", 15, ink.soft));
+        gap(content, 24);
     }
 
     private void allApps() {
-        screen("apps"); heading("Apps", this::settings); EditText search = field("Find an app"); search.setSingleLine(true); root.addView(search);
+        screen("apps"); heading("Apps", this::settings); EditText search = ink.field("Find an app", false); search.setSingleLine(true); root.addView(search);
+        root.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(10)));
         ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); scroll.addView(list); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         List<Actions.App> entries = Actions.installed(this);
         java.util.function.Consumer<String> render = filter -> {
             list.removeAllViews();
             for (Actions.App app : entries) if (app.label().toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))) {
-                TextView row = text(app.label(), 24, FOREGROUND); row.setMinHeight(dp(54)); row.setOnClickListener(v -> launch(app));
+                TextView row = ink.text(app.label(), 22, ink.ink, ink.casual); row.setMinHeight(dp(56)); row.setGravity(Gravity.CENTER_VERTICAL); row.setOnClickListener(v -> launch(app));
                 row.setOnLongClickListener(v -> { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.packageName()))); return true; });
                 list.addView(row);
             }
-            if (list.getChildCount() == 0) list.addView(text("No matching apps.", 18, MUTED));
+            if (list.getChildCount() == 0) list.addView(text("No matching apps.", 17, ink.soft));
         };
         render.accept(""); search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) { render.accept(s.toString()); } public void afterTextChanged(Editable e) {}

@@ -1,0 +1,311 @@
+---
+name: Still
+description: One cobalt ink printed on pale paper; at night the print inverts to ink-night.
+colors:
+  paper: "#EDEBE6"
+  sheet: "#F5F4F0"
+  wash: "#DEDDEA"
+  ink: "#2630C4"
+  soft: "#4A51AC"
+  hint: "#5057AE"
+  accent: "#2630C4"
+  on-accent: "#F4F3EE"
+  rule: "#C3C4DC"
+  marker: "#E0442A"
+  night-paper: "#121538"
+  night-sheet: "#1A1D48"
+  night-wash: "#1E2253"
+  night-ink: "#E8E6F4"
+  night-soft: "#A4A9DA"
+  night-hint: "#9096CC"
+  night-accent: "#AFB5FF"
+  night-on-accent: "#121538"
+  night-rule: "#343A72"
+  night-marker: "#FF7A5C"
+typography:
+  display:
+    fontFamily: "still_mono_casual (Recursive MONO 1 CASL 1 wght 430)"
+    fontSize: "84sp"
+    fontWeight: 430
+    lineHeight: 1
+    letterSpacing: "-0.03em"
+    fontFeature: "'tnum' 1"
+  data:
+    fontFamily: "still_mono_casual (Recursive MONO 1 CASL 1 wght 430)"
+    fontSize: "16sp"
+    fontWeight: 430
+    lineHeight: 1.12
+  headline:
+    fontFamily: "still_sans_casual (Recursive MONO 0 CASL 1 wght 420)"
+    fontSize: "32sp"
+    fontWeight: 420
+    lineHeight: 1.12
+  spoken:
+    fontFamily: "still_sans_casual (Recursive MONO 0 CASL 1 wght 420)"
+    fontSize: "28sp"
+    fontWeight: 420
+    lineHeight: 1.08
+  title:
+    fontFamily: "still_sans_casual (Recursive MONO 0 CASL 1 wght 420)"
+    fontSize: "20sp"
+    fontWeight: 420
+    lineHeight: 1.12
+  body:
+    fontFamily: "still_sans (Recursive MONO 0 CASL 0.3 wght 400)"
+    fontSize: "16sp"
+    fontWeight: 400
+    lineHeight: 1.12
+  label:
+    fontFamily: "still_sans_medium (Recursive MONO 0 CASL 0.3 wght 600)"
+    fontSize: "16sp"
+    fontWeight: 600
+    lineHeight: 1.12
+rounded:
+  caret: "1dp"
+  field: "16dp"
+  frame: "16dp"
+  note: "18dp"
+  segment: "20dp"
+  panel: "24dp"
+  pill: "26dp"
+  dialog: "28dp"
+  sheet: "32dp"
+spacing:
+  xs: "4dp"
+  sm: "8dp"
+  md: "12dp"
+  lg: "18dp"
+  sheet-gutter: "24dp"
+  gutter: "28dp"
+  touch: "48dp"
+components:
+  pill-filled:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "0 22dp"
+    height: "52dp"
+  pill-tonal:
+    backgroundColor: "{colors.wash}"
+    textColor: "{colors.accent}"
+    typography: "{typography.label}"
+    rounded: "{rounded.pill}"
+    padding: "0 22dp"
+    height: "52dp"
+  pebble-filled:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    rounded: "{rounded.pill}"
+    size: "64dp"
+  pebble-tonal:
+    backgroundColor: "{colors.wash}"
+    textColor: "{colors.accent}"
+    rounded: "{rounded.pill}"
+    size: "76dp"
+  link:
+    textColor: "{colors.accent}"
+    typography: "{typography.label}"
+    height: "48dp"
+    padding: "0 12dp 0 4dp"
+  field:
+    backgroundColor: "{colors.wash}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.field}"
+    padding: "13dp 16dp"
+  field-on-wash:
+    backgroundColor: "{colors.paper}"
+    textColor: "{colors.ink}"
+    typography: "{typography.body}"
+    rounded: "{rounded.field}"
+    padding: "13dp 16dp"
+  segmented-track:
+    backgroundColor: "{colors.wash}"
+    rounded: "{rounded.panel}"
+    padding: "4dp"
+  segmented-selected:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    typography: "{typography.label}"
+    rounded: "{rounded.segment}"
+  panel:
+    backgroundColor: "{colors.wash}"
+    textColor: "{colors.soft}"
+    rounded: "{rounded.panel}"
+    padding: "12dp 18dp"
+  sheet:
+    backgroundColor: "{colors.sheet}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.sheet}"
+    padding: "10dp 24dp 14dp"
+  dialog:
+    backgroundColor: "{colors.sheet}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.dialog}"
+---
+
+# Design System: Still
+
+## Overview
+
+**Creative North Star: "The Quiet Risograph"**
+
+Still is a single cobalt ink printed on pale paper. Every job (words, numbers, controls, icons, the one line of water) is done by the same ink at different strengths; there is no second brand colour and no grey. It refuses the launcher default of black glass, thin system sans and grey icon grids. At night the print inverts: a deep ink ground with paper-white words and periwinkle controls. The theme follows the system; both schemes are designed, neither is a filter of the other.
+
+The hand shows in three places only: Recursive's casual letterforms, a slight wobble in every icon stroke, and the water line on home. Everything else is calm and plainly built: chunky pills and pebbles, tonal wash panels, wide paper margins. Home is mostly empty on purpose.
+
+**Key Characteristics:**
+- One ink on paper by day, ink-night after dark; colours from `res/values(-night)/colors.xml`, read through `Ink.java`.
+- Recursive in three voices: mono casual for numbers, sans casual for spoken words, semi-casual sans for body and controls.
+- Chunky pill and pebble controls with a soft ink-tinted shadow; flat wash panels.
+- Hand-drawn, wobbling line icons from one generator, tinted with the accent.
+- A water line on home that draws itself in once, a different shape each day.
+- Vermilion exists only as the correction pen in report markup.
+
+## Colors
+
+One ink at several strengths on paper, inverted at night. Each token below has the same name in both schemes (`night-*` in the front matter is the `values-night` value of the same resource).
+
+### Primary
+- **Cobalt Ink** (`ink` / `accent`, light): words and every control. By day ink and accent are the same cobalt; filled pills and pebbles, links, icons, the caret and the water line all use it.
+- **Periwinkle** (`night-accent`): controls, icons and the water line at night. At night words move to Paper White (`night-ink`) so controls stay distinguishable from text.
+- **On Accent** (`on-accent`): labels and icons on a filled control (warm paper-white by day, ink-night at night).
+
+### Neutral
+- **Paper** (`paper`): the ground of every screen, status bar and navigation bar.
+- **Sheet** (`sheet`): raised surfaces only: the What's new sheet and system dialogs. A shade lighter than paper by day, a shade lifted at night.
+- **Wash** (`wash`): tonal panels, tonal pills and pebbles, the segmented track, and fields on paper.
+- **Soft Ink** (`soft`): secondary words: date and weather, panel explanations, the echoed prompt, status lines, meta. 5.75:1 on paper and 5.1:1 on wash by day; 7.8:1 on ink-night.
+- **Hint Ink** (`hint`): placeholders only. Light hint is 5.3:1 on paper and 4.7:1 on wash. Night hint is 6.2:1 on paper and 5.3:1 on wash.
+- **Rule** (`rule`): the sheet's grab handle and the thin frame around report and What's new images. Never a text colour.
+
+### Tertiary
+- **Vermilion Correction Pen** (`marker`): the stroke colour of the report markup pen and circles. Nothing else.
+
+### Named Rules
+**The One Ink Rule.** Every text, control and icon is the ink, the accent, or a lighter strength of them. A new element gets a role from this list, never a new hue.
+
+**The Correction Pen Rule.** Vermilion appears only as marks drawn on a report screenshot. It never fills a control, an error, a badge or a highlight.
+
+**The Contrast Floor Rule.** Text holds 4.5:1 on the ground it sits on, in both schemes. Measured: ink 7.7:1 on paper; on-accent on cobalt 8.2:1; ink-night words 14.3:1.
+
+## Typography
+
+**Family:** Recursive 1.085 (OFL), bundled as four static instances in `res/font/`. No system face appears in Still's own screens.
+
+**Character:** One family, three voices. The mono casual figures read like a rubber-stamped date; the casual sans is the voice of anything said to or by the owner; the semi-casual sans keeps body text and controls steady.
+
+### Hierarchy
+- **Display** (mono casual 430, 84sp, tabular, -0.03 letter spacing, no font padding): the home clock. Once, on home.
+- **Data** (mono casual 430, 13 to 16sp): date and weather line (16sp, soft), the echoed prompt on Answer (15sp), What's new meta and step count (13 to 14sp).
+- **Headline** (sans casual 420, 30 to 32sp): screen titles: Settings, Apps, Report.
+- **Spoken** (sans casual 420, 22 to 28sp): the greeting (28sp), the composer input (28sp), the answer (24sp), What's new entry titles (24sp), app names in All apps (22sp), dialog titles (22sp).
+- **Title** (sans casual 420, 20sp): settings section headings.
+- **Body** (sans 400, 14 to 17sp): panel copy, What's new points, fields (17sp), status (14 to 15sp).
+- **Label** (sans medium 600, 14 to 16sp): pill, link and dialog button labels; never all caps.
+
+Sizes are sp so they follow the system font scale. Base line spacing is 1.12; the clock and greeting set tight at 1.0.
+
+### Named Rules
+**The Three Voices Rule.** Numbers and data are mono casual; words spoken to or by the owner are sans casual; everything you read or press is sans. Don't set a control label in casual or a sentence in mono.
+
+**The One Clock Rule.** Display size exists for the clock only.
+
+## Layout
+
+A single column on a wide paper margin: 28dp gutters on every full screen (plus system-bar insets), 20dp in the report dialog, 24dp inside the What's new sheet. Home is sparse: clock, date and weather at the top; empty paper; then the water line (40dp tall, full width), and under it the greeting left and the 64dp ink pebble right. The assistant composer puts the input high, app suggestions as tonal pills under it (48dp, 8dp apart), and the talk/send pebble (76dp) centred at the bottom. Answer and retry rows end in a tonal pill left and a link or filled pill right. Settings stacks casual section headings over wash panels (26dp above each heading). Touch targets are 48dp minimum.
+
+## Elevation & Depth
+
+Mostly flat and tonal: panels are wash on paper, sheets are a shade off paper. Shadow is reserved for controls that can be pressed, and it is tinted with the ink (by day the ink at 50% ambient, 60% spot; at night black) so it reads as ink lifting off paper, not grey. The What's new sheet sits over a dim (42% by day, 60% at night).
+
+### Shadow Vocabulary
+- **Pebble, ready** (elevation 4dp): filled pebbles: home assistant, send, stop.
+- **Pill, filled** (elevation 3dp): primary pills: Done, Got it, Send.
+- **Segment, selected** (elevation 2dp): the selected report kind.
+- **Pebble, waiting** (elevation 1.5dp): tonal pebbles (mic).
+- Tonal pills, links, panels and fields have none.
+
+### Named Rules
+**The Only Pressables Lift Rule.** If it isn't pressable, it doesn't cast a shadow.
+
+## Shapes
+
+Soft, chunky and generous. Pills and pebbles are 26dp radius (a full pill at 52dp tall, a rounded square at 64 to 76dp). Panels and the segmented track 24dp, segments 20dp, fields and image frames 16dp, the fixed-report note 18dp, dialogs 28dp, and the bottom sheet 32dp on its top corners. Strokes are round-capped and round-joined everywhere: icons, water line, markup.
+
+## Components
+
+### Link
+Plain accent text in sans medium 16sp, 48dp tall, a system ripple. For secondary choices and rows in panels (Back, Clear, Cancel, Sign out). No start padding, so its text lines up with the body text above it.
+
+### Pills
+- **Filled:** accent fill, on-accent label, 52dp tall, 96dp minimum width, 22dp side padding, lifted. One per screen, for the action that finishes (Done, Got it, Send).
+- **Tonal:** wash fill, accent label, flat. For alternatives (Try something else, Continue in ChatGPT, Open <app> suggestions at 48dp).
+- **Pressed:** a ripple of the ink (paper at night) at 14%, clipped to the shape.
+
+### Pebble
+A squarish icon button with the same 26dp radius. Filled when the action is ready (home assistant with the wave mark, send, stop), tonal while waiting (mic). The composer's pebble switches between mic, send and stop in place.
+
+### Field
+Rounded 16dp, no underline, 16dp by 13dp padding, sans 17sp, a 2dp accent caret and a 25% accent selection. Wash on paper; paper on a wash panel. The assistant composer is the exception: borderless, sans casual 28sp, because it is spoken.
+
+### Segmented control
+Report kind: four segments in a 24dp wash track with 4dp padding. The selected one is an accent pill (20dp) with on-accent label and a 2dp lift; the rest are accent text on the track. The markup tool toggle (Pen / Circle) uses the same idea without the track.
+
+### Panels
+Settings groups: wash, 24dp radius, 18dp by 12dp padding, soft body copy, links and fields inside. A panel's saving action (Save, Save connection) is a filled pill on its own line under the fields it saves; section titles sit flush with the panel edge.
+
+### Sheet
+What's new: a bottom sheet on `sheet`, 32dp top corners, a 36 by 5dp rule-coloured handle, title in sans casual 22sp with mono step count, a framed image (rule hairline), points bulleted with the ink tilde icon, a wash note for fixed reports with a check icon and the owner's words in casual soft, then tonal chevron pebbles and a filled Got it.
+
+### Dialogs
+System dialogs use the paper dialog theme: sheet background inset 16dp, 28dp radius, casual 22sp title, medium accent text buttons, no caps.
+
+### Report markup
+The screenshot sits in a 16dp rounded frame with a rule stroke; the pen and circles draw in vermilion with round caps. Compose row: field, tonal mic pebble, filled Send pill, bottom-aligned.
+
+### The water line (signature)
+A hand-drawn ink wave across home: a 2.2dp accent stroke and a shorter, fainter echo (1.6dp, ~43% alpha) beneath it. Its shape comes from a seed of the day and year, so it differs each day and holds still all day. It draws in once, left to right like a pen, when home appears: 1.6 s, 150 ms delay, decelerate (factor 1.6), the echo starting a quarter of the way in. With animations off it is simply there. It is decorative and hidden from accessibility.
+
+### Iconography
+Every icon is a vector drawable generated by `scripts/ink-icons.py`: a few strokes in a 24-unit box, each sampled and nudged by a smooth seeded wobble, written with round caps (stroke 1.8 to 2.4). Output is black; the app tints it with the accent (on-accent inside a filled control). Weather doodles (sun, moon, partly, cloud, fog, rain, snow, storm) sit beside the weather line, chosen by `Ink.weatherIcon`. To add or change an icon, edit the script and regenerate; never hand-edit the XML.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** take every colour from `Ink` (paper, sheet, wash, ink, soft, hint, accent, on-accent, rule, marker) and check it in both schemes.
+- **Do** use one filled pill per screen for the finishing action; everything else tonal or a link.
+- **Do** give every new icon to `scripts/ink-icons.py` so it shares the wobble and stroke family.
+- **Do** keep home to clock, date, weather, water line, greeting and the one pebble.
+- **Do** keep 28dp gutters, 48dp targets and sp text.
+- **Do** respect the animator setting for any motion; the water line is the model: one gesture, then stillness.
+
+### Don't:
+- **Don't** add a second colour. Vermilion is the report pen and nothing else.
+- **Don't** use unicode glyphs, emoji or a stock icon set for icons.
+- **Don't** use a system or network font; Recursive ships in the APK.
+- **Don't** put a grey or black shadow under a light-scheme control; lift is ink-tinted.
+- **Don't** add looping or ambient motion to home.
+
+### Platform notes
+A password input type resets a field's face to monospace; set the sans face again after `setInputType`. Shadows need the parent rows (and on home, the root) to stop clipping children and padding; screens that scroll keep the root clipped, or scrolled content draws under the status bar. Toasts are rendered by the system and keep its style.
+
+## Font recipe
+
+The four instances in `android/app/src/main/res/font/` (~45 KB each) come from `Recursive_VF_1.085.ttf` (OFL; licence in `android/app/src/main/assets/licenses/recursive-OFL.txt`). With fontTools, pin `slnt=0 CRSV=0.5` plus:
+
+| File | MONO | CASL | wght |
+|---|---|---|---|
+| `still_mono_casual.ttf` | 1 | 1 | 430 |
+| `still_sans_casual.ttf` | 0 | 1 | 420 |
+| `still_sans.ttf` | 0 | 0.3 | 400 |
+| `still_sans_medium.ttf` | 0 | 0.3 | 600 |
+
+```sh
+fonttools varLib.instancer Recursive_VF_1.085.ttf slnt=0 CRSV=0.5 MONO=1 CASL=1 wght=430 -o mono_casual.ttf
+pyftsubset mono_casual.ttf --output-file=still_mono_casual.ttf --layout-features=kern,liga,calt,tnum,case \
+  --unicodes=U+0020-007E,U+00A0-00FF,U+0131,U+0152-0153,U+02C6,U+02DA,U+02DC,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+20AC,U+2122,U+2190-2193,U+2212
+```
+
+Repeat per row. The subset covers Latin-1 and common punctuation only; widen `--unicodes` if the UI needs more.
