@@ -14,6 +14,18 @@
       "image": "dictate-anywhere.jpg"
     },
     {
+      "id": "0.7.0-tidy-dictation",
+      "version": "0.7.0",
+      "date": "2026-11-15",
+      "title": "Dictation tidies itself up",
+      "points": [
+        "After you speak, ChatGPT fixes misheard words and names, punctuation, filler words and “no wait, I mean” corrections.",
+        "Your words appear straight away and are swapped for the tidy version a moment later. If it takes too long, you keep what you said.",
+        "Add names and terms it should spell right in Settings › Dictation. Turn it off there too."
+      ],
+      "icon": "mic"
+    },
+    {
       "id": "0.6.0-ink-on-paper",
       "version": "0.6.0",
       "date": "2026-11-15",

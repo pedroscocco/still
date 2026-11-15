@@ -58,8 +58,9 @@ def main():
     run('install', '-r', '-d', str(root/'android/app/build/outputs/apk/debug/app-debug.apk'))  # -d: smoke-ota leaves a higher test version
     run('shell', 'pm', 'clear', app)
     run('shell', 'pm', 'grant', app, 'android.permission.ACCESS_COARSE_LOCATION')
-    log = '/tmp/still-fake-last.json'
-    fake = subprocess.Popen(['node', str(root/'scripts/fake-responses.mjs')], env=dict(os.environ, PORT='9150', FAKE_LOG=log), stdout=subprocess.DEVNULL)
+    port = os.environ.get('FAKE_PORT', '9150')  # Override when another test run already uses 9150.
+    log = f'/tmp/still-fake-last-{port}.json'
+    fake = subprocess.Popen(['node', str(root/'scripts/fake-responses.mjs')], env=dict(os.environ, PORT=port, FAKE_LOG=log), stdout=subprocess.DEVNULL)
     try:
         time.sleep(1); start()
         ui = texts(); assert any(re.fullmatch(r'\d{1,2}:\d{2}', t) for t in ui), 'clock missing'
@@ -73,7 +74,7 @@ def main():
         assert 'deskclock' in top(), 'typing an app name should open it without the model: ' + top()
         run('shell', 'input', 'keyevent', '3'); time.sleep(1)
 
-        hook = ['--es', 'debugResponses', 'http://10.0.2.2:9150/responses', '--es', 'debugPrompt']
+        hook = ['--es', 'debugResponses', f'http://10.0.2.2:{port}/responses', '--es', 'debugPrompt']
         start(app, *hook, "'Get me directions to the Barbican'"); time.sleep(4)
         assert 'com.google.android.apps.maps' in top(), 'directions should open Maps: ' + top()
         sent = json.load(open(log))['body']
@@ -95,6 +96,19 @@ def main():
         start(app, *hook, "'evil link please'"); time.sleep(4)
         assert 'That link can’t be opened.' in texts() and app in top(), 'unsafe link was not refused'
 
+        # Dictation clean-up (no speech model needed): raw text first, then the tidied text; slow or "answering" replies keep the raw text.
+        def composer(): return [n.get('text', '') for n in tree().iter('node') if n.get('class') == 'android.widget.EditText']
+        dictate = ['--es', 'debugResponses', f'http://10.0.2.2:{port}/responses', '--es', 'debugDictation']
+        start(app, *dictate, "'um send the build to tail scale by friday'"); time.sleep(3)
+        assert composer() == ['Send the build to Tailscale by friday.'], f'clean-up not applied: {composer()}'
+        sent = json.load(open(log))['body']
+        assert sent['model'] == 'gpt-6-luna' and sent['reasoning'] == {'effort': 'low'} and sent['store'] is False and 'tools' not in sent
+        assert 'never talking to you' in sent['instructions'] and '<transcript>' in sent['input'][0]['content'][0]['text']
+        start(app, *dictate, "'say this slowly'"); time.sleep(5)
+        assert composer() == ['say this slowly'] and 'Tidied up.' not in texts(), f'slow clean-up should keep the raw text: {composer()}'
+        start(app, *dictate, "'whats the capital of france'"); time.sleep(3)
+        assert composer() == ['whats the capital of france'], f'an answer must not replace the transcript: {composer()}'
+
         if os.environ.get('STILL_TEST_DICTATION') == '1':
             run('shell', 'input', 'keyevent', '3'); start(); open_settings(); tap('Download speech model'); tap('Download')
             for _ in range(240):
@@ -107,7 +121,7 @@ def main():
             start(app, '--es', 'debugTranscribe', 'dictation.wav'); time.sleep(25)
             composer = [n.get('text', '') for n in tree().iter('node') if n.get('class') == 'android.widget.EditText']
             assert any('spotify' in t.lower() for t in composer), f'unexpected transcription: {composer}'
-        print('PASS: home, hidden settings, instant app launch, model action (Maps), send button, retry after coming straight back, single-turn answer, unsafe link refused'
+        print('PASS: home, hidden settings, instant app launch, model action (Maps), send button, retry after coming straight back, single-turn answer, unsafe link refused, dictation clean-up (applied, timeout, rejected answer)'
               + (', on-device dictation' if os.environ.get('STILL_TEST_DICTATION') == '1' else '') + '.')
     finally:
         fake.terminate()

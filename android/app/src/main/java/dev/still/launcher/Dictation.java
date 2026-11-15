@@ -126,6 +126,12 @@ final class Dictation {
         } finally { stream.release(); }
     }
 
+    /**
+     * Optional LLM clean-up of a transcript (see {@link Cleanup}): calls {@code done} once on the main thread with the
+     * cleaned text, or the raw transcript when it's off, signed out, slow (~3 s) or failing. Returns a canceller.
+     */
+    static Runnable cleanUp(Context c, String raw, String fieldBefore, Cleanup.Done done) { return Cleanup.run(c, raw, fieldBefore, done); }
+
     /** Debug/test hook: transcribe a 16 kHz mono 16-bit WAV file. */
     static float[] readWav(File file) throws Exception {
         byte[] bytes = java.nio.file.Files.readAllBytes(file.toPath()); int offset = 12;

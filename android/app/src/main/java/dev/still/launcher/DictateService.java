@@ -36,7 +36,6 @@ import android.widget.Toast;
 import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.Consumer;
 
 /**
  * Dictate anywhere: a small mic pebble over other apps, shown only while an editable, non-password text field has
@@ -56,6 +55,7 @@ public final class DictateService extends AccessibilityService {
     private WindowManager windows; private Ink ink; private SharedPreferences prefs;
     private FrameLayout frame; private ImageButton pebble; private WindowManager.LayoutParams params; private ValueAnimator pulse;
     private boolean added; private State state = State.HIDDEN; private AccessibilityNodeInfo field; private Dictation.Recorder recorder; private boolean debugListening; private long startedAt;
+    private Runnable cancelTidy;
     private final Runnable release = () -> worker.execute(Dictation::release), autoStop = this::stop;
 
     @Override protected void onServiceConnected() {
@@ -66,7 +66,7 @@ public final class DictateService extends AccessibilityService {
     @Override public void onDestroy() { teardown(); worker.shutdown(); super.onDestroy(); }
     @Override public void onInterrupt() {}
     private void teardown() {
-        handler.removeCallbacksAndMessages(null); stopPulse();
+        handler.removeCallbacksAndMessages(null); stopPulse(); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; }
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
         if (added) windows.removeViewImmediate(frame); added = false; frame = null; state = State.HIDDEN; field = null;
     }
@@ -179,6 +179,7 @@ public final class DictateService extends AccessibilityService {
             toast("Allow the microphone for Still in its settings, then tap again."); Diagnostics.action("dictate_anywhere_no_mic", ""); return;
         }
         handler.removeCallbacks(release);
+        if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; } // A new dictation supersedes the last one's tidy-up.
         if (debug) debugListening = true;
         else {
             try { recorder = new Dictation.Recorder(level -> handler.post(() -> { if (state == State.LISTENING && pebble != null) { float s = 1 + level * 0.18f; pebble.setScaleX(s); pebble.setScaleY(s); } })); }
@@ -194,7 +195,7 @@ public final class DictateService extends AccessibilityService {
         handler.removeCallbacks(autoStop);
         Dictation.Recorder r = recorder; recorder = null; boolean debug = debugListening; debugListening = false;
         state = State.WORKING; paint();
-        AccessibilityNodeInfo target = field; String app = String.valueOf(target.getPackageName()); CharSequence hint = target.getHintText();
+        AccessibilityNodeInfo target = field; String app = String.valueOf(target.getPackageName());
         worker.execute(() -> {
             String raw;
             try { raw = Dictation.transcribe(this, debug ? Dictation.readWav(new File(getFilesDir(), DEBUG_WAV)) : r.stop()); }
@@ -203,7 +204,8 @@ public final class DictateService extends AccessibilityService {
             handler.post(() -> {
                 if (heard == null) { done("Couldn’t transcribe that. Try again."); return; }
                 if (heard.isEmpty()) { done("Didn’t catch anything."); return; }
-                cleanUp(heard, app, hint == null ? "" : hint.toString(), text -> handler.post(() -> { insert(target, text, app); done(null); }));
+                Placed placed = insert(target, heard, app); done(null);
+                if (placed != null) tidy(target, placed, app);
             });
         });
     }
@@ -214,35 +216,60 @@ public final class DictateService extends AccessibilityService {
     }
 
     /**
-     * THE CLEAN-UP HOOK: raw transcript in, final text out (exactly once, on any thread). It passes the words through
-     * unchanged until the LLM clean-up pass is wired in here, e.g. {@code Dictation.cleanUp(this, raw, context, done)}.
-     * {@code app} and {@code hint} (the field's placeholder, like "Message" or "Search") are the only field context
-     * it may use; the field's existing text never leaves the phone.
+     * The clean-up pass ({@link Cleanup}, when switched on and signed in): the raw words are already in the field; the
+     * tidy version replaces them only if they're still there unchanged. Unlike Still's own composer, no field text is
+     * sent (fieldBefore/fieldAfter stay empty): the field belongs to another app, so only the dictated words leave the phone.
      */
-    private void cleanUp(String raw, String app, String hint, Consumer<String> done) { done.accept(raw); }
+    private void tidy(AccessibilityNodeInfo node, Placed placed, String app) {
+        if (!Cleanup.enabled(this)) return;
+        cancelTidy = Cleanup.run(this, placed.words, "", "", (text, cleaned) -> {
+            cancelTidy = null;
+            String outcome = !cleaned ? "kept" : text.trim().equals(placed.words) ? "same" : swap(node, placed, text.trim()) ? "swapped" : "changed";
+            Diagnostics.action("dictate_anywhere_tidy", app + " " + outcome);
+        });
+    }
+    /** Replaces the inserted raw words with {@code cleaned}, only if they're still exactly where they were put. */
+    private static boolean swap(AccessibilityNodeInfo node, Placed placed, String cleaned) {
+        if (!node.refresh() || !node.isEditable() || secret(node) || !node.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)) return false;
+        CharSequence current = node.isShowingHintText() || node.getText() == null ? "" : node.getText();
+        int at = placed.at >= 0 ? placed.at : node.getTextSelectionEnd() - placed.words.length() - placed.trailing, end = at + placed.words.length();
+        if (at < 0 || end > current.length() || !current.subSequence(at, end).toString().equals(placed.words)) return false; // Edited since: leave it.
+        int cursor = node.getTextSelectionEnd(); boolean after = cursor >= end;
+        Bundle args = new Bundle(); args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, current.subSequence(0, at) + cleaned + current.subSequence(end, current.length()));
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false;
+        if (after) { Bundle sel = new Bundle(); int c = cursor + cleaned.length() - placed.words.length(); sel.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, c); sel.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, c); node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel); }
+        return true;
+    }
 
     // ---- Insertion ----
 
-    /** Inserts at the cursor (replacing any selection) and keeps the rest of the field; pastes when the app won't take SET_TEXT. */
-    private void insert(AccessibilityNodeInfo node, String text, String app) {
-        String method;
+    /** Where the words went: their start in the field ({@code -1} when pasted, found from the cursor) and the space typed after them. */
+    record Placed(String words, int at, int trailing) {}
+
+    /** Inserts at the cursor (replacing any selection) and keeps the rest of the field; pastes when the app won't take SET_TEXT. Null when only copied. */
+    private Placed insert(AccessibilityNodeInfo node, String text, String app) {
+        String method; Placed placed = null;
         if (!node.refresh() || !node.isEditable() || secret(node)) {
             copy(text); toast("The text box closed. Your words are copied; paste them where you like."); method = "copied";
-        } else if (setText(node, text)) method = "set_text";
-        else if (copy(text) && node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) method = "paste";
-        else { toast("Couldn’t type here. Your words are copied; paste them in."); method = "copied"; }
+        } else {
+            CharSequence current = node.isShowingHintText() || node.getText() == null ? "" : node.getText();
+            int length = current.length(), a = node.getTextSelectionStart(), b = node.getTextSelectionEnd();
+            if (a < 0 || b < 0 || a > length || b > length) { a = length; b = length; } // No cursor reported: add to the end.
+            int start = Math.min(a, b), end = Math.max(a, b);
+            String before = current.subSequence(0, start).toString(), after = current.subSequence(end, length).toString(), piece = join(before, text, after), words = text.trim();
+            int lead = piece.indexOf(words), trailing = piece.length() - lead - words.length();
+            if (setText(node, before, piece, after)) { method = "set_text"; placed = new Placed(words, start + lead, trailing); }
+            else if (copy(piece) && node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) { method = "paste"; placed = new Placed(words, -1, trailing); }
+            else { toast("Couldn’t type here. Your words are copied; paste them in."); method = "copied"; }
+        }
         Diagnostics.action("dictate_anywhere_insert", String.format(java.util.Locale.ROOT, "%s %s, %d chars, %d ms", app, method, text.length(), System.currentTimeMillis() - startedAt));
+        return placed;
     }
-    private static boolean setText(AccessibilityNodeInfo node, String text) {
+    private static boolean setText(AccessibilityNodeInfo node, String before, String piece, String after) {
         if (!node.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)) return false;
-        CharSequence current = node.isShowingHintText() || node.getText() == null ? "" : node.getText();
-        int length = current.length(), a = node.getTextSelectionStart(), b = node.getTextSelectionEnd();
-        if (a < 0 || b < 0 || a > length || b > length) { a = length; b = length; } // No cursor reported: add to the end.
-        int start = Math.min(a, b), end = Math.max(a, b);
-        String before = current.subSequence(0, start).toString(), after = current.subSequence(end, length).toString(), piece = join(before, text, after);
         Bundle args = new Bundle(); args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, before + piece + after);
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false;
-        Bundle cursor = new Bundle(); int at = start + piece.length();
+        Bundle cursor = new Bundle(); int at = before.length() + piece.length();
         cursor.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, at); cursor.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, at);
         node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, cursor);
         return true;

@@ -23,7 +23,7 @@ final class ReportDialog extends Dialog {
     static final int ASK_MIC = 3;
     private final Activity activity; private final Bitmap shot; private final String page; private final Consumer<String> toast; private final Runnable offerDownload;
     private final Ink ink; private String kind = "bug"; private boolean includeShot = true;
-    private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing;
+    private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private Runnable tidying;
 
     /** {@code offerDownload} is the assistant's speech-model prompt; MainActivity forwards download progress and the mic permission result. */
     ReportDialog(Activity activity, Bitmap shot, String page, Consumer<String> toast, Runnable offerDownload) {
@@ -127,10 +127,26 @@ final class ReportDialog extends Dialog {
     private void insertDictation(String text) {
         if (text == null) { status("Couldn’t transcribe that. Try again."); return; }
         status(text.isEmpty() ? "Didn’t catch anything." : "");
-        if (!text.isEmpty()) { String before = note.getText().toString().trim(); note.setText(before.isEmpty() ? text : before + " " + text); note.setSelection(note.length()); note.setError(null); }
+        if (!text.isEmpty()) {
+            String before = note.getText().toString().trim(); note.setText(before.isEmpty() ? text : before + " " + text); note.setSelection(note.length()); note.setError(null);
+            tidy(note.length() - text.length(), text, before);
+        }
+    }
+    /** As in the assistant: the raw transcript is in the note; swap in the cleaned-up text if it arrives in time and is still untouched. */
+    private void tidy(int start, String raw, String before) {
+        if (!Cleanup.enabled(activity)) return;
+        if (tidying != null) tidying.run();
+        status("Tidying up…");
+        tidying = Dictation.cleanUp(activity, raw, before, (text, cleaned) -> {
+            tidying = null; if (!isShowing()) return;
+            boolean swapped = cleaned && Cleanup.replace(note, start, raw, text);
+            if (swapped) { note.setAlpha(0.55f); note.animate().alpha(1f).setDuration(260).start(); }
+            if ("Tidying up…".contentEquals(status.getText())) status(swapped ? "Tidied up." : "");
+        });
     }
     @Override protected void onStop() {
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; new Thread(r::stop, "still-recorder-stop").start(); }
+        if (tidying != null) { tidying.run(); tidying = null; }
         super.onStop();
     }
 

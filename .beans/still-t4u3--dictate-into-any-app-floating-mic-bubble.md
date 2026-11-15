@@ -26,7 +26,7 @@ Pedro: like Wispr Flow's Android app — a floating icon over every app; talk an
 ## Summary of Changes
 
 - `DictateService` (new): an AccessibilityService (only `typeViewFocused` and `typeWindowStateChanged`, `canRetrieveWindowContent`, nothing else) that shows a 48dp ink pebble as a `TYPE_ACCESSIBILITY_OVERLAY` while an editable, non-password field outside Still has input focus. Tap to listen (filled stop pebble that swells with the voice), tap to stop (fading pebble while transcribing), words inserted at the cursor with `ACTION_SET_TEXT` (keeping existing text and selection placement), falling back to clipboard + `ACTION_PASTE`, or the clipboard alone if the field is gone. Draggable, glides to the nearer edge, remembers side and height. Model released 90 s after the last use. Diagnostics hold package, method, length and timing only.
-- Clean-up hook: `DictateService.cleanUp(raw, app, hint, done)`, currently a pass-through.
+- Clean-up (after merging main): raw words inserted first, then `Cleanup.run` with empty field context; the tidy text replaces the raw words only if they're still exactly in place (`DictateService.tidy`/`swap`). A new dictation cancels a pending pass. Emulator-verified with a local fake.
 - Settings › Dictation: "Dictate in any app" with state, Allow the microphone, Turn on/off (Accessibility settings, highlighting Still), and the restricted-settings step with an App info link. One line added to `MainActivity`.
 - Manifest service + `res/xml/dictate_service.xml` + `res/values/dictate_strings.xml`.
 - Docs: implementation (approach and why, privacy, restricted settings), validation, README; What's new 0.7.0 entry with `dictate-anywhere.jpg`.
