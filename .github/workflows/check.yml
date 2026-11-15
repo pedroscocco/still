@@ -19,7 +19,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - run: ./android/gradlew -p android :app:assembleDebug :app:lintDebug --console=plain
       - uses: actions/upload-artifact@v4
