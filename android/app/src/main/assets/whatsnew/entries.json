@@ -26,6 +26,19 @@
       "icon": "mic"
     },
     {
+      "id": "0.6.1-ink-that-moves",
+      "version": "0.7.0",
+      "date": "2026-11-15",
+      "title": "A little life in the ink",
+      "points": [
+        "The day’s line of water is drawn by hand the first time you look each day. After that it drifts a moment when you come home, then lies still.",
+        "Touch the water and it ripples. Coming back from the assistant drops a ripple from the button.",
+        "Buttons press into the paper when you tap them.",
+        "While you talk, rings of ink spread from the microphone with your voice."
+      ],
+      "icon": "wave"
+    },
+    {
       "id": "0.6.0-ink-on-paper",
       "version": "0.6.0",
       "date": "2026-11-15",

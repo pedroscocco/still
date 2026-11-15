@@ -97,7 +97,7 @@ final class WhatsNew {
     /** The card: a bottom sheet over the current screen. */
     static final class Card extends Dialog {
         private final List<Entry> entries; private final Set<String> fresh, shown = new HashSet<>(); private int index;
-        private final Ink ink; private LinearLayout body; private TextView meta, step; private ImageButton earlier, later;
+        private final Ink ink; private LinearLayout body, sheet; private TextView meta, step; private ImageButton earlier, later; private boolean closing;
 
         Card(Context c, List<Entry> entries, Set<String> fresh) {
             super(c, R.style.AppTheme); ink = new Ink(c);
@@ -112,7 +112,7 @@ final class WhatsNew {
             w.setNavigationBarColor(ink.sheet); w.setStatusBarColor(Color.TRANSPARENT);
             FrameLayout outer = new FrameLayout(c); outer.setOnClickListener(v -> dismiss());
 
-            LinearLayout sheet = new LinearLayout(c); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setClickable(true);
+            sheet = new LinearLayout(c); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setClickable(true);
             GradientDrawable bg = new GradientDrawable(); bg.setColor(ink.sheet); float r = dp(32); bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); sheet.setBackground(bg);
             sheet.setOnApplyWindowInsetsListener((v, insets) -> {
                 var bars = insets.getInsets(WindowInsets.Type.systemBars()); v.setPadding(dp(24) + bars.left, dp(10), dp(24) + bars.right, dp(14) + bars.bottom); return insets;
@@ -137,10 +137,24 @@ final class WhatsNew {
 
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); lp.topMargin = dp(48); outer.addView(sheet, lp);
             setContentView(outer); show(0);
+            w.setWindowAnimations(android.R.style.Animation_Toast); // The dim fades; the sheet itself slides.
+            if (Motion.on()) { // Rises from the bottom edge and settles.
+                sheet.setTranslationY(c.getResources().getDisplayMetrics().heightPixels * 0.6f);
+                sheet.animate().translationY(0).setStartDelay(40).setDuration(460).setInterpolator(Motion.SETTLE).start();
+            }
         }
+        /** Closing slides the sheet back down, a little quicker than it came. */
+        @Override public void dismiss() {
+            if (closing) return;
+            if (!Motion.on() || sheet == null || !isShowing()) { super.dismiss(); return; }
+            closing = true; sheet.animate().cancel();
+            sheet.animate().translationY(sheet.getHeight()).setStartDelay(0).setDuration(220).setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f)).withEndAction(this::dismissNow).start();
+        }
+        /** Gone at once (the activity is going away). */
+        void dismissNow() { super.dismiss(); }
         private ImageButton arrow(int icon, String description, Runnable action) {
             ImageButton b = new ImageButton(getContext()); b.setImageResource(icon); b.setContentDescription(description); b.setBackground(ink.pressable(ink.shape(ink.wash, 24, false)));
-            b.setOnClickListener(v -> action.run()); return b;
+            Motion.pressable(b, false); b.setOnClickListener(v -> action.run()); return b;
         }
         /** Swipe the card sideways to step through entries, like the arrows. */
         private void setSwipe(View view) {
@@ -156,7 +170,10 @@ final class WhatsNew {
 
         void refresh() { show(index); }
         void show(int i) {
-            if (i < 0 || i >= entries.size()) return; index = i; Entry e = entries.get(i); Context c = getContext();
+            if (i < 0 || i >= entries.size()) return; int from = index; index = i; Entry e = entries.get(i); Context c = getContext();
+            if (from != i && Motion.on()) { // Earlier changes come in from the left (where its arrow is), later ones from the right.
+                body.setAlpha(0); body.setTranslationX(dp(i > from ? -28 : 28)); body.animate().alpha(1).translationX(0).setDuration(260).setInterpolator(Motion.SETTLE).start();
+            }
             if (i != index || !shown.contains(e.id())) { shown.add(e.id()); Diagnostics.action("whats_new_shown", e.id()); }
             String version = e.version().isEmpty() ? "" : "Still " + e.version() + " · ";
             step.setText(entries.size() > 1 ? (i + 1) + " of " + entries.size() : "");

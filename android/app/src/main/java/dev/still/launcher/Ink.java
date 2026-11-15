@@ -8,10 +8,14 @@ import android.graphics.*;
 import android.graphics.drawable.*;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.*;
+import android.os.SystemClock;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -49,7 +53,7 @@ final class Ink {
         GradientDrawable d = new GradientDrawable(); d.setCornerRadius(dp(radiusDp));
         if (stroke) d.setStroke(dp(1.5f), color); else d.setColor(color); return d;
     }
-    /** A pressed state that darkens the ink slightly, clipped to the control's shape. */
+    /** A pressed state that darkens the ink slightly, clipped to the control's shape. Pills and pebbles also press in (see Motion.pressable). */
     Drawable pressable(Drawable shape) {
         return new RippleDrawable(ColorStateList.valueOf(alpha(night ? paper : ink, 0.14f)), shape, null);
     }
@@ -70,7 +74,7 @@ final class Ink {
     Button pill(String title, boolean filled, Runnable action) {
         Button view = new Button(context); view.setText(title); view.setAllCaps(false); view.setTextSize(16); view.setTypeface(medium); view.setStateListAnimator(null);
         view.setMinHeight(dp(52)); view.setMinimumHeight(dp(52)); view.setMinWidth(dp(96)); view.setMinimumWidth(dp(96)); view.setPadding(dp(22), 0, dp(22), 0);
-        paintPill(view, filled); view.setOnClickListener(v -> action.run()); return view;
+        paintPill(view, filled); Motion.pressable(view, false); view.setOnClickListener(v -> action.run()); return view;
     }
     void paintPill(TextView view, boolean filled) {
         view.setBackground(pressable(shape(filled ? accent : wash, 26, false))); view.setTextColor(filled ? onAccent : accent);
@@ -79,7 +83,7 @@ final class Ink {
     /** Pebble: a squarish rounded icon button. Filled for an action that's ready (send, stop), tonal while waiting (mic). */
     ImageButton pebble(int icon, String description, boolean filled, Runnable action) {
         ImageButton b = new ImageButton(context); b.setImageResource(icon); b.setContentDescription(description); b.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        paintPebble(b, filled); b.setOnClickListener(v -> action.run()); return b;
+        paintPebble(b, filled); Motion.pressable(b, true); b.setOnClickListener(v -> action.run()); return b;
     }
     void paintPebble(ImageButton b, boolean filled) {
         b.setBackground(pressable(shape(filled ? accent : wash, 26, false))); b.setImageTintList(ColorStateList.valueOf(filled ? onAccent : accent)); lift(b, filled ? 4 : 1.5f);
@@ -123,44 +127,96 @@ final class Ink {
     }
 
     /**
-     * Still water: a hand-drawn ink line across the home screen, a slightly different shape each day. It draws itself in
-     * once when home appears (unless animations are off) and then stays still.
+     * Still water: a hand-drawn ink line across the home screen, a slightly different shape each day. On the first look
+     * of the day it draws itself in like a pen; afterwards it is already there. Each time home comes into view the water
+     * moves a little (a slow tide that eases to rest within seconds), a ripple runs from the pebble when you come back
+     * from the assistant, and touching it sends a ripple from your finger. Then it is still again. Nothing runs while
+     * home is out of view, and with animations off it simply holds its shape. See DESIGN.md, The water line.
      */
     @android.annotation.SuppressLint("ViewConstructor") // Built in code with its palette; never inflated from XML.
     static final class WaterLine extends View {
+        private static final int STEPS = 120; private static final long TIDE_MS = 14_000, RIPPLE_MS = 2_200;
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG), faint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path line = new Path(), echo = new Path(), drawn = new Path(), drawnEcho = new Path();
-        private float progress = 1;
+        private final float[][] shape = new float[2][3]; // Per wave: phase, waves, tremor (from the day's seed).
+        private final List<float[]> ripples = new ArrayList<>(); // {x as 0–1, born ms, strength}
+        private float progress = 1, drift, echoDrift; private long tideStart, lastFrame; private ValueAnimator pen0, clock;
+
         WaterLine(Context c, Ink ink) {
             super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             for (Paint p : new Paint[]{pen, faint}) { p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); }
             pen.setColor(ink.accent); pen.setStrokeWidth(ink.dp(2.2f)); faint.setColor(ink.accent); faint.setAlpha(110); faint.setStrokeWidth(ink.dp(1.6f));
-        }
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             Random r = new Random(Calendar.getInstance().get(Calendar.DAY_OF_YEAR) * 31L + Calendar.getInstance().get(Calendar.YEAR));
-            trace(line, r, 0, w, h * 0.42f, h * 0.22f); trace(echo, r, w * 0.08f, w * 0.62f, h * 0.78f, h * 0.12f); reveal(progress);
+            for (float[] w : shape) { w[0] = r.nextFloat() * 6.3f; w[1] = 1.6f + r.nextFloat() * 0.8f; w[2] = r.nextFloat() * 6.3f; }
         }
-        /** One wave, wobbling like a pen line: two slow swells and a faint tremor. */
-        private static void trace(Path path, Random r, float from, float to, float y, float swell) {
-            path.reset(); float phase = r.nextFloat() * 6.3f, waves = 1.6f + r.nextFloat() * 0.8f, tremor = r.nextFloat() * 6.3f;
-            int steps = 80; float pad = 4;
-            for (int i = 0; i <= steps; i++) {
-                float t = i / (float) steps, x = from + pad + (to - from - 2 * pad) * t;
-                float yy = y + swell * (float) (Math.sin(t * waves * 2 * Math.PI + phase) * 0.8 + Math.sin(t * 9 + tremor) * 0.12);
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { retrace(SystemClock.uptimeMillis()); }
+
+        /** One wave, wobbling like a pen line: two slow swells and a faint tremor, plus any ripples passing through. */
+        private void trace(Path path, float[] w, float shift, float from, float to, float y, float swell, float rippleScale, long now) {
+            path.reset(); float pad = 4, breath = 1 + 0.05f * (float) Math.sin(shift * 0.9f); // The swell rises and falls a little with the tide.
+            for (int i = 0; i <= STEPS; i++) {
+                float t = i / (float) STEPS, x = from + pad + (to - from - 2 * pad) * t;
+                float yy = y + swell * (float) (Math.sin(t * w[1] * 2 * Math.PI + w[0] + shift) * 0.8 * breath + Math.sin(t * 9 + w[2]) * 0.12);
+                float u = x / Math.max(1, getWidth());
+                for (float[] r : ripples) yy += rippleScale * ripple(u - r[0], (now - r[1]) / 1000f, r[2]);
                 if (i == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
             }
         }
-        private void reveal(float p) {
-            progress = p; drawn.reset(); drawnEcho.reset();
-            PathMeasure m = new PathMeasure(line, false); m.getSegment(0, m.getLength() * p, drawn, true);
-            float q = Math.max(0, (p - 0.25f) / 0.75f); PathMeasure e = new PathMeasure(echo, false); e.getSegment(0, e.getLength() * q, drawnEcho, true);
+        /** A ring of water passing through: a small packet of waves travelling out both ways from where it started, fading as it goes. */
+        private float ripple(float dx, float age, float strength) {
+            if (age < 0) return 0; float front = 0.5f * age, d = Math.abs(dx) - front, envelope = (float) Math.exp(-d * d / 0.009f);
+            return getHeight() * 0.13f * strength * envelope * (float) Math.exp(-age * 1.6f) * (float) Math.sin(d * 40);
+        }
+        private void retrace(long now) {
+            int w = getWidth(), h = getHeight(); if (w == 0) return;
+            trace(line, shape[0], drift, 0, w, h * 0.42f, h * 0.22f, 1, now); trace(echo, shape[1], echoDrift, w * 0.08f, w * 0.62f, h * 0.78f, h * 0.12f, 0.5f, now);
+            drawn.reset(); drawnEcho.reset();
+            if (progress >= 1) { drawn.addPath(line); drawnEcho.addPath(echo); }
+            else {
+                PathMeasure m = new PathMeasure(line, false); m.getSegment(0, m.getLength() * progress, drawn, true);
+                float q = Math.max(0, (progress - 0.25f) / 0.75f); PathMeasure e = new PathMeasure(echo, false); e.getSegment(0, e.getLength() * q, drawnEcho, true);
+            }
             invalidate();
         }
-        /** Draw the line in, left to right, like a pen. */
+
+        /** Draw the line in, left to right, like a pen: the day's first look at home. The tide follows. */
         void draw() {
-            if (!ValueAnimator.areAnimatorsEnabled()) return;
-            ValueAnimator a = ValueAnimator.ofFloat(0, 1); a.setDuration(1600); a.setStartDelay(150); a.setInterpolator(new DecelerateInterpolator(1.6f));
-            a.addUpdateListener(v -> reveal((float) v.getAnimatedValue())); progress = 0; a.start();
+            if (!Motion.on()) return;
+            pen0 = ValueAnimator.ofFloat(0, 1); pen0.setDuration(1600); pen0.setStartDelay(150); pen0.setInterpolator(new DecelerateInterpolator(1.6f));
+            pen0.addUpdateListener(v -> { progress = (float) v.getAnimatedValue(); retrace(SystemClock.uptimeMillis()); }); progress = 0; pen0.start(); stir();
+        }
+        /** A slow tide for a few seconds, easing in and back to rest. */
+        void stir() {
+            if (!Motion.on()) return; tideStart = SystemClock.uptimeMillis(); run();
+        }
+        /** A ripple from a point along the line (0 = left, 1 = right). */
+        void ripple(float at, float strength) {
+            if (!Motion.on()) return; ripples.add(new float[]{at, SystemClock.uptimeMillis(), strength}); if (tideStart == 0) tideStart = SystemClock.uptimeMillis() - TIDE_MS + RIPPLE_MS; run();
+        }
+        /** Out of view: everything stops where it is. */
+        void rest() { if (clock != null) { clock.cancel(); clock = null; } if (pen0 != null && pen0.isRunning()) pen0.end(); ripples.clear(); tideStart = 0; }
+
+        private void run() {
+            if (clock != null) return; lastFrame = 0;
+            clock = ValueAnimator.ofFloat(0, 1); clock.setDuration(1000); clock.setRepeatCount(ValueAnimator.INFINITE); clock.addUpdateListener(a -> tick()); clock.start();
+        }
+        private void tick() {
+            long now = SystemClock.uptimeMillis(); if (lastFrame != 0 && now - lastFrame < 30 && ripples.isEmpty()) return; // The tide is slow; ~30 fps is plenty.
+            float dt = lastFrame == 0 ? 0.016f : Math.min(0.1f, (now - lastFrame) / 1000f); lastFrame = now;
+            float age = (now - tideStart) / (float) TIDE_MS, ease = age < 0.15f ? age / 0.15f : age > 0.6f ? Math.max(0, (1 - age) / 0.4f) : 1; // In over 2 s, out over the last 5 s.
+            ease = ease * ease * (3 - 2 * ease);
+            drift += 0.22f * ease * dt; echoDrift -= 0.15f * ease * dt; // The echo drifts the other way, a little slower.
+            ripples.removeIf(r -> now - r[1] > RIPPLE_MS);
+            retrace(now);
+            if (age >= 1 && ripples.isEmpty() && (pen0 == null || !pen0.isRunning())) { clock.cancel(); clock = null; tideStart = 0; }
+        }
+        @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); if (!visible) rest(); }
+        @Override protected void onDetachedFromWindow() { rest(); super.onDetachedFromWindow(); }
+        /** Touching the water sends a ripple from your finger. It never takes the touch: a long-press still opens Settings. */
+        @android.annotation.SuppressLint("ClickableViewAccessibility") // Never consumes the touch, so there is no click to perform.
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && getWidth() > 0) ripple(e.getX() / getWidth(), 0.8f);
+            return false;
         }
         @Override protected void onDraw(Canvas canvas) { canvas.drawPath(drawn, pen); canvas.drawPath(drawnEcho, faint); }
     }
