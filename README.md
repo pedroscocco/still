@@ -4,13 +4,14 @@
 
 Still is a temporary codename for a personal Android environment inspired by the simplicity of Niagara and minimalist phone. It favours doing one thing and getting out of the way.
 
-## Version 0.4
+## Version 0.5
 
 - **Home:** time, date, weather (Open-Meteo, approximate location), and a greeting that changes with the time of day. The only control is the sound-wave assistant button; long-press anywhere for Settings.
 - **Assistant:** opens straight to a composer with the keyboard up and a talk button at the bottom. Each prompt is one turn. It either opens an app with everything pre-filled (directions in Maps, a search in Spotify or YouTube, a drafted message, a timer, an alarm, a calendar event) or shows one short answer with **Continue in ChatGPT**. There's no reply box.
 - **ChatGPT plan, no backend:** sign in with ChatGPT on the phone. Requests go directly to ChatGPT using `gpt-6.1-terra` with low reasoning, through the same sign-in and endpoint the Codex CLI uses.
 - **On-device dictation:** NVIDIA Parakeet TDT 0.6B v3 (int8) through sherpa-onnx. It handles 25 European languages, audio never leaves the phone, and the ~670 MB model downloads once.
 - **App names work offline:** typing an app's name (or "open …") launches it instantly without the model, and matching apps appear as you type. Settings → All apps is the fallback list.
+- **What's new:** after an update, the next visit home shows a short card for each new change (a screenshot, a few lines, and your own report quoted with "Fixed" when the change fixes it). Arrows step back through earlier changes; Settings › What's new reopens it.
 - **Mac companion** (optional, for development): signed OTA updates that install silently while Still is out of view, crash/error diagnostics, and shake-to-report with an annotated screenshot.
 
 Android 13+ only. Actions are limited to a small validated set (see [implementation](docs/implementation.md)); Still never sends a message or books anything itself. The ChatGPT endpoint is undocumented and may change or stop working. Diagnostics cover Still only, and shake detection works only while Still is open. No device-owner restrictions or custom lock screen yet.

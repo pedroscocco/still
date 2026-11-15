@@ -1,0 +1,94 @@
+{
+  "entries": [
+    {
+      "id": "0.5.0-whats-new",
+      "version": "0.5.0",
+      "date": "2026-11-15",
+      "title": "What’s new, after every update",
+      "points": [
+        "This card opens once after an update, then stays out of the way.",
+        "Use the arrows to look back at earlier changes. Settings › What’s new shows them any time.",
+        "When a change fixes something you reported, your words are shown with it."
+      ],
+      "image": "whats-new.jpg"
+    },
+    {
+      "id": "0.4.1-chatgpt-sign-in",
+      "version": "0.4.1",
+      "date": "2026-11-14",
+      "title": "Sign in with ChatGPT works",
+      "points": [
+        "0.4.0 couldn’t finish signing in: Android cut Still off from the network while the browser was in front.",
+        "Sign-in now completes when you come back to Still."
+      ],
+      "image": "sign-in.jpg"
+    },
+    {
+      "id": "0.4.1-play-protect",
+      "version": "0.4.1",
+      "date": "2026-11-14",
+      "title": "Updates Play Protect stops ask once",
+      "points": [
+        "When Play Protect blocks a silent update, Still asks next time you open it.",
+        "Choose “Install anyway” and the update goes ahead."
+      ],
+      "icon": "update"
+    },
+    {
+      "id": "0.4.0-assistant",
+      "version": "0.4.0",
+      "date": "2026-11-14",
+      "title": "An assistant that runs on your phone",
+      "points": [
+        "Tap the sound-wave button and ask. It opens the right app with everything filled in, or gives one short answer.",
+        "It uses your ChatGPT plan directly. No Mac needed.",
+        "Nothing is ever sent or booked for you."
+      ],
+      "image": "assistant.jpg"
+    },
+    {
+      "id": "0.4.0-app-names",
+      "version": "0.4.0",
+      "date": "2026-11-14",
+      "title": "Type an app’s name to open it",
+      "points": [
+        "Matching apps appear as you type, and an exact name opens straight away, even offline.",
+        "Settings › All apps lists everything else."
+      ],
+      "image": "app-names.jpg"
+    },
+    {
+      "id": "0.4.0-dictation",
+      "version": "0.4.0",
+      "date": "2026-11-14",
+      "title": "Talk instead of typing",
+      "points": [
+        "Tap the microphone in the assistant. Speech is turned into text on the phone; audio never leaves it.",
+        "Works in 25 European languages after a one-time 670 MB download."
+      ],
+      "icon": "mic"
+    },
+    {
+      "id": "0.3.0-silent-updates",
+      "version": "0.3.0",
+      "date": "2026-11-14",
+      "title": "Updates install while you’re away",
+      "points": [
+        "New versions download from your Mac and install when Still is out of view, without a prompt.",
+        "Your settings stay as they were."
+      ],
+      "icon": "update"
+    },
+    {
+      "id": "0.2.0-shake-to-report",
+      "version": "0.2.0",
+      "date": "2026-11-14",
+      "title": "Shake to report a problem",
+      "points": [
+        "Shake the phone anywhere in Still to send a bug or request to your Mac.",
+        "Circle or draw on the screenshot, or turn it off."
+      ],
+      "image": "report.jpg"
+    }
+  ]
+}
