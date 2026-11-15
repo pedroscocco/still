@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "0.5.1-report-dictation",
+      "version": "0.5.1",
+      "date": "2026-11-15",
+      "title": "Dictate your reports",
+      "points": [
+        "The report screen has the assistant’s microphone next to Send.",
+        "Tap it, speak, and tap again. The words are added to your note, on the phone."
+      ],
+      "image": "report-mic.jpg",
+      "reports": ["4b9dc3d8-0b64-40b2-b213-04a169a84391"]
+    },
+    {
       "id": "0.5.0-whats-new",
       "version": "0.5.0",
       "date": "2026-11-15",
