@@ -132,7 +132,7 @@ final class Pebble extends ViewGroup {
         long now = SystemClock.uptimeMillis(); float dt = lastFrame == 0 ? 0.016f : Math.min(0.064f, (now - lastFrame) / 1000f); lastFrame = now;
         float t = mode == Mode.LIVE ? target : 0;
         level += (t - level) * Math.min(1, dt / (t > level ? 0.06f : 0.28f)); // Fast attack, slow release, like the rings on the talk pebble.
-        if (mode == Mode.LIVE) { phase += dt * (2.2f + 5f * level); echoPhase -= dt * (1.4f + 2.5f * level); }
+        if (mode == Mode.LIVE) { float v = Math.min(1, level * 1.6f); phase += dt * (2.6f + 13f * v); echoPhase -= dt * (1.6f + 7f * v); } // Your voice pushes the water along quickly.
         else if (mode == Mode.MARK) { phase = home(phase, dt); echoPhase = home(echoPhase, dt); } // The water comes back to rest in its own shape.
         else if (mode == Mode.FLOWING) {
             phase += dt * 1.6f; echoPhase -= dt * 1.0f;

@@ -84,7 +84,7 @@ final class Motion {
      */
     static final class Listening extends Drawable {
         private final View pebble, parent; private final float radius, spread, stroke; private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final List<float[]> rings = new ArrayList<>(); // {born ms, strength}
+        private final List<float[]> rings = new ArrayList<>(); // {born ms, strength, life ms}
         private final RectF box = new RectF();
         private volatile float target; private float level; private long lastRing, lastFrame; private boolean listening; private ValueAnimator clock;
 
@@ -113,11 +113,11 @@ final class Motion {
             long now = android.os.SystemClock.uptimeMillis(); float dt = lastFrame == 0 ? 16 : Math.min(64, now - lastFrame); lastFrame = now;
             float t = target; level += (t - level) * (t > level ? Math.min(1, dt / 60f) : Math.min(1, dt / 260f)); // Fast attack, slow release.
             if (listening) {
-                long gap = level > 0.06f ? (long) (520 - 300 * Math.min(1, level * 1.6f)) : 1500; // A slow breath when you're quiet.
-                if (now - lastRing >= gap) { rings.add(new float[]{now, level > 0.06f ? 0.35f + 0.65f * Math.min(1, level * 1.8f) : 0.4f}); lastRing = now; }
+                long gap = level > 0.06f ? (long) (380 - 260 * Math.min(1, level * 1.6f)) : 1500; // A slow breath when you're quiet.
+                if (now - lastRing >= gap) { rings.add(new float[]{now, level > 0.06f ? 0.35f + 0.65f * Math.min(1, level * 1.8f) : 0.4f, level > 0.06f ? 1100 - 450 * Math.min(1, level * 1.6f) : 1300}); lastRing = now; }
                 float s = 1 + 0.06f * Math.min(1, level * 1.5f); pebble.setScaleX(s); pebble.setScaleY(s);
             }
-            rings.removeIf(r -> now - r[0] > 1300);
+            rings.removeIf(r -> now - r[0] > r[2]);
             if (!listening && rings.isEmpty()) { clock.cancel(); clock = null; parent.getOverlay().remove(this); return; }
             invalidateSelf();
         }
@@ -126,7 +126,7 @@ final class Motion {
             long now = android.os.SystemClock.uptimeMillis();
             float cx = pebble.getLeft() + pebble.getWidth() / 2f, cy = pebble.getTop() + pebble.getHeight() / 2f, hw = pebble.getWidth() / 2f, hh = pebble.getHeight() / 2f;
             for (float[] r : rings) {
-                float p = (now - r[0]) / 1300f; if (p < 0 || p > 1) continue;
+                float p = (now - r[0]) / r[2]; if (p < 0 || p > 1) continue;
                 float eased = 1 - (1 - p) * (1 - p) * (1 - p), grow = 2 + spread * eased; // Spreads fast, then slows like water.
                 paint.setStrokeWidth(stroke * (1 - 0.5f * p)); paint.setAlpha(Math.round(255 * 0.55f * r[1] * (1 - p) * (1 - p)));
                 box.set(cx - hw - grow, cy - hh - grow, cx + hw + grow, cy + hh + grow); canvas.drawRoundRect(box, radius + grow, radius + grow, paint);

@@ -1,6 +1,16 @@
 {
   "entries": [
     {
+      "id": "0.7.1-livelier-voice",
+      "version": "0.7.1",
+      "date": "2026-11-15",
+      "title": "The water keeps up with you",
+      "points": [
+        "While you speak, the waves in the mic pebble and the rings around the mic move faster, and quicker the louder you talk."
+      ],
+      "icon": "wave"
+    },
+    {
       "id": "0.7.1-dictate-pebble",
       "version": "0.7.1",
       "date": "2026-11-15",
@@ -73,7 +83,9 @@
         "The speech model now loads when you tap the microphone, not when the assistant opens."
       ],
       "icon": "wave",
-      "reports": ["5161e963-a626-402e-a42d-015929e3f4c3"]
+      "reports": [
+        "5161e963-a626-402e-a42d-015929e3f4c3"
+      ]
     },
     {
       "id": "0.5.1-assistant-return",
@@ -86,7 +98,10 @@
         "Come back later and the assistant is empty, ready for the next one."
       ],
       "image": "assistant-return.jpg",
-      "reports": ["e03e1241-5dee-4960-9d83-b85905aaf590", "1db0abd8-d18c-4502-8b30-a78b948d89c1"]
+      "reports": [
+        "e03e1241-5dee-4960-9d83-b85905aaf590",
+        "1db0abd8-d18c-4502-8b30-a78b948d89c1"
+      ]
     },
     {
       "id": "0.5.1-report-dictation",
@@ -98,7 +113,9 @@
         "Tap it, speak, and tap again. The words are added to your note, on the phone."
       ],
       "image": "report-mic.jpg",
-      "reports": ["4b9dc3d8-0b64-40b2-b213-04a169a84391"]
+      "reports": [
+        "4b9dc3d8-0b64-40b2-b213-04a169a84391"
+      ]
     },
     {
       "id": "0.5.0-whats-new",
