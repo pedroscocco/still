@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private boolean destroyed = false, reporting = false; private Shake shake; private WhatsNew.Card whatsNew; private ReportDialog report; private String debugReportWav;
     // Assistant state
     private List<Actions.App> apps = List.of(); private Assistant running; private EditText input; private TextView status;
-    private TextView downloadLine; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private String draft = "";
+    private TextView downloadLine; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private Runnable tidying; private String draft = "";
     /** Coming back this soon after the assistant opened something suggests it got it wrong, so the request is offered again. Later, Still starts clean. */
     static final long RETURN_WINDOW_MS = 30_000;
     private String actedPrompt, actedDescription, actedLabel; private long actedAt, stoppedAt; // The last action, until Still is back in view.
@@ -230,6 +230,7 @@ public class MainActivity extends Activity {
     private void submit() {
         if (input == null || running != null || recorder != null || transcribing) return;
         String prompt = input.getText().toString().trim(); if (prompt.isEmpty()) return;
+        if (tidying != null) { tidying.run(); tidying = null; } // Sent as it stands.
         // An app's exact name (or "open <name>") opens it instantly, offline, without the model.
         if (apps.isEmpty()) apps = Actions.installed(this); // Only if you send before the background load finished.
         String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
@@ -291,6 +292,7 @@ public class MainActivity extends Activity {
     private void cancelAssistant() {
         if (running != null) { running.cancel(); running = null; }
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
+        if (tidying != null) { tidying.run(); tidying = null; }
     }
 
     // ---- Dictation ----
@@ -318,8 +320,26 @@ public class MainActivity extends Activity {
         if (input == null) return;
         if (text == null) { status.setText("Couldn’t transcribe that. Try again."); return; }
         status.setText(text.isEmpty() ? "Didn’t catch anything." : "");
-        if (!text.isEmpty()) { String before = input.getText().toString().trim(); input.setText(before.isEmpty() ? text : before + " " + text); input.setSelection(input.length()); }
+        if (!text.isEmpty()) {
+            String before = input.getText().toString().trim(); input.setText(before.isEmpty() ? text : before + " " + text); input.setSelection(input.length());
+            tidy(input.length() - text.length(), text, before);
+        }
         showKeyboard();
+    }
+    /** The raw transcript is already in the composer; swap in the cleaned-up text if it arrives in time and is still untouched. */
+    private void tidy(int start, String raw, String before) {
+        if (!Cleanup.enabled(this)) return;
+        if (tidying != null) tidying.run();
+        status.setText("Tidying up…"); EditText field = input;
+        tidying = Dictation.cleanUp(this, raw, before, (text, cleaned) -> {
+            tidying = null; if (input != field) return;
+            boolean swapped = cleaned && Cleanup.replace(field, start, raw, text);
+            if (swapped) { field.setAlpha(0.55f); field.animate().alpha(1f).setDuration(260).start(); }
+            if (status != null && "Tidying up…".contentEquals(status.getText())) {
+                status.setText(swapped ? "Tidied up." : "");
+                if (swapped) handler.postDelayed(() -> { if (status != null && "Tidied up.".contentEquals(status.getText())) status.setText(""); }, 2500);
+            }
+        });
     }
     private void offerDownload() {
         if (Dictation.downloading()) { showDownload(); return; }
@@ -371,6 +391,15 @@ public class MainActivity extends Activity {
             : "Dictation uses an on-device model (Parakeet v3, ~670 MB, 25 languages).", 15, ink.soft));
         if (Dictation.ready(this)) dictationPanel.addView(button("Delete speech model", () -> { worker.execute(() -> { Dictation.delete(this); ui(this::settings); }); }));
         else if (!Dictation.downloading()) dictationPanel.addView(button("Download speech model", this::offerDownload));
+        android.widget.Switch tidyUp = new android.widget.Switch(this); tidyUp.setText("Tidy up with ChatGPT"); tidyUp.setTextSize(16); tidyUp.setTypeface(ink.sans); tidyUp.setTextColor(ink.ink);
+        tidyUp.setChecked(Cleanup.switchedOn(this)); tidyUp.setMinHeight(dp(48)); tidyUp.setPadding(0, dp(6), 0, dp(2));
+        tidyUp.setOnCheckedChangeListener((v, on) -> { Cleanup.switchedOn(this, on); Diagnostics.action("dictation_cleanup_setting", on ? "on" : "off"); });
+        gap(dictationPanel, 8); dictationPanel.addView(tidyUp);
+        dictationPanel.addView(text("After transcribing, " + Cleanup.MODEL + " fixes misheard words and names, punctuation, filler words and corrections like “no wait, I mean”. It gets the text (never audio) and what’s already in the field. "
+            + (signedIn ? "If it takes over three seconds, you keep the raw text." : "It needs ChatGPT sign-in; until then you get the raw text."), 15, ink.soft));
+        EditText words = field("Words to spell right: Still, Tailscale, Cutline"); words.setMinLines(2); words.setGravity(Gravity.TOP); words.setText(Cleanup.vocabulary(this));
+        words.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Cleanup.MAX_VOCABULARY)}); gap(dictationPanel, 10); dictationPanel.addView(words); gap(dictationPanel, 4);
+        dictationPanel.addView(primary(ink.pill("Save words", true, () -> { Cleanup.vocabulary(this, words.getText().toString()); toast("Saved."); })));
 
         LinearLayout homePanel = section(content, "Home");
         if (!Weather.permitted(this)) homePanel.addView(button("Show weather (approximate location)", () -> requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION)));
@@ -491,6 +520,8 @@ public class MainActivity extends Activity {
             String reportWav = intent.getStringExtra("debugReportTranscribe");
             if (reportWav != null && report != null) { report.debugTranscribe(reportWav); return true; } // Appends to the open report's note.
             if (reportWav != null) { debugReportWav = reportWav; home(); handler.postDelayed(this::openReport, 500); return true; }
+            String dictated = intent.getStringExtra("debugDictation"); // As if transcribed: exercises the clean-up pass without the speech model.
+            if (dictated != null) { cancelAssistant(); forget(); assistant(); insertDictation(dictated); return true; }
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
                 assistant(); transcribing = true; status.setText("Transcribing…");
