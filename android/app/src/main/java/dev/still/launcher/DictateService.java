@@ -168,6 +168,10 @@ public final class DictateService extends AccessibilityService {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT);
         params.setTitle("Still dictation");
+        // The pill and pebble share this window, pinned at an edge: opening and closing move its far edge, and dragging moves it
+        // all. Android would animate each move of the window's corner on its own, so the closed pebble slid across from where
+        // the pill's end had been (and opening slid in from the edge). Our own animations already show the change.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) params.setCanPlayMoveAnimation(false);
         left = prefs.getBoolean("dictateLeft", false); anchor();
         frame.addView(pebble, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, (left ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL));
         pebble.setOnTouchListener(new Drag());

@@ -1,6 +1,17 @@
 {
   "entries": [
     {
+      "id": "0.7.3-pebble-settles",
+      "version": "0.7.3",
+      "date": "2026-11-15",
+      "title": "The mic pebble stays put",
+      "points": [
+        "When you cancel or finish a dictation, the pebble closes into its edge and stays there instead of sliding across the screen.",
+        "The water slows and settles into its resting shape instead of stopping with a jolt."
+      ],
+      "icon": "wave"
+    },
+    {
       "id": "0.7.2-livelier-voice",
       "version": "0.7.2",
       "date": "2026-11-15",

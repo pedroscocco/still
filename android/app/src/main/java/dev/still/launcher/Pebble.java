@@ -38,7 +38,7 @@ final class Pebble extends ViewGroup {
     final ImageButton cancel, confirm;
 
     private float open; private ValueAnimator opening, clock;
-    private Mode mode = Mode.MARK; private volatile float target; private float level, phase, echoPhase, waveAlpha = 1; private long lastFrame, flowStart;
+    private Mode mode = Mode.MARK; private volatile float target; private float level, phase, echoPhase, speed, echoSpeed, rest, echoRest, waveAlpha = 1; private long lastFrame, flowStart;
 
     Pebble(Context c, Ink ink) {
         super(c); this.ink = ink; size = ink.dp(52); wide = ink.dp(196); inset = ink.dp(13);
@@ -72,6 +72,7 @@ final class Pebble extends ViewGroup {
     void openTo(boolean pill, Runnable then) {
         if (opening != null) { opening.removeAllListeners(); opening.cancel(); opening = null; }
         float to = pill ? 1 : 0;
+        if (!pill) for (ImageButton b : new ImageButton[]{cancel, confirm}) { b.animate().cancel(); b.setTranslationZ(0); } // The press spring would fight the close for the buttons' scale.
         if (!Motion.on() || open == to) { open = to; apply(); if (then != null) then.run(); return; }
         opening = ValueAnimator.ofFloat(open, to); opening.setDuration(pill ? 340 : 240); opening.setInterpolator(pill ? Motion.SETTLE : new android.view.animation.AccelerateDecelerateInterpolator());
         opening.addUpdateListener(a -> { open = (float) a.getAnimatedValue(); apply(); });
@@ -111,6 +112,7 @@ final class Pebble extends ViewGroup {
     void mode(Mode m) {
         if (mode == m) return;
         Mode was = mode; mode = m; target = 0; flowStart = SystemClock.uptimeMillis();
+        if (m == Mode.MARK) { rest = restFor(phase, speed); echoRest = restFor(echoPhase, echoSpeed); } // Where the water will come to rest, chosen once.
         if (m == Mode.MARK && was == Mode.FLOWING && Motion.on()) { // The words landed: the wave settles back to full ink.
             ValueAnimator back = ValueAnimator.ofFloat(waveAlpha, 1); back.setDuration(380); back.setInterpolator(Motion.SETTLE);
             back.addUpdateListener(a -> { waveAlpha = (float) a.getAnimatedValue(); invalidate(); }); back.start();
@@ -121,8 +123,8 @@ final class Pebble extends ViewGroup {
     void level(float value) { target = value; }
 
     private void tick() {
-        if (!Motion.on() && mode == Mode.MARK) { phase = 0; echoPhase = 0; }
-        boolean moving = Motion.on() && (mode != Mode.MARK || opening != null || level > 0.01f || !atRest());
+        if (!Motion.on() && mode == Mode.MARK) { phase = 0; echoPhase = 0; speed = 0; echoSpeed = 0; rest = 0; echoRest = 0; }
+        boolean moving = Motion.on() && (mode != Mode.MARK || opening != null || level > 0.01f || phase != rest || echoPhase != echoRest);
         if (moving && clock == null) {
             lastFrame = 0; clock = ValueAnimator.ofFloat(0, 1); clock.setDuration(1000); clock.setRepeatCount(ValueAnimator.INFINITE);
             clock.addUpdateListener(a -> frame()); clock.start();
@@ -132,26 +134,47 @@ final class Pebble extends ViewGroup {
         long now = SystemClock.uptimeMillis(); float dt = lastFrame == 0 ? 0.016f : Math.min(0.064f, (now - lastFrame) / 1000f); lastFrame = now;
         float t = mode == Mode.LIVE ? target : 0;
         level += (t - level) * Math.min(1, dt / (t > level ? 0.06f : 0.28f)); // Fast attack, slow release, like the rings on the talk pebble.
-        if (mode == Mode.LIVE) { float v = (float) Math.sqrt(Math.min(1, level * 2f)); phase += dt * (3f + 30f * v); echoPhase -= dt * (2f + 16f * v); } // Your voice pushes the water along quickly.
-        else if (mode == Mode.MARK) { phase = home(phase, dt); echoPhase = home(echoPhase, dt); } // The water comes back to rest in its own shape.
-        else if (mode == Mode.FLOWING) {
-            phase += dt * 1.6f; echoPhase -= dt * 1.0f;
+        if (mode == Mode.MARK) { // The water runs on to its next resting shape and slows into it: never back, never a jump.
+            phase = settle(phase, speed, rest, dt); speed = settled; echoPhase = settle(echoPhase, echoSpeed, echoRest, dt); echoSpeed = settled;
+        } else {
+            float v = (float) Math.sqrt(Math.min(1, level * 2f)); // Your voice pushes the water along quickly; transcribing, it drifts.
+            speed = ease(speed, mode == Mode.LIVE ? 3f + 30f * v : 1.6f, dt); echoSpeed = ease(echoSpeed, mode == Mode.LIVE ? -2f - 16f * v : -1.0f, dt);
+            phase += speed * dt; echoPhase += echoSpeed * dt;
+        }
+        if (mode == Mode.FLOWING) {
             float age = (now - flowStart) / 1100f; waveAlpha = 0.55f + 0.45f * (0.5f + 0.5f * (float) Math.cos(age * Math.PI)); // A slow breath, 1.1 s each way.
         }
         invalidate(); tick();
     }
 
     private static final float TURN = (float) (2 * Math.PI);
-    private boolean atRest() { return Math.abs(phase - Math.round(phase / TURN) * TURN) < 0.01f && Math.abs(echoPhase - Math.round(echoPhase / TURN) * TURN) < 0.01f; }
-    /** Eases a phase on to the nearest whole turn, so the mark settles in the same shape every time. */
-    private static float home(float p, float dt) { float rest = Math.round(p / TURN) * TURN; return p + (rest - p) * Math.min(1, dt / 0.22f); }
+    /** The water's speed changes over a moment, not at once (fast voice to slow drift, or to rest). */
+    private static float ease(float from, float to, float dt) { return from + (to - from) * Math.min(1, dt / 0.12f); }
+    private static final float CALM = 6f; // rad/s: the spring that brings the water to rest, critically damped (about 0.8 s).
+    /**
+     * The whole turn the water settles on (so the mark rests in the same shape every time): ahead of it, in the direction
+     * it's moving, and at least as far as its speed would carry it, so a critically damped spring glides into it without
+     * overshooting, stopping dead or winding back, however fast the voice had pushed it.
+     */
+    private static float restFor(float p, float v) {
+        if (v == 0) return Math.round(p / TURN) * TURN;
+        float reach = (p + v / CALM) / TURN; return (float) (v > 0 ? Math.ceil(reach) : Math.floor(reach)) * TURN;
+    }
+    private float settled;
+    /** One step of the spring from {@code p} (speed {@code v}) towards {@code rest}; the new speed is left in {@link #settled}. */
+    private float settle(float p, float v, float rest, float dt) {
+        float off = p - rest;
+        v += (-CALM * CALM * off - 2 * CALM * v) * dt; float next = p + v * dt;
+        if ((next - rest) * off <= 0 || Math.abs(next - rest) < 0.003f && Math.abs(v) < 0.05f) { settled = 0; return rest; } // There: hold the shape exactly.
+        settled = v; return next;
+    }
 
     @Override protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight(); if (w == 0) return;
         // Closed, the wave is the mark across the pebble; open, it widens into the space between cancel and confirm.
         // Two strokes like the water line on home: the wave, and under it a shorter, fainter echo that never crosses it at rest.
         float left = lerp(inset, size - ink.dp(4), open), right = w - lerp(inset, size + ink.dp(2), open), mid = h * lerp(0.42f, 0.44f, open);
-        float live = mode == Mode.LIVE ? (Motion.on() ? level : 0.35f) : 0;
+        float live = Motion.on() ? level : mode == Mode.LIVE ? 0.35f : 0; // The voice's swell falls away with the level (slow release), not at once.
         float swell = h * lerp(0.085f, 0.07f + 0.17f * live, open), cycles = lerp(1.5f, 2.4f, open), span = right - left;
         trace(line, left, right, left, span, mid, swell, cycles, phase, open);
         trace(echo, left + span * lerp(0.2f, 0.12f, open), right - span * lerp(0.04f, 0.14f, open), left, span, mid + h * 0.2f, swell * 0.6f, cycles, echoPhase, open);
