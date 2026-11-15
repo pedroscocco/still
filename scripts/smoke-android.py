@@ -107,7 +107,7 @@ def main():
             start(app, '--es', 'debugTranscribe', 'dictation.wav'); time.sleep(25)
             composer = [n.get('text', '') for n in tree().iter('node') if n.get('class') == 'android.widget.EditText']
             assert any('spotify' in t.lower() for t in composer), f'unexpected transcription: {composer}'
-        print('PASS: home, hidden settings, instant app launch, model action (Maps), single-turn answer, unsafe link refused'
+        print('PASS: home, hidden settings, instant app launch, model action (Maps), send button, retry after coming straight back, single-turn answer, unsafe link refused'
               + (', on-device dictation' if os.environ.get('STILL_TEST_DICTATION') == '1' else '') + '.')
     finally:
         fake.terminate()

@@ -18,7 +18,9 @@ Tools (strict JSON schemas), validated in `Actions.intent` regardless of what th
 - `set_timer(seconds, label|null)`, `set_alarm(hour, minute, label|null)`: `AlarmClock` intents with `SKIP_UI=false`, so the clock app shows them.
 - `add_event(title, start, end|null, location|null)`: `ACTION_INSERT` into the calendar UI for the user to save.
 
-Nothing is sent, booked, or bought automatically. An exact app name, or "open <name>", launches locally without the model. Answer screens offer **Continue in ChatGPT** (`https://chatgpt.com/?q=<prompt>`) and **Done**; there is no second turn. Diagnostics record prompt and answer lengths, tool names, target packages, timings, and HTTP statuses, never prompt or answer text.
+Nothing is sent, booked, or bought automatically. An exact app name, or "open <name>", launches locally without the model. Answer screens offer **Continue in ChatGPT** (`https://chatgpt.com/?q=<prompt>`) and **Done**; there is no second turn.
+
+The round button under the composer dictates while it's empty and becomes a send button once there's text. After an action (a model tool call or an exact app name), Still goes home and remembers the request. If Still is back in view within 30 seconds (`MainActivity.RETURN_WINDOW_MS`, by Back or the Home button), that quick return is taken as a sign the action was wrong: the assistant opens with the request in the composer, "Opened <app>. Not what you wanted?", **Try something else**, and **Clear**. Try something else sends the same prompt again with a note naming the tool and package it used (never the link or text) and asking for a different action or a text answer; the result still goes only through the validated tools. Editing the request hides the options. Returning later, or leaving that screen for more than 30 seconds, lands on a clean home screen and an empty composer. Diagnostics record prompt and answer lengths, tool names, target packages, timings, and HTTP statuses, never prompt or answer text.
 
 ## Dictation
 
