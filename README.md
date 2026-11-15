@@ -6,7 +6,7 @@ Still is a temporary codename for a personal Android environment inspired by the
 
 ## Version 0.6
 
-- **Look:** one cobalt ink on pale paper by day, inverted to ink-night when the phone is in dark theme. Type is Recursive (bundled, OFL), icons are hand-drawn ink lines, and a line of still water draws itself in on the home screen. See [DESIGN.md](DESIGN.md).
+- **Look:** one cobalt ink on pale paper by day, inverted to ink-night when the phone is in dark theme. Type is Recursive (bundled, OFL), icons are hand-drawn ink lines, and a line of still water draws itself in on the home screen, stirs when you come home and ripples when touched. Buttons press into the paper and rings of ink spread from the microphone while you talk; every motion settles back to stillness and the system's Remove animations setting turns it off. See [DESIGN.md](DESIGN.md).
 - **Home:** time, date, weather (Open-Meteo, approximate location), and a greeting that changes with the time of day. The only control is the sound-wave assistant button; long-press anywhere for Settings.
 - **Assistant:** opens straight to a composer with the keyboard up and a talk button at the bottom. Each prompt is one turn. It either opens an app with everything pre-filled (directions in Maps, a search in Spotify or YouTube, a drafted message, a timer, an alarm, a calendar event) or shows one short answer with **Continue in ChatGPT**. There's no reply box. The talk button becomes send once you type; coming back within 30 seconds of an action offers to try something else or clear it.
 - **ChatGPT plan, no backend:** sign in with ChatGPT on the phone. Requests go directly to ChatGPT using `gpt-6.1-terra` with low reasoning, through the same sign-in and endpoint the Codex CLI uses.

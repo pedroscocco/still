@@ -42,6 +42,8 @@ public class MainActivity extends Activity {
     static final long RETURN_WINDOW_MS = 30_000;
     private String actedPrompt, actedDescription, actedLabel; private long actedAt, stoppedAt; // The last action, until Still is back in view.
     private String retryPrompt, retryDescription; private View retryRow; // "Not what you wanted?" on the assistant page.
+    // Motion (see Motion and DESIGN.md): the home water line, the listening rings, and the breaths while thinking or transcribing.
+    private Ink.WaterLine water; private Motion.Listening rings; private android.animation.ValueAnimator thinking, transcribingBreath; private boolean shown;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
@@ -57,8 +59,12 @@ public class MainActivity extends Activity {
     private Button button(String title, Runnable action) { return ink.link(title, action); }
     private EditText field(String hint) { return ink.field(hint, true); }
     private View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1)); return v; }
+    /** How deep a page sits, for the direction it arrives from: home, then the assistant or settings, then an answer or all apps. */
+    private static int depth(String page) { return switch (page) { case "home" -> 0; case "assistant", "settings" -> 1; default -> 2; }; }
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
+        String from = page; boolean animate = shown && !from.equals(name); shown = true;
+        if (rings != null) { rings.clear(); rings = null; } Motion.stop(thinking); Motion.stop(transcribingBreath); thinking = null; transcribingBreath = null; water = null;
         input = null; status = null; talk = null; downloadLine = null; scroller = null; retryRow = null; retryPrompt = null; retryDescription = null; page = name; currentPage = name; Diagnostics.screen(name);
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -69,6 +75,7 @@ public class MainActivity extends Activity {
         });
         getWindow().setStatusBarColor(ink.paper); getWindow().setNavigationBarColor(ink.paper);
         setContentView(root); root.requestApplyInsets();
+        if (animate) Motion.enter(root, depth(name) >= depth(from), dp(14)); // Shared axis: deeper pages rise in, going back settles down.
     }
     private void heading(String title, Runnable back) {
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(8), 0, dp(8));
@@ -109,6 +116,7 @@ public class MainActivity extends Activity {
     }
 
     private void home() {
+        String from = page; boolean again = shown && from.equals("home");
         cancelAssistant(); screen("home"); refreshName();
         root.setOnLongClickListener(v -> { settings(); return true; });
         root.setClipChildren(false); root.setClipToPadding(false); // The pebble's shadow may fall past its row; home has nothing that scrolls.
@@ -120,9 +128,15 @@ public class MainActivity extends Activity {
         if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> { weather.setText(line); weatherIcon(weather); }));
         else if (!prefs.getBoolean("askedLocation", false)) { prefs.edit().putBoolean("askedLocation", true).apply(); requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION); }
         root.addView(space());
-        Ink.WaterLine water = new Ink.WaterLine(this, ink); root.addView(water, new LinearLayout.LayoutParams(-1, dp(40))); water.draw();
+        water = new Ink.WaterLine(this, ink); root.addView(water, new LinearLayout.LayoutParams(-1, dp(40)));
+        // The day's line is drawn by hand on the first look of the day; after that the water only stirs, and coming
+        // back from the assistant drops a ripple from the pebble.
+        String today = new SimpleDateFormat("yyyy-DDD", Locale.ROOT).format(new Date()); boolean firstToday = !today.equals(prefs.getString("waterDay", ""));
+        if (firstToday) { prefs.edit().putString("waterDay", today).apply(); water.draw(); }
+        else if (!again) { water.stir(); if (from.equals("assistant") || from.equals("answer")) water.ripple(0.93f, 1f); }
         LinearLayout bottom = new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL); bottom.setPadding(0, dp(14), 0, dp(4)); bottom.setClipChildren(false); bottom.setClipToPadding(false);
         TextView hello = ink.text(greeting(), 28, ink.ink, ink.casual); hello.setLineSpacing(0, 1.0f);
+        if (firstToday && Motion.on()) { hello.setAlpha(0); hello.setTranslationY(dp(6)); hello.animate().alpha(1).translationY(0).setStartDelay(900).setDuration(700).setInterpolator(Motion.SETTLE).start(); } // Good morning arrives as the pen lifts.
         bottom.addView(hello, new LinearLayout.LayoutParams(0, -2, 1));
         ImageButton assistant = ink.pebble(R.drawable.ic_wave, "Open assistant", true, this::assistant); assistant.setPadding(dp(17), dp(17), dp(17), dp(17));
         bottom.addView(assistant, new LinearLayout.LayoutParams(dp(64), dp(64)));
@@ -140,7 +154,7 @@ public class MainActivity extends Activity {
 
     private void assistant() { assistant(true); }
     private void assistant(boolean keyboard) {
-        screen("assistant"); if (apps.isEmpty()) refreshApps();
+        screen("assistant"); if (apps.isEmpty()) refreshApps(); root.setClipChildren(false); root.setClipToPadding(false); // Listening rings spread past the talk button's row.
         root.addView(space());
         input = new EditText(this); input.setTextColor(ink.ink); input.setHintTextColor(ink.hint); input.setTextSize(28); input.setBackground(null); input.setPadding(0, dp(8), 0, dp(8));
         input.setTypeface(ink.casual); input.setLineSpacing(0, 1.08f); input.setHint("Ask, or open something"); ink.caret(input);
@@ -233,7 +247,7 @@ public class MainActivity extends Activity {
         // An app's exact name (or "open <name>") opens it instantly, offline, without the model.
         if (apps.isEmpty()) apps = Actions.installed(this); // Only if you send before the background load finished.
         String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
-        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { acted(prompt, "open_app → " + app.packageName(), app.label()); launch(app); return; }
+        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { acted(prompt, "open_app → " + app.packageName(), app.label()); Motion.confirm(root); launch(app); return; }
         ask(prompt, null);
     }
     /** Sends a prompt to the model. {@code previous} describes the action it took last time, when retrying. */
@@ -241,7 +255,7 @@ public class MainActivity extends Activity {
         if (input == null || running != null || recorder != null || transcribing) return;
         if (!ChatGpt.signedIn(this)) { status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
         Diagnostics.action(previous == null ? "assistant_submit" : "assistant_retry", prompt.length() + " chars");
-        input.setEnabled(false); status.setText("Thinking…"); hideKeyboard();
+        input.setEnabled(false); status.setText("Thinking…"); thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
         Assistant assistant = new Assistant(); running = assistant; long started = System.currentTimeMillis();
         assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
             TextView answer;
@@ -250,7 +264,7 @@ public class MainActivity extends Activity {
                 ui(() -> {
                     if (running != assistant) return; running = null;
                     Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms");
-                    try { Actions.start(MainActivity.this, intent); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
+                    try { Actions.start(MainActivity.this, intent); Motion.confirm(root); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
                 });
             }
             public void answered(String text) {
@@ -265,6 +279,7 @@ public class MainActivity extends Activity {
                     if (running != assistant && running != null) return; running = null;
                     Diagnostics.error("assistant_failed", message == null ? "" : message);
                     draft = prompt; if (!page.equals("assistant")) assistant();
+                    Motion.stop(thinking); thinking = null; status.setAlpha(1); Motion.reject(root);
                     input.setEnabled(true); status.setText(message == null ? "Something went wrong. Try again." : message);
                 });
             }
@@ -300,21 +315,23 @@ public class MainActivity extends Activity {
         if (recorder != null) { stopDictation(); return; }
         if (!Dictation.ready(this)) { offerDownload(); return; }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
-        try { recorder = new Dictation.Recorder(level -> ui(() -> { if (talk != null && recorder != null) { float s = 1 + level * 0.25f; talk.setScaleX(s); talk.setScaleY(s); } })); }
+        if (rings == null) rings = new Motion.Listening(talk, ink.accent, dp(26), dp(26), ink.dp(2f)); Motion.Listening listening = rings;
+        try { recorder = new Dictation.Recorder(listening::level); }
         catch (Exception e) { Diagnostics.error("dictation_start", e); status.setText("The microphone isn’t available."); return; }
         worker.execute(() -> Dictation.load(this)); // Load the model while you speak.
-        hideKeyboard(); talk.setImageResource(R.drawable.ic_stop); talk.setContentDescription("Stop dictating"); ink.paintPebble(talk, true); status.setText("Listening…");
+        hideKeyboard(); talk.setImageResource(R.drawable.ic_stop); talk.setContentDescription("Stop dictating"); ink.paintPebble(talk, true); status.setText("Listening…"); listening.start();
     }
     private void stopDictation() {
         Dictation.Recorder r = recorder; recorder = null; transcribing = true;
-        talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); ink.paintPebble(talk, false); talk.setAlpha(0.4f); status.setText("Transcribing…");
+        if (rings != null) rings.stop(); // The last rings spread out and fade.
+        talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); ink.paintPebble(talk, false); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); status.setText("Transcribing…");
         worker.execute(() -> {
             String text; try { text = Dictation.transcribe(this, r.stop()); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
             String result = text; ui(() -> { transcribing = false; insertDictation(result); });
         });
     }
     private void insertDictation(String text) {
-        if (talk != null) talk.setAlpha(1f); updateTalk();
+        Motion.stop(transcribingBreath); transcribingBreath = null; if (talk != null) Motion.settle(talk); updateTalk(); // The button lands back at rest as the words arrive.
         if (input == null) return;
         if (text == null) { status.setText("Couldn’t transcribe that. Try again."); return; }
         status.setText(text.isEmpty() ? "Didn’t catch anything." : "");
@@ -493,7 +510,7 @@ public class MainActivity extends Activity {
             if (reportWav != null) { debugReportWav = reportWav; home(); handler.postDelayed(this::openReport, 500); return true; }
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
-                assistant(); transcribing = true; status.setText("Transcribing…");
+                assistant(); transcribing = true; status.setText("Transcribing…"); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
                 worker.execute(() -> { String text; try { text = Dictation.transcribe(this, Dictation.readWav(new File(getFilesDir(), wav))); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
                     String result = text; ui(() -> { transcribing = false; insertDictation(result); }); });
                 return true;
@@ -510,6 +527,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon(); cameBack();
+        if (water != null && page.equals("home")) water.stir(); // Home comes into view: the water moves a little, then settles.
         ChatGpt.finishSignIn(this, error -> ui(() -> { toast(error == null ? "Signed in to ChatGPT." : error); if (page.equals("settings")) settings(); }));
         JSONObject ready = Updater.stagedRelease(this);
         if (ready != null && Updater.needsConfirmation(this)) {
@@ -523,13 +541,13 @@ public class MainActivity extends Activity {
             handler.post(() -> { if (page.equals("home")) showWhatsNew(true); });
         }
     }
-    @Override protected void onPause() { shake.stop(); super.onPause(); }
+    @Override protected void onPause() { shake.stop(); if (water != null) water.rest(); super.onPause(); }
     @Override protected void onStop() {
         super.onStop(); stoppedAt = SystemClock.elapsedRealtime();
-        if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); updateTalk(); }
+        if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); if (rings != null) rings.stop(); if (talk != null) { talk.setScaleX(1); talk.setScaleY(1); } updateTalk(); }
         worker.execute(Dictation::release); // ~700 MB; reloads in a second or two while you speak.
         Updater.applyStaged(this, true); // Installing restarts Still, so automatic updates wait until it's out of view.
     }
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); if (!handle(intent)) home(); }
-    @Override protected void onDestroy() { destroyed = true; if (whatsNew != null) whatsNew.dismiss(); cancelAssistant(); handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onDestroy() { destroyed = true; if (whatsNew != null) whatsNew.dismissNow(); cancelAssistant(); handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
 }

@@ -23,7 +23,7 @@ final class ReportDialog extends Dialog {
     static final int ASK_MIC = 3;
     private final Activity activity; private final Bitmap shot; private final String page; private final Consumer<String> toast; private final Runnable offerDownload;
     private final Ink ink; private String kind = "bug"; private boolean includeShot = true;
-    private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing;
+    private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private Motion.Listening rings; private android.animation.ValueAnimator breath;
 
     /** {@code offerDownload} is the assistant's speech-model prompt; MainActivity forwards download progress and the mic permission result. */
     ReportDialog(Activity activity, Bitmap shot, String page, Consumer<String> toast, Runnable offerDownload) {
@@ -55,7 +55,7 @@ final class ReportDialog extends Dialog {
         LinearLayout kinds = new LinearLayout(c); List<Button> kindButtons = new ArrayList<>(); // A chunky segmented control: one pill sits in a tonal track.
         kinds.setBackground(ink.shape(ink.wash, 24, false)); kinds.setPadding(dp(4), dp(4), dp(4), dp(4)); kinds.setClipChildren(false); kinds.setClipToPadding(false);
         for (String[] k : KINDS) {
-            Button b = button(k[1], () -> {}); b.setTextSize(15); b.setStateListAnimator(null); kindButtons.add(b);
+            Button b = button(k[1], () -> {}); b.setTextSize(15); b.setStateListAnimator(null); Motion.pressable(b, false); kindButtons.add(b);
             kinds.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1));
         }
         Runnable paintKinds = () -> { for (int i = 0; i < KINDS.length; i++) { boolean on = KINDS[i][0].equals(kind); Button b = kindButtons.get(i);
@@ -89,7 +89,7 @@ final class ReportDialog extends Dialog {
         LinearLayout compose = new LinearLayout(c); compose.setGravity(Gravity.BOTTOM); compose.setBaselineAligned(false); compose.setClipChildren(false); root.setClipChildren(false); root.setClipToPadding(false); // Mic and Send stay at the bottom as the note grows; the mic pulses past the row.
         compose.setPadding(0, dp(6), 0, dp(6)); compose.addView(note, new LinearLayout.LayoutParams(0, -2, 1));
         talk = new ImageButton(c); talk.setScaleType(ImageView.ScaleType.CENTER_INSIDE); talk.setPadding(dp(13), dp(13), dp(13), dp(13)); styleTalk(false);
-        talk.setOnClickListener(v -> toggleDictation());
+        talk.setOnClickListener(v -> toggleDictation()); Motion.pressable(talk, true);
         LinearLayout.LayoutParams talkSize = new LinearLayout.LayoutParams(dp(50), dp(50)); talkSize.setMargins(dp(8), 0, dp(8), 0); compose.addView(talk, talkSize);
         Button send = ink.pill("Send", true, () -> {}); send.setMinWidth(dp(84)); send.setMinimumWidth(dp(84)); send.setPadding(dp(18), 0, dp(18), 0);
         compose.addView(send, new LinearLayout.LayoutParams(-2, dp(50))); root.addView(compose);
@@ -110,18 +110,19 @@ final class ReportDialog extends Dialog {
         if (recorder != null) { stopDictation(); return; }
         if (!Dictation.ready(activity)) { if (Dictation.downloading()) status("Downloading speech model… " + Dictation.downloaded() * 100 / Dictation.TOTAL_BYTES + "%"); else offerDownload.run(); return; }
         if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
-        try { recorder = new Dictation.Recorder(level -> activity.runOnUiThread(() -> { if (recorder != null) { float s = 1 + level * 0.25f; talk.setScaleX(s); talk.setScaleY(s); } })); }
+        if (rings == null) rings = new Motion.Listening(talk, ink.accent, dp(26), dp(14), ink.dp(1.8f)); Motion.Listening listening = rings;
+        try { recorder = new Dictation.Recorder(listening::level); }
         catch (Exception e) { Diagnostics.error("dictation_start", e); status("The microphone isn’t available."); return; }
         new Thread(() -> Dictation.load(activity), "still-model-load").start(); // Load the model while you speak.
         getContext().getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(note.getWindowToken(), 0);
-        styleTalk(true); status("Listening…");
+        styleTalk(true); status("Listening…"); listening.start();
     }
     private void stopDictation() {
         Dictation.Recorder r = recorder; recorder = null; transcribing = true;
-        talk.setScaleX(1); talk.setScaleY(1); styleTalk(false); talk.setAlpha(0.4f); status("Transcribing…");
+        if (rings != null) rings.stop(); talk.setScaleX(1); talk.setScaleY(1); styleTalk(false); breath = Motion.breathe(talk, 0.4f, 0.75f); status("Transcribing…");
         new Thread(() -> {
             String text; try { text = Dictation.transcribe(activity, r.stop()); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
-            String result = text; activity.runOnUiThread(() -> { transcribing = false; talk.setAlpha(1f); insertDictation(result); });
+            String result = text; activity.runOnUiThread(() -> { transcribing = false; Motion.stop(breath); Motion.settle(talk); insertDictation(result); });
         }, "still-report-dictation").start();
     }
     private void insertDictation(String text) {
@@ -131,15 +132,16 @@ final class ReportDialog extends Dialog {
     }
     @Override protected void onStop() {
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; new Thread(r::stop, "still-recorder-stop").start(); }
+        if (rings != null) { rings.clear(); rings = null; } Motion.stop(breath);
         super.onStop();
     }
 
     /** Debug/test hook: dictate a 16 kHz WAV from the app's files into the note. */
     void debugTranscribe(String wav) {
-        transcribing = true; talk.setAlpha(0.4f); status("Transcribing…");
+        transcribing = true; breath = Motion.breathe(talk, 0.4f, 0.75f); status("Transcribing…");
         new Thread(() -> {
             String text; try { text = Dictation.transcribe(activity, Dictation.readWav(new java.io.File(activity.getFilesDir(), wav))); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
-            String result = text; activity.runOnUiThread(() -> { transcribing = false; talk.setAlpha(1f); insertDictation(result); });
+            String result = text; activity.runOnUiThread(() -> { transcribing = false; Motion.stop(breath); Motion.settle(talk); insertDictation(result); });
         }, "still-report-dictation").start();
     }
 
@@ -155,7 +157,7 @@ final class ReportDialog extends Dialog {
                 if (withShot) report.put("screenshot", jpeg(shot)); if (marked != null) report.put("annotated", jpeg(marked));
                 Diagnostics.action("report_filed", reportKind);
                 WhatsNew.rememberReport(activity, report.getString("id"), report.getLong("at"), text);
-                Diagnostics.submitReport(report, sent -> activity.runOnUiThread(() -> toast.accept(sent ? "Report sent to your Mac." : "Report saved. It will send when your Mac is reachable.")));
+                Diagnostics.submitReport(report, sent -> activity.runOnUiThread(() -> { if (sent) Motion.confirm(activity.getWindow().getDecorView()); toast.accept(sent ? "Report sent to your Mac." : "Report saved. It will send when your Mac is reachable."); }));
             } catch (Exception e) { Diagnostics.error("report_build", e); activity.runOnUiThread(() -> toast.accept("Could not create the report.")); }
         }, "still-report").start();
     }
