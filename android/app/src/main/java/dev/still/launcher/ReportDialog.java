@@ -91,7 +91,7 @@ final class ReportDialog extends Dialog {
         note = new EditText(c); note.setHint("What happened, or what should change?"); note.setTextColor(FOREGROUND); note.setHintTextColor(MUTED); note.setTextSize(17);
         note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); note.setMinLines(2); note.setMaxLines(5);
         note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4000)});
-        LinearLayout compose = new LinearLayout(c); compose.setGravity(Gravity.BOTTOM);
+        LinearLayout compose = new LinearLayout(c); compose.setGravity(Gravity.BOTTOM); compose.setBaselineAligned(false); compose.setClipChildren(false); root.setClipChildren(false); root.setClipToPadding(false); // Mic and Send stay at the bottom as the note grows; the mic pulses past the row.
         compose.addView(note, new LinearLayout.LayoutParams(0, -2, 1));
         talk = new ImageButton(c); talk.setScaleType(ImageView.ScaleType.CENTER_INSIDE); talk.setPadding(dp(11), dp(11), dp(11), dp(11)); styleTalk(false);
         talk.setOnClickListener(v -> toggleDictation());

@@ -419,8 +419,9 @@ public class MainActivity extends Activity {
             String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
             String prompt = intent.getStringExtra("debugPrompt");
             if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
-            debugReportWav = intent.getStringExtra("debugReportTranscribe");
-            if (debugReportWav != null) { home(); handler.postDelayed(this::openReport, 500); return true; }
+            String reportWav = intent.getStringExtra("debugReportTranscribe");
+            if (reportWav != null && report != null) { report.debugTranscribe(reportWav); return true; } // Appends to the open report's note.
+            if (reportWav != null) { debugReportWav = reportWav; home(); handler.postDelayed(this::openReport, 500); return true; }
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
                 assistant(); transcribing = true; status.setText("Transcribing…");
