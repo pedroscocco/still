@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "0.7.1-dictate-pebble",
+      "version": "0.7.1",
+      "date": "2026-11-15",
+      "title": "A calmer way to dictate anywhere",
+      "points": [
+        "The dictation pebble now shows only while you’re typing: not on a home screen, and not once the keyboard is closed.",
+        "It’s a small ink wave on paper. Tap it and it opens: the X throws the recording away, the tick types your words in.",
+        "While you speak, the wave moves with your voice."
+      ],
+      "image": "dictate-pebble.jpg"
+    },
+    {
       "id": "0.7.0-dictate-anywhere",
       "version": "0.7.0",
       "date": "2026-11-15",

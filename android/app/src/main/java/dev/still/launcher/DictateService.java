@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.Uri;
@@ -20,6 +21,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -27,61 +29,100 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.DecelerateInterpolator;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Dictate anywhere: a small mic pebble over other apps, shown only while an editable, non-password text field has
- * input focus. Tap it to listen, tap again to stop; the words are transcribed on the phone ({@link Dictation}) and
- * inserted at the field's cursor. It never records or acts without that tap, and reads nothing on screen beyond the
- * focused field's own text (needed to insert without losing it). Diagnostics hold app packages, lengths and timings,
- * never text. See docs/implementation.md#dictate-anywhere.
+ * Dictate anywhere: a small paper pebble with an ink wave over other apps, shown only while you're typing into an
+ * editable, non-password text field (the keyboard is up and that field, in the window you're using, has input focus).
+ * Tap it and it opens into a pill and listens: cancel on the left, your voice as a moving wave, confirm on the right.
+ * Confirm transcribes on the phone ({@link Dictation}) and inserts the words at the field's cursor. It never records or
+ * acts without that tap, and reads nothing on screen beyond the focused field's own text (needed to insert without
+ * losing it) and which windows are showing (only their type and bounds, to know whether a keyboard is up and where).
+ * Diagnostics hold app packages, lengths and timings, never text. See docs/implementation.md#dictate-anywhere.
  */
+@android.annotation.SuppressLint("RtlHardcoded") // The pebble sits on a physical screen edge, positioned in screen pixels: left and right, not start and end.
 public final class DictateService extends AccessibilityService {
     private enum State { HIDDEN, READY, LISTENING, WORKING }
     private static final long RELEASE_AFTER_MS = 90_000, MAX_LISTEN_MS = 120_000;
     /** Debug builds only: if this file is in the app's files directory, a tap "hears" it instead of the microphone (tests). */
     static final String DEBUG_WAV = "dictate-anywhere.wav";
+    /** The one overlay in this process. A new connection removes any left by an earlier one, so there's never a second pebble. */
+    private static WeakReference<View> live = new WeakReference<>(null);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WindowManager windows; private Ink ink; private SharedPreferences prefs;
-    private FrameLayout frame; private ImageButton pebble; private WindowManager.LayoutParams params; private ValueAnimator pulse;
-    private boolean added; private State state = State.HIDDEN; private AccessibilityNodeInfo field; private Dictation.Recorder recorder; private boolean debugListening; private long startedAt;
+    private FrameLayout frame; private Pebble pebble; private WindowManager.LayoutParams params; private int margin;
+    private boolean added, dragging, left; private State state = State.HIDDEN; private AccessibilityNodeInfo field; private Dictation.Recorder recorder; private long startedAt;
+    private float[] debugAudio; private Runnable debugLevels; // Debug builds: the test WAV stands in for the microphone, levels included.
     private Runnable cancelTidy;
-    private final Runnable release = () -> worker.execute(Dictation::release), autoStop = this::stop;
+    private final Runnable release = () -> worker.execute(Dictation::release), autoStop = this::confirm;
 
     @Override protected void onServiceConnected() {
-        windows = getSystemService(WindowManager.class); ink = new Ink(this); prefs = getSharedPreferences("still", 0);
+        windows = getSystemService(WindowManager.class); prefs = getSharedPreferences("still", 0);
+        // Always the day print, cobalt on paper: it sits on other apps, light or dark, not on Still's own ground.
+        Configuration day = new Configuration(getResources().getConfiguration()); day.uiMode = (day.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | Configuration.UI_MODE_NIGHT_NO;
+        ink = new Ink(createConfigurationContext(day)); margin = ink.dp(12);
+        removeStray();
         Diagnostics.action("dictate_anywhere_on", ""); check();
     }
     @Override public boolean onUnbind(Intent intent) { teardown(); Diagnostics.action("dictate_anywhere_off", ""); return super.onUnbind(intent); }
     @Override public void onDestroy() { teardown(); worker.shutdown(); super.onDestroy(); }
     @Override public void onInterrupt() {}
     private void teardown() {
-        handler.removeCallbacksAndMessages(null); stopPulse(); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; }
+        handler.removeCallbacksAndMessages(null); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; }
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
-        if (added) windows.removeViewImmediate(frame); added = false; frame = null; state = State.HIDDEN; field = null;
+        detach(); frame = null; pebble = null; state = State.HIDDEN; field = null; debugAudio = null;
+    }
+    /** An overlay still attached from an earlier connection of this service (it should have gone with it): take it down. */
+    private void removeStray() {
+        View old = live.get();
+        if (old != null && old != frame && old.isAttachedToWindow()) {
+            try { windows.removeViewImmediate(old); Diagnostics.action("dictate_bubble_stray", ""); } catch (RuntimeException e) { Diagnostics.error("dictate_bubble", e); }
+        }
     }
 
-    /** Focus moved or a window changed: show the bubble for an editable field, hide it otherwise. Event content isn't read. */
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        check(); // Fields in Still itself are skipped in eligible(); the composer has its own mic.
-    }
+    /**
+     * Focus moved, a window changed, or the keyboard came or went. Event content isn't read; each event just re-asks
+     * whether you're typing into an eligible field. Fields in Still itself are skipped; the composer has its own mic.
+     */
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) { check(); }
     private void check() {
-        if (state == State.LISTENING || state == State.WORKING) return; // The field was captured at the tap; finish that first.
-        AccessibilityNodeInfo focus = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (eligible(focus)) { field = focus; show(); } else { field = null; hide(); }
+        if (windows == null) return;
+        Rect keyboard = keyboard();
+        if (state == State.LISTENING || state == State.WORKING) { place(keyboard); return; } // The field was captured at the tap; finish that first.
+        AccessibilityNodeInfo focus = keyboard == null ? null : findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (eligible(focus) && inUse(focus)) { field = focus; show(keyboard); } else { field = null; hide(); }
+    }
+    /**
+     * Where the on-screen keyboard is, or null when none is showing. Input focus alone isn't enough: a field keeps it
+     * after the keyboard is dismissed (a chat box, a launcher's search), and no focus event says so. Only window types
+     * and bounds are read here, never their contents (this is why the service asks for the interactive-window list).
+     */
+    private Rect keyboard() {
+        try {
+            for (AccessibilityWindowInfo w : getWindows()) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+                Rect r = new Rect(); w.getBoundsInScreen(r); if (!r.isEmpty()) return r;
+            }
+        } catch (RuntimeException e) { Diagnostics.error("dictate_windows", e); }
+        return null;
+    }
+    /** The field is in the window you're using, not a background or stale one (a search box left focused behind something else). */
+    private static boolean inUse(AccessibilityNodeInfo node) {
+        AccessibilityWindowInfo w = node.getWindow();
+        return w != null && (w.isActive() || w.isFocused());
     }
     private boolean eligible(AccessibilityNodeInfo node) {
-        return node != null && node.isEditable() && node.isEnabled() && !secret(node) && node.getPackageName() != null && !getPackageName().contentEquals(node.getPackageName());
+        return node != null && node.isEditable() && node.isEnabled() && node.isFocused() && !secret(node) && node.getPackageName() != null && !getPackageName().contentEquals(node.getPackageName());
     }
     /** Password fields (including ones toggled to visible) never get the bubble or an insertion. */
     static boolean secret(AccessibilityNodeInfo node) {
@@ -91,86 +132,120 @@ public final class DictateService extends AccessibilityService {
             || cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
     }
 
-    // ---- The bubble ----
+    // ---- The pebble ----
 
-    private void show() {
+    private void show(Rect keyboard) {
         if (frame == null) build();
         if (!added) {
-            try { windows.addView(frame, params); added = true; } catch (RuntimeException e) { Diagnostics.error("dictate_bubble", e); return; }
+            removeStray();
+            try { windows.addView(frame, params); added = true; live = new WeakReference<>(frame); } catch (RuntimeException e) { Diagnostics.error("dictate_bubble", e); return; }
+            if (Motion.on()) { pebble.setAlpha(0); pebble.setScaleX(0.85f); pebble.setScaleY(0.85f); }
         }
-        if (state == State.HIDDEN) { state = State.READY; paint(); }
+        if (state == State.HIDDEN) {
+            state = State.READY; pebble.setContentDescription("Dictate into this field"); pebble.setEnabled(true);
+            pebble.animate().alpha(1).scaleX(1).scaleY(1).setDuration(Motion.on() ? 200 : 0).setInterpolator(Motion.SETTLE).start(); // Arrives like a drop settling.
+        }
+        place(keyboard);
     }
+    /** Goes quietly (a quick fade) and leaves the screen to the app. */
     private void hide() {
-        state = State.HIDDEN; stopPulse();
-        if (added) windows.removeViewImmediate(frame); added = false;
+        if (state == State.HIDDEN) return;
+        state = State.HIDDEN;
+        if (!added) return;
+        pebble.animate().alpha(0).scaleX(0.9f).scaleY(0.9f).setDuration(Motion.on() ? 120 : 0).setInterpolator(Motion.GIVE)
+            .withEndAction(() -> { if (state == State.HIDDEN) detach(); }).start();
+    }
+    private void detach() {
+        if (added) { try { windows.removeViewImmediate(frame); } catch (RuntimeException e) { Diagnostics.error("dictate_bubble", e); } }
+        added = false;
     }
     @android.annotation.SuppressLint("ClickableViewAccessibility") // Drag calls performClick() for a tap, so TalkBack's click still works.
     private void build() {
-        int size = ink.dp(48), margin = ink.dp(10);
-        pebble = new ImageButton(this); pebble.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER); pebble.setPadding(ink.dp(12), ink.dp(12), ink.dp(12), ink.dp(12));
+        pebble = new Pebble(this, ink);
         frame = new FrameLayout(this); frame.setClipChildren(false); frame.setClipToPadding(false); frame.setPadding(margin, margin, margin, margin); // Room for the ink shadow.
-        frame.addView(pebble, new FrameLayout.LayoutParams(size, size));
         params = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START; params.setTitle("Still dictation");
-        Rect screen = windows.getCurrentWindowMetrics().getBounds();
-        boolean left = prefs.getBoolean("dictateLeft", false);
-        params.x = left ? 0 : screen.width() - size - 2 * margin;
-        params.y = Math.round(prefs.getFloat("dictateY", 0.42f) * screen.height());
+        params.setTitle("Still dictation");
+        left = prefs.getBoolean("dictateLeft", false); anchor();
+        frame.addView(pebble, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, (left ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL));
         pebble.setOnTouchListener(new Drag());
         pebble.setOnClickListener(v -> tap());
+        pebble.cancel.setOnClickListener(v -> cancel());
+        pebble.confirm.setOnClickListener(v -> confirm());
     }
-    private void paint() {
-        if (pebble == null) return;
-        boolean listening = state == State.LISTENING;
-        pebble.setImageResource(listening ? R.drawable.ic_stop : R.drawable.ic_mic);
-        pebble.setContentDescription(listening ? "Stop and insert" : state == State.WORKING ? "Transcribing" : "Dictate into this field");
-        // Waiting: a tonal pebble, a little sheer so it doesn't sit heavily on someone else's screen. Listening: filled ink.
-        pebble.setBackground(ink.pressable(ink.shape(listening ? ink.accent : ink.wash, 18, false)));
-        pebble.setImageTintList(android.content.res.ColorStateList.valueOf(listening ? ink.onAccent : ink.accent)); ink.lift(pebble, listening ? 4 : 1.5f);
-        pebble.setScaleX(1); pebble.setScaleY(1); pebble.setAlpha(state == State.READY ? 0.92f : 1f);
-        if (state == State.WORKING) startPulse(); else stopPulse();
-        pebble.setEnabled(state != State.WORKING);
+    /** Pinned to its edge: the window grows away from the edge as the pill opens, so the pebble's end stays put. */
+    private void anchor() {
+        params.gravity = Gravity.TOP | (left ? Gravity.LEFT : Gravity.RIGHT); params.x = 0;
+        if (pebble != null) { FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) pebble.getLayoutParams(); if (lp != null) { lp.gravity = (left ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL; pebble.setLayoutParams(lp); } }
     }
-    private void startPulse() {
-        if (pulse != null || !ValueAnimator.areAnimatorsEnabled()) { if (pulse == null) pebble.setAlpha(0.55f); return; }
-        pulse = ValueAnimator.ofFloat(1f, 0.45f); pulse.setDuration(700); pulse.setRepeatMode(ValueAnimator.REVERSE); pulse.setRepeatCount(ValueAnimator.INFINITE);
-        pulse.addUpdateListener(a -> pebble.setAlpha((float) a.getAnimatedValue())); pulse.start();
+    /** The remembered height, lifted above the keyboard when it would sit on it, and kept on screen. */
+    private void place(Rect keyboard) {
+        if (!added || dragging) return;
+        Rect screen = windows.getCurrentWindowMetrics().getBounds(); int h = pebble.height() + 2 * margin, top = ink.dp(40);
+        int y = Math.round(prefs.getFloat("dictateY", 0.42f) * screen.height()), floor = (keyboard != null ? keyboard.top : screen.height() - ink.dp(48)) - h + margin - ink.dp(8);
+        y = Math.max(top, Math.min(y, floor));
+        if (y != params.y) { params.y = y; windows.updateViewLayout(frame, params); }
     }
-    private void stopPulse() { if (pulse != null) { pulse.cancel(); pulse = null; } }
 
-    /** Drag anywhere; on release the bubble glides to the nearer side and remembers where it sits. */
+    /** Drag the closed pebble anywhere; on release it glides to the nearer side and remembers where it sits. */
     private final class Drag implements View.OnTouchListener {
-        private float downX, downY; private int startX, startY; private boolean dragging; private final int slop = ViewConfiguration.get(DictateService.this).getScaledTouchSlop();
+        private float downX, downY; private int startX, startY; private final int slop = ViewConfiguration.get(DictateService.this).getScaledTouchSlop();
         @Override public boolean onTouch(View v, MotionEvent e) {
+            if (state != State.READY) return false; // Open or working: the pill stays where it is.
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: downX = e.getRawX(); downY = e.getRawY(); startX = params.x; startY = params.y; dragging = false; v.setPressed(true); return true;
-                case MotionEvent.ACTION_MOVE:
-                    if (!dragging && Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > slop) { dragging = true; v.setPressed(false); }
+                case MotionEvent.ACTION_DOWN -> {
+                    downX = e.getRawX(); downY = e.getRawY(); v.setPressed(true);
+                    if (Motion.on()) v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90).setInterpolator(Motion.GIVE).start(); // Pressed into the paper.
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                }
+                case MotionEvent.ACTION_MOVE -> {
+                    if (!dragging && Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > slop) {
+                        dragging = true; v.setPressed(false); release(v);
+                        Rect screen = windows.getCurrentWindowMetrics().getBounds(); // Free movement: measure from the left while dragging.
+                        startX = left ? params.x : screen.width() - frame.getWidth() - params.x; startY = params.y; params.gravity = Gravity.TOP | Gravity.LEFT; params.x = startX;
+                    }
                     if (dragging && added) { params.x = startX + Math.round(e.getRawX() - downX); params.y = startY + Math.round(e.getRawY() - downY); windows.updateViewLayout(frame, params); }
-                    return true;
-                case MotionEvent.ACTION_UP: v.setPressed(false); if (dragging) snap(); else v.performClick(); return true;
-                case MotionEvent.ACTION_CANCEL: v.setPressed(false); if (dragging) snap(); return true;
-                default: return false;
+                }
+                case MotionEvent.ACTION_UP -> { v.setPressed(false); release(v); if (dragging) snap(); else v.performClick(); }
+                case MotionEvent.ACTION_CANCEL -> { v.setPressed(false); release(v); if (dragging) snap(); }
+                default -> { return false; }
             }
+            return true;
         }
+        private void release(View v) { if (Motion.on()) v.animate().scaleX(1).scaleY(1).setDuration(320).setInterpolator(Motion.SPRING).start(); }
     }
     private void snap() {
         Rect screen = windows.getCurrentWindowMetrics().getBounds(); int w = frame.getWidth(), h = frame.getHeight();
-        boolean left = params.x + w / 2 < screen.width() / 2; int target = left ? 0 : screen.width() - w;
-        params.y = Math.max(ink.dp(24), Math.min(params.y, screen.height() - h - ink.dp(24)));
+        left = params.x + w / 2 < screen.width() / 2; int target = left ? 0 : screen.width() - w;
+        params.y = Math.max(ink.dp(40), Math.min(params.y, screen.height() - h - ink.dp(40)));
         prefs.edit().putBoolean("dictateLeft", left).putFloat("dictateY", params.y / (float) screen.height()).apply();
-        ValueAnimator glide = ValueAnimator.ofInt(params.x, target); glide.setDuration(ValueAnimator.areAnimatorsEnabled() ? 220 : 0); glide.setInterpolator(new DecelerateInterpolator(1.6f));
+        ValueAnimator glide = ValueAnimator.ofInt(params.x, target); glide.setDuration(Motion.on() ? 220 : 0); glide.setInterpolator(Motion.SETTLE);
         glide.addUpdateListener(a -> { if (added) { params.x = (int) a.getAnimatedValue(); windows.updateViewLayout(frame, params); } });
+        glide.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                dragging = false; anchor(); if (added) windows.updateViewLayout(frame, params); check(); // Back on its edge, above the keyboard if it's up.
+            }
+        });
         glide.start();
+    }
+    /** Opens the window to the pill's width first (anchored at the edge, so nothing jumps), then the pill grows into it. */
+    private void open() {
+        params.width = pebble.expandedWidth() + 2 * margin; windows.updateViewLayout(frame, params);
+        pebble.mode(Pebble.Mode.LIVE); pebble.openTo(true, null);
+    }
+    /** Back to a pebble; the window shrinks to fit once the pill has closed, so it never covers more of the app than it shows. */
+    private void close(Runnable then) {
+        pebble.openTo(false, () -> {
+            if (frame != null) { params.width = WindowManager.LayoutParams.WRAP_CONTENT; if (added) windows.updateViewLayout(frame, params); }
+            if (then != null) then.run();
+        });
     }
 
     // ---- Listening, only after a tap ----
 
     private void tap() {
-        if (state == State.LISTENING) { stop(); return; }
         if (state != State.READY || field == null) return;
         if (!field.refresh() || !field.isFocused() || !eligible(field)) { check(); return; } // Focus moved without an event.
         boolean debug = BuildConfig.DEBUG && new File(getFilesDir(), DEBUG_WAV).exists();
@@ -180,21 +255,34 @@ public final class DictateService extends AccessibilityService {
         }
         handler.removeCallbacks(release);
         if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; } // A new dictation supersedes the last one's tidy-up.
-        if (debug) debugListening = true;
+        if (debug) startDebugAudio();
         else {
-            try { recorder = new Dictation.Recorder(level -> handler.post(() -> { if (state == State.LISTENING && pebble != null) { float s = 1 + level * 0.18f; pebble.setScaleX(s); pebble.setScaleY(s); } })); }
+            try { Pebble p = pebble; recorder = new Dictation.Recorder(p::level); }
             catch (Exception e) { Diagnostics.error("dictate_anywhere_mic", e); toast("The microphone isn’t available."); return; }
         }
-        state = State.LISTENING; startedAt = System.currentTimeMillis(); paint();
+        state = State.LISTENING; startedAt = System.currentTimeMillis(); pebble.setContentDescription("Listening");
+        place(keyboard()); open();
         worker.execute(() -> Dictation.load(this)); // Load the model while you speak.
         handler.postDelayed(autoStop, MAX_LISTEN_MS);
         Diagnostics.action("dictate_anywhere_listen", String.valueOf(field.getPackageName()));
     }
-    private void stop() {
+    /** X: the recording is dropped, nothing is transcribed or typed, and the pill closes back to the pebble. */
+    private void cancel() {
+        if (state != State.LISTENING) return;
+        handler.removeCallbacks(autoStop); stopDebugAudio();
+        Dictation.Recorder r = recorder; recorder = null; if (r != null) worker.execute(r::stop);
+        pebble.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        Diagnostics.action("dictate_anywhere_cancel", String.valueOf(field.getPackageName()));
+        state = State.WORKING; pebble.mode(Pebble.Mode.MARK); // Closing: not tappable until it's a pebble again.
+        close(() -> { handler.postDelayed(release, RELEASE_AFTER_MS); idle(); });
+    }
+    /** Tick (or two minutes): stop, transcribe while the pebble's wave flows, insert, then the clean-up swap. */
+    private void confirm() {
         if (state != State.LISTENING) return;
         handler.removeCallbacks(autoStop);
-        Dictation.Recorder r = recorder; recorder = null; boolean debug = debugListening; debugListening = false;
-        state = State.WORKING; paint();
+        Dictation.Recorder r = recorder; recorder = null; boolean debug = debugAudio != null; stopDebugAudio();
+        pebble.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+        state = State.WORKING; pebble.setContentDescription("Transcribing"); pebble.mode(Pebble.Mode.FLOWING); close(null);
         AccessibilityNodeInfo target = field; String app = String.valueOf(target.getPackageName());
         worker.execute(() -> {
             String raw;
@@ -212,8 +300,29 @@ public final class DictateService extends AccessibilityService {
     private void done(String message) {
         if (message != null) toast(message);
         handler.postDelayed(release, RELEASE_AFTER_MS); // ~700 MB; dropped once dictation has gone quiet for a while.
-        state = State.HIDDEN; check();
+        if (pebble != null) pebble.mode(Pebble.Mode.MARK);
+        idle();
     }
+    /** Back to an idle pebble that's on screen, then the usual check: it stays for a field you're typing in, or goes. */
+    private void idle() {
+        state = added ? State.READY : State.HIDDEN; if (pebble != null) pebble.setContentDescription("Dictate into this field");
+        check();
+    }
+
+    /** Debug builds: the test WAV plays the part of the microphone, so the wave moves with real speech levels. */
+    private void startDebugAudio() {
+        try { debugAudio = Dictation.readWav(new File(getFilesDir(), DEBUG_WAV)); } catch (Exception e) { debugAudio = new float[0]; }
+        long start = System.currentTimeMillis(); float[] audio = debugAudio; Pebble p = pebble;
+        debugLevels = new Runnable() {
+            @Override public void run() {
+                int at = (int) ((System.currentTimeMillis() - start) * 16), n = 1600; double sum = 0; int count = 0;
+                for (int i = at; i < Math.min(audio.length, at + n); i++) { sum += audio[i] * audio[i]; count++; }
+                p.level(count == 0 ? 0 : (float) Math.min(1, Math.sqrt(sum / count) * 32768 / 6000)); handler.postDelayed(this, 100);
+            }
+        };
+        handler.post(debugLevels);
+    }
+    private void stopDebugAudio() { if (debugLevels != null) handler.removeCallbacks(debugLevels); debugLevels = null; debugAudio = null; }
 
     /**
      * The clean-up pass ({@link Cleanup}, when switched on and signed in): the raw words are already in the field; the
@@ -303,8 +412,8 @@ public final class DictateService extends AccessibilityService {
         LinearLayout rows = new LinearLayout(activity); rows.setOrientation(LinearLayout.VERTICAL); panel.addView(rows);
         Runnable refresh = () -> {
             boolean on = enabled(activity), mic = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-            about.setText(on ? "On. A small mic appears at the edge of the screen when a text box is focused (never in password fields). Tap it, speak, tap again; the words go in at the cursor. Drag it to either side."
-                : "A small mic appears over any app when a text box is focused. Tap it, speak, and the words are typed in. Still uses Android’s accessibility permission only to find that text box and type into it. It doesn’t read anything else on screen, and listens only after you tap.");
+            about.setText(on ? "On. While you’re typing, a small wave appears at the edge of the screen (never in password fields). Tap it and speak, then tap the tick; the words go in at the cursor. The X throws the recording away. Drag it to either side."
+                : "While you’re typing in any app, a small wave appears at the edge of the screen. Tap it, speak, and the words are typed in. Still uses Android’s accessibility permission only to see whether a keyboard is up, find the text box you’re typing in, and type into it. It doesn’t read anything else on screen, and listens only after you tap.");
             rows.removeAllViews();
             if (!mic) rows.addView(ink.link("Allow the microphone", () -> activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7)));
             rows.addView(ink.link(on ? "Turn off in Android settings" : "Turn on in Android settings", () -> openSettings(activity)));

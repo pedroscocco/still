@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="dictate_service_label">Still dictation</string>
-    <string name="dictate_service_summary">A small mic over any app. Tap it in a text box, speak, and the words go in.</string>
-    <string name="dictate_service_description">When a text box is focused, a small mic appears at the edge of the screen. Tap it, speak, and tap again: the words are transcribed on this phone and typed at the cursor. Still uses this permission only to find the focused text box and put your words into it. It doesn\'t read or keep anything else on screen, never listens until you tap, and stays away from password fields.</string>
+    <string name="dictate_service_summary">A small wave over any app while you type. Tap it, speak, and the words go in.</string>
+    <string name="dictate_service_description">While you\'re typing in a text box, a small wave appears at the edge of the screen. Tap it and speak, then tap the tick: the words are transcribed on this phone and typed at the cursor. The X throws the recording away. Still uses this permission only to see whether a keyboard is showing, find the text box you\'re typing in, and put your words into it. It doesn\'t read or keep anything else on screen, never listens until you tap, and stays away from password fields.</string>
 </resources>

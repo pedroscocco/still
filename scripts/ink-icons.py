@@ -71,6 +71,7 @@ icon('ic_report', [[(5, 5), (19.2, 4.8), (19, 15.6), (11.2, 15.8), (7, 19.8), (7
 icon('ic_update', [line((12, 3.8), (12, 14.8)), [(7.4, 10.4), (12, 15), (16.6, 10.3)], line((4.8, 19.6), (19.2, 19.4))], width=2.0)
 icon('ic_still_mark', [], fills=[[(6.6, 3.2), (10, 3), (10.2, 21), (6.4, 20.9), (6.6, 3.2)], [(14, 3.1), (17.4, 3.2), (17.6, 20.8), (13.9, 21), (14, 3.1)]], amount=0.3)
 icon('ic_check', [[(4.6, 12.6), (9.4, 17.4), (19.6, 6.4)]], width=2.2)
+icon('ic_close', [line((6.4, 6.2), (17.8, 17.6)), line((17.6, 6.4), (6.2, 17.8))], width=2.2)
 icon('ic_tilde', [[(3 + i * 0.5, 12 - 2.4 * math.sin(i * 0.5 / 18 * 2 * math.pi)) for i in range(37)]], width=2.4, amount=0.12)
 # Weather doodles, drawn at the same weight as the text beside them.
 rays = [line((12 + 6.6 * math.cos(math.radians(a)), 12 + 6.6 * math.sin(math.radians(a))), (12 + 9.2 * math.cos(math.radians(a)), 12 + 9.2 * math.sin(math.radians(a)))) for a in range(0, 360, 45)]
