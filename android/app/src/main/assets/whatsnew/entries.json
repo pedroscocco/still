@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.7.0-dictate-anywhere",
+      "version": "0.7.0",
+      "date": "2026-11-15",
+      "title": "Dictate in any app",
+      "points": [
+        "A small mic appears at the edge of the screen when a text box is focused, in any app.",
+        "Tap it, speak, tap again: your words are typed in at the cursor, transcribed on this phone.",
+        "It stays out of password fields and listens only after you tap. Drag it to either side.",
+        "Turn it on in Settings › Dictation."
+      ],
+      "image": "dictate-anywhere.jpg"
+    },
+    {
       "id": "0.6.0-ink-on-paper",
       "version": "0.6.0",
       "date": "2026-11-15",

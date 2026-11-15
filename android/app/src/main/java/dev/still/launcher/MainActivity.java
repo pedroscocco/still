@@ -371,6 +371,7 @@ public class MainActivity extends Activity {
             : "Dictation uses an on-device model (Parakeet v3, ~670 MB, 25 languages).", 15, ink.soft));
         if (Dictation.ready(this)) dictationPanel.addView(button("Delete speech model", () -> { worker.execute(() -> { Dictation.delete(this); ui(this::settings); }); }));
         else if (!Dictation.downloading()) dictationPanel.addView(button("Download speech model", this::offerDownload));
+        DictateService.settingsRows(this, ink, dictationPanel);
 
         LinearLayout homePanel = section(content, "Home");
         if (!Weather.permitted(this)) homePanel.addView(button("Show weather (approximate location)", () -> requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION)));
