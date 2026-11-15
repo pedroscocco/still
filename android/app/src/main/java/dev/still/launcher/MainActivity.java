@@ -42,6 +42,10 @@ public class MainActivity extends Activity {
     // Assistant state
     private List<Actions.App> apps = List.of(); private Assistant running; private EditText input; private TextView status;
     private TextView downloadLine; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private String draft = "";
+    /** Coming back this soon after the assistant opened something suggests it got it wrong, so the request is offered again. Later, Still starts clean. */
+    static final long RETURN_WINDOW_MS = 30_000;
+    private String actedPrompt, actedDescription, actedLabel; private long actedAt, stoppedAt; // The last action, until Still is back in view.
+    private String retryPrompt, retryDescription; private View retryRow; // "Not what you wanted?" on the assistant page.
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
@@ -77,7 +81,7 @@ public class MainActivity extends Activity {
     private View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1)); return v; }
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
-        input = null; status = null; talk = null; downloadLine = null; page = name; currentPage = name; Diagnostics.screen(name);
+        input = null; status = null; talk = null; downloadLine = null; retryRow = null; retryPrompt = null; retryDescription = null; page = name; currentPage = name; Diagnostics.screen(name);
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(BACKGROUND);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
@@ -131,7 +135,8 @@ public class MainActivity extends Activity {
 
     // ---- Assistant ----
 
-    private void assistant() {
+    private void assistant() { assistant(true); }
+    private void assistant(boolean keyboard) {
         screen("assistant"); if (apps.isEmpty()) refreshApps();
         root.addView(space());
         input = new EditText(this); input.setTextColor(FOREGROUND); input.setHintTextColor(MUTED); input.setTextSize(26); input.setBackground(null);
@@ -146,6 +151,7 @@ public class MainActivity extends Activity {
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(Editable e) {
+                updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
                 suggestions.removeAllViews();
                 for (Actions.App app : Actions.match(apps, e.toString(), 3)) {
                     TextView row = text("Open " + app.label(), 18, ACCENT); row.setMinHeight(dp(44)); row.setGravity(Gravity.CENTER_VERTICAL);
@@ -155,12 +161,18 @@ public class MainActivity extends Activity {
         });
         root.addView(space());
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER);
-        talk = round(R.drawable.ic_mic, 72, false, "Dictate", this::toggleDictation); bar.addView(talk, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        talk = round(R.drawable.ic_mic, 72, false, "Dictate", this::talkPressed); updateTalk(); bar.addView(talk, new LinearLayout.LayoutParams(dp(72), dp(72)));
         root.addView(bar);
         if (Dictation.downloading()) showDownload();
         // The speech model (~670 MB) loads only when you tap the microphone, while you speak: loading it here
         // competed with typing for CPU and memory in the first seconds.
-        showKeyboard();
+        if (keyboard) showKeyboard();
+    }
+    /** The round button dictates when the composer is empty and sends once there's text; while recording it stops. */
+    private void talkPressed() { if (recorder == null && !transcribing && input != null && !input.getText().toString().isBlank()) submit(); else toggleDictation(); }
+    private void updateTalk() {
+        if (talk == null || recorder != null) return; boolean send = input != null && !input.getText().toString().isBlank();
+        talk.setImageResource(send ? R.drawable.ic_send : R.drawable.ic_mic); talk.setContentDescription(send ? "Send" : "Dictate"); style(talk, send);
     }
     /** The app list takes a PackageManager query per launch; keep it off the tap path and refresh it in the background. */
     private void refreshApps() {
@@ -173,9 +185,42 @@ public class MainActivity extends Activity {
     private void hideKeyboard() { getWindow().getInsetsController().hide(WindowInsets.Type.ime()); }
 
     private void launch(Actions.App app) {
-        Diagnostics.action("launch_app", app.packageName()); draft = "";
+        Diagnostics.action("launch_app", app.packageName()); forget();
         try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); home(); }
-        catch (Exception e) { Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
+        catch (Exception e) { actedAt = 0; Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
+    }
+    /** Done with this request: the composer starts empty next time (screen() would otherwise keep its text as the draft). */
+    private void forget() { draft = ""; if (input != null) input.setText(""); }
+    /** Remembers a request that opened something, in case you come straight back (see cameBack). */
+    private void acted(String prompt, String description, String label) {
+        actedPrompt = prompt; actedDescription = description; actedLabel = label; actedAt = SystemClock.elapsedRealtime();
+    }
+    private String label(Intent intent) {
+        ComponentName target = intent.resolveActivity(getPackageManager());
+        if (target != null) for (Actions.App app : apps) if (app.packageName().equals(target.getPackageName())) return app.label();
+        return "an app";
+    }
+
+    /** Back in view after an action: straight back means it may have been the wrong thing, so offer it again; later, start clean. */
+    private void cameBack() {
+        long now = SystemClock.elapsedRealtime(), acted = actedAt; actedAt = 0;
+        if (acted > 0 && now - acted <= RETURN_WINDOW_MS && page.equals("home")) { Diagnostics.action("assistant_return", (now - acted) + " ms"); returned(); }
+        else if (retryRow != null && stoppedAt > 0 && now - stoppedAt > RETURN_WINDOW_MS) home();
+    }
+    /** The request you just made, editable, with "Try something else" (asks again, avoiding what it did) and "Clear". */
+    private void returned() {
+        String prompt = actedPrompt, previous = actedDescription;
+        draft = prompt; assistant(false); retryPrompt = prompt; retryDescription = previous;
+        status.setText("Opened " + actedLabel + ". Not what you wanted?");
+        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(button("Try something else", () -> { clearRetry(); ask(prompt, previous); }));
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        row.addView(button("Clear", () -> { Diagnostics.action("assistant_return_clear", ""); input.setText(""); showKeyboard(); }));
+        root.addView(row, root.indexOfChild(status) + 1); retryRow = row;
+    }
+    private void clearRetry() {
+        if (retryRow != null) { root.removeView(retryRow); retryRow = null; if (status != null) status.setText(""); }
+        retryPrompt = null; retryDescription = null;
     }
 
     private void submit() {
@@ -184,24 +229,29 @@ public class MainActivity extends Activity {
         // An app's exact name (or "open <name>") opens it instantly, offline, without the model.
         if (apps.isEmpty()) apps = Actions.installed(this); // Only if you send before the background load finished.
         String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
-        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { launch(app); return; }
+        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { acted(prompt, "open_app → " + app.packageName(), app.label()); launch(app); return; }
+        ask(prompt, null);
+    }
+    /** Sends a prompt to the model. {@code previous} describes the action it took last time, when retrying. */
+    private void ask(String prompt, String previous) {
+        if (input == null || running != null || recorder != null || transcribing) return;
         if (!ChatGpt.signedIn(this)) { status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
-        Diagnostics.action("assistant_submit", prompt.length() + " chars");
+        Diagnostics.action(previous == null ? "assistant_submit" : "assistant_retry", prompt.length() + " chars");
         input.setEnabled(false); status.setText("Thinking…"); hideKeyboard();
         Assistant assistant = new Assistant(); running = assistant; long started = System.currentTimeMillis();
-        assistant.run(this, prompt, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
+        assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
             TextView answer;
             public void text(String soFar) { ui(() -> { if (running != assistant) return; if (answer == null) answer = answerScreen(prompt); answer.setText(soFar); }); }
             public void action(Intent intent, String description) {
                 ui(() -> {
                     if (running != assistant) return; running = null;
                     Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms");
-                    try { Actions.start(MainActivity.this, intent); draft = ""; home(); } catch (Exception e) { failed(e.getMessage()); }
+                    try { Actions.start(MainActivity.this, intent); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
                 });
             }
             public void answered(String text) {
                 ui(() -> {
-                    if (running != assistant) return; running = null; draft = "";
+                    if (running != assistant) return; running = null; forget();
                     Diagnostics.action("assistant_answer", text.length() + " chars in " + (System.currentTimeMillis() - started) + " ms");
                     if (answer == null) answer = answerScreen(prompt); answer.setText(text);
                 });
@@ -259,7 +309,7 @@ public class MainActivity extends Activity {
         });
     }
     private void insertDictation(String text) {
-        if (talk != null) talk.setAlpha(1f);
+        if (talk != null) talk.setAlpha(1f); updateTalk();
         if (input == null) return;
         if (text == null) { status.setText("Couldn’t transcribe that. Try again."); return; }
         status.setText(text.isEmpty() ? "Didn’t catch anything." : "");
@@ -446,7 +496,7 @@ public class MainActivity extends Activity {
         if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
-        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon();
+        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon(); cameBack();
         ChatGpt.finishSignIn(this, error -> ui(() -> { toast(error == null ? "Signed in to ChatGPT." : error); if (page.equals("settings")) settings(); }));
         JSONObject ready = Updater.stagedRelease(this);
         if (ready != null && Updater.needsConfirmation(this)) {
@@ -462,8 +512,8 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause() { shake.stop(); super.onPause(); }
     @Override protected void onStop() {
-        super.onStop();
-        if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); if (talk != null) { talk.setImageResource(R.drawable.ic_mic); style(talk, false); } }
+        super.onStop(); stoppedAt = SystemClock.elapsedRealtime();
+        if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); updateTalk(); }
         worker.execute(Dictation::release); // ~700 MB; reloads in a second or two while you speak.
         Updater.applyStaged(this, true); // Installing restarts Still, so automatic updates wait until it's out of view.
     }

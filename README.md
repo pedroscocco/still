@@ -7,7 +7,7 @@ Still is a temporary codename for a personal Android environment inspired by the
 ## Version 0.5
 
 - **Home:** time, date, weather (Open-Meteo, approximate location), and a greeting that changes with the time of day. The only control is the sound-wave assistant button; long-press anywhere for Settings.
-- **Assistant:** opens straight to a composer with the keyboard up and a talk button at the bottom. Each prompt is one turn. It either opens an app with everything pre-filled (directions in Maps, a search in Spotify or YouTube, a drafted message, a timer, an alarm, a calendar event) or shows one short answer with **Continue in ChatGPT**. There's no reply box.
+- **Assistant:** opens straight to a composer with the keyboard up and a talk button at the bottom. Each prompt is one turn. It either opens an app with everything pre-filled (directions in Maps, a search in Spotify or YouTube, a drafted message, a timer, an alarm, a calendar event) or shows one short answer with **Continue in ChatGPT**. There's no reply box. The talk button becomes send once you type; coming back within 30 seconds of an action offers to try something else or clear it.
 - **ChatGPT plan, no backend:** sign in with ChatGPT on the phone. Requests go directly to ChatGPT using `gpt-6.1-terra` with low reasoning, through the same sign-in and endpoint the Codex CLI uses.
 - **On-device dictation:** NVIDIA Parakeet TDT 0.6B v3 (int8) through sherpa-onnx. It handles 25 European languages, audio never leaves the phone, and the ~670 MB model downloads once.
 - **App names work offline:** typing an app's name (or "open …") launches it instantly without the model, and matching apps appear as you type. Settings → All apps is the fallback list.

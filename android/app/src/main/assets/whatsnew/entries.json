@@ -13,6 +13,19 @@
       "reports": ["5161e963-a626-402e-a42d-015929e3f4c3"]
     },
     {
+      "id": "0.5.1-assistant-return",
+      "version": "0.5.1",
+      "date": "2026-11-15",
+      "title": "Send button, and a second try",
+      "points": [
+        "Once you type, the microphone turns into a send button.",
+        "Come back within 30 seconds of the assistant opening something and your request is still there: try something else, or clear it.",
+        "Come back later and the assistant is empty, ready for the next one."
+      ],
+      "image": "assistant-return.jpg",
+      "reports": ["e03e1241-5dee-4960-9d83-b85905aaf590", "1db0abd8-d18c-4502-8b30-a78b948d89c1"]
+    },
+    {
       "id": "0.5.0-whats-new",
       "version": "0.5.0",
       "date": "2026-11-15",
