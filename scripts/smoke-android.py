@@ -22,6 +22,7 @@ def tree():
         except (subprocess.CalledProcessError, ET.ParseError): pass
         time.sleep(1)
     raise AssertionError('No UI tree')
+def has(description): return any(n.get('content-desc') == description for n in tree().iter('node'))
 def texts(): return [n.get('text', '') for n in tree().iter('node')]
 def tap(label):
     for item in tree().iter('node'):
@@ -65,8 +66,9 @@ def main():
         assert not {'Apps', 'Settings'} & set(ui), 'home should have no buttons besides the assistant'
         open_settings(); assert 'Sign in with ChatGPT' in texts(); run('shell', 'input', 'keyevent', '4')
 
-        tap('Open assistant'); time.sleep(1); type_text('Cloc')
-        assert 'Open Clock' in texts(), 'app suggestions missing'
+        tap('Open assistant'); time.sleep(1); assert has('Dictate'), 'empty composer should offer dictation'
+        type_text('Cloc')
+        assert 'Open Clock' in texts() and has('Send'), 'app suggestions or send button missing'
         type_text('k'); run('shell', 'input', 'keyevent', '66'); time.sleep(3)
         assert 'deskclock' in top(), 'typing an app name should open it without the model: ' + top()
         run('shell', 'input', 'keyevent', '3'); time.sleep(1)
@@ -77,7 +79,13 @@ def main():
         sent = json.load(open(log))['body']
         assert sent['model'] == 'gpt-6.1-terra' and sent['reasoning'] == {'effort': 'low'} and sent['store'] is False and sent['stream'] is True
         assert 'Installed apps' in sent['instructions'] and 'Local time:' in sent['input'][0]['content'][0]['text']
-        run('shell', 'input', 'keyevent', '3'); time.sleep(1)
+        # Straight back after an action: the request is offered again; "Try something else" asks the model to avoid what it did.
+        run('shell', 'input', 'keyevent', '3'); time.sleep(2)
+        assert 'Try something else' in texts() and 'Get me directions to the Barbican' in texts(), 'coming straight back should offer the request again'
+        tap('Try something else'); time.sleep(4)
+        assert 'came straight back' in json.load(open(log))['body']['input'][0]['content'][0]['text'], 'retry should tell the model what it did'
+        assert any('Moorgate' in t for t in texts()), 'retry answer missing'
+        tap('Done'); time.sleep(1)
 
         start(app, *hook, "'How long is a marathon at 5 min per km?'"); time.sleep(4)
         ui = texts(); assert any('3 hours 31 minutes' in t for t in ui) and 'Continue in ChatGPT' in ui, 'answer screen missing'

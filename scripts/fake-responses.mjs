@@ -8,6 +8,7 @@ http.createServer((req, res) => {
   let body = ''; req.on('data', c => body += c); req.on('end', () => {
     const json = JSON.parse(body); writeFileSync(log, JSON.stringify({ headers: req.headers, body: json }, null, 2));
     const prompt = json.input[0].content[0].text;
+    if (/came straight back/.test(prompt)) return sse(res, [{ type: 'response.output_text.delta', delta: 'The Barbican is a 10 minute walk from Moorgate.' }, { type: 'response.completed' }]);
     if (/directions/i.test(prompt)) return sse(res, [{ type: 'response.created' }, { type: 'response.output_item.done', item: { type: 'function_call', name: 'open_link',
       arguments: JSON.stringify({ url: 'https://www.google.com/maps/dir/?api=1&destination=Barbican%20Centre%2C%20London&travelmode=transit', package: 'com.google.android.apps.maps' }) } }, { type: 'response.completed' }]);
     if (/evil/i.test(prompt)) return sse(res, [{ type: 'response.output_item.done', item: { type: 'function_call', name: 'open_link', arguments: JSON.stringify({ url: 'intent://x#Intent;end', package: null }) } }, { type: 'response.completed' }]);

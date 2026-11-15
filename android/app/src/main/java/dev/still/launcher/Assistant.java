@@ -31,14 +31,19 @@ final class Assistant {
             + (about.isBlank() ? "" : "\nAbout " + who + " (their own words):\n" + about.trim() + "\n");
     }
 
-    void run(Context c, String prompt, List<Actions.App> apps, String name, String about, Listener listener) {
+    /**
+     * {@code previous} is set when the user came straight back after this same request took an action (see
+     * MainActivity.RETURN_WINDOW_MS): the description of that action, so the model picks something else. The
+     * result still only goes through the validated tools in Actions.
+     */
+    void run(Context c, String prompt, String previous, List<Actions.App> apps, String name, String about, Listener listener) {
         new Thread(() -> {
             StringBuilder answer = new StringBuilder(); AtomicReference<Exception> invalid = new AtomicReference<>(); AtomicBoolean acted = new AtomicBoolean();
             try {
                 String now = ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) + " (" + ZoneId.systemDefault().getId() + ")";
                 JSONObject body = new JSONObject().put("model", ChatGpt.MODEL).put("instructions", instructions(c, apps, name, about))
                     .put("input", new JSONArray().put(new JSONObject().put("type", "message").put("role", "user")
-                        .put("content", new JSONArray().put(new JSONObject().put("type", "input_text").put("text", "Local time: " + now + "\n\n" + prompt)))))
+                        .put("content", new JSONArray().put(new JSONObject().put("type", "input_text").put("text", "Local time: " + now + "\n\n" + prompt + retryNote(previous))))))
                     .put("tools", Actions.tools()).put("tool_choice", "auto").put("parallel_tool_calls", false)
                     .put("reasoning", new JSONObject().put("effort", ChatGpt.EFFORT)).put("store", false).put("stream", true)
                     .put("prompt_cache_key", "still-" + Diagnostics.device());
@@ -55,6 +60,11 @@ final class Assistant {
                 else listener.failed(invalid.get() != null ? invalid.get().getMessage() : "No answer came back. Try again.");
             } catch (Exception e) { if (!cancelled.get()) listener.failed(e.getMessage()); }
         }, "still-assistant").start();
+    }
+
+    static String retryNote(String previous) {
+        return previous == null ? "" : "\n\n(Still already tried this request with " + previous + ", and they came straight back, so that was probably not what they meant."
+            + " Do something different: another app, link or tool, or answer in text if no action fits.)";
     }
 
     void cancel() { cancelled.set(true); HttpURLConnection conn = connection.get(); if (conn != null) conn.disconnect(); }
