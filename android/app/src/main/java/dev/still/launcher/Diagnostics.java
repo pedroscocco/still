@@ -31,6 +31,8 @@ final class Diagnostics {
     private static final Object lock = new Object();
     private static final ArrayDeque<JSONObject> trail = new ArrayDeque<>();
     private static final ExecutorService sender = Executors.newSingleThreadExecutor();
+    /** Appends to the outbox off the calling thread: the sender holds the same lock while it rewrites the file. */
+    private static final ExecutorService writer = Executors.newSingleThreadExecutor();
     static final String session = UUID.randomUUID().toString();
     private static android.app.Application app; private static String device = "unknown";
     private static long lastFlush;
@@ -43,7 +45,7 @@ final class Diagnostics {
         Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             // Written synchronously: the process is about to die, and the next launch uploads it.
-            try { record("crash", "fatal", error.getClass().getName(), thread.getName() + ": " + error.getMessage(), stack(error), "", 0, 0); } catch (Throwable ignored) {}
+            try { JSONObject event = event("crash", "fatal", error.getClass().getName(), thread.getName() + ": " + error.getMessage(), stack(error), "", 0, 0); if (event != null) save(event); } catch (Throwable ignored) {}
             if (previous != null) previous.uncaughtException(thread, error);
         });
         sender.execute(Diagnostics::previousExits);
@@ -66,14 +68,24 @@ final class Diagnostics {
     }
 
     private static void record(String kind, String level, String name, String detail, String stack, String requestId, int status, long duration) {
+        JSONObject event = event(kind, level, name, detail, stack, requestId, status, duration);
+        if (event != null) writer.execute(() -> save(event));
+    }
+    /** Builds the event, logs it, and adds it to the in-memory trail; null if it couldn't be built. */
+    private static JSONObject event(String kind, String level, String name, String detail, String stack, String requestId, int status, long duration) {
         try {
             JSONObject event = new JSONObject().put("id", UUID.randomUUID().toString()).put("at", System.currentTimeMillis())
                 .put("kind", kind).put("level", level).put("device", device).put("session", session).put("build", BuildConfig.VERSION_NAME)
                 .put("screen", MainActivity.currentPage).put("name", clip(name, 100)).put("detail", clip(detail, 500)).put("stack", clip(stack, 8000))
                 .put("requestId", clip(requestId, 80)).put("status", status).put("durationMs", duration);
             Log.println(level.equals("info") ? Log.INFO : Log.ERROR, TAG, kind + " " + name + (detail.isEmpty() ? "" : " " + clip(detail, 200)));
+            synchronized (trail) { trail.addLast(event); while (trail.size() > TRAIL_LIMIT) trail.removeFirst(); }
+            return event;
+        } catch (Exception e) { Log.w(TAG, "Diagnostic not recorded", e); return null; }
+    }
+    private static void save(JSONObject event) {
+        try {
             synchronized (lock) {
-                trail.addLast(event); while (trail.size() > TRAIL_LIMIT) trail.removeFirst();
                 if (app == null) return;
                 File file = outbox();
                 try (FileOutputStream out = new FileOutputStream(file, true)) { out.write((event + "\n").getBytes(StandardCharsets.UTF_8)); }
@@ -83,7 +95,7 @@ final class Diagnostics {
     }
 
     /** Recent events from this run, attached to reports so the Mac sees what led up to them. */
-    static JSONArray trail() { synchronized (lock) { return new JSONArray(new ArrayList<>(trail)); } }
+    static JSONArray trail() { synchronized (trail) { return new JSONArray(new ArrayList<>(trail)); } }
 
     /** Save first, then send: a report survives a dropped connection or companion restart. */
     static void submitReport(JSONObject report, Callback done) {

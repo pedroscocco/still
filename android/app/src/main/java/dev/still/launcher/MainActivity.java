@@ -94,7 +94,12 @@ public class MainActivity extends Activity {
 
     // ---- Home ----
 
-    private String name() { String n = prefs.getString("name", "").trim(); return n.isEmpty() ? ChatGpt.firstName(this) : n; }
+    /** The ChatGPT first name is decrypted from the Keystore, so home uses a copy cached by {@link #refreshName()}. */
+    private String name() { String n = prefs.getString("name", "").trim(); return n.isEmpty() ? prefs.getString("chatgptFirstName", "") : n; }
+    private void refreshName() {
+        worker.execute(() -> { String first = ChatGpt.firstName(this);
+            if (!first.equals(prefs.getString("chatgptFirstName", ""))) { prefs.edit().putString("chatgptFirstName", first).apply(); ui(() -> { if (page.equals("home")) home(); }); } });
+    }
 
     /** A few greetings per part of the day; the choice changes every couple of hours, not on every redraw. */
     private String greeting() {
@@ -107,7 +112,7 @@ public class MainActivity extends Activity {
     }
 
     private void home() {
-        cancelAssistant(); screen("home");
+        cancelAssistant(); screen("home"); refreshName();
         root.setOnLongClickListener(v -> { settings(); return true; });
         root.setContentDescription("Home. Long-press for settings.");
         TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(72); clock.setTextColor(FOREGROUND);
@@ -127,7 +132,7 @@ public class MainActivity extends Activity {
     // ---- Assistant ----
 
     private void assistant() {
-        screen("assistant"); apps = Actions.installed(this);
+        screen("assistant"); if (apps.isEmpty()) refreshApps();
         root.addView(space());
         input = new EditText(this); input.setTextColor(FOREGROUND); input.setHintTextColor(MUTED); input.setTextSize(26); input.setBackground(null);
         input.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL)); input.setHint("Ask, or open something");
@@ -153,9 +158,13 @@ public class MainActivity extends Activity {
         talk = round(R.drawable.ic_mic, 72, false, "Dictate", this::toggleDictation); bar.addView(talk, new LinearLayout.LayoutParams(dp(72), dp(72)));
         root.addView(bar);
         if (Dictation.downloading()) showDownload();
-        // Loading takes a few seconds, so start now in case you speak; it's released when Still leaves the screen.
-        if (Dictation.ready(this)) worker.execute(() -> Dictation.load(this));
+        // The speech model (~670 MB) loads only when you tap the microphone, while you speak: loading it here
+        // competed with typing for CPU and memory in the first seconds.
         showKeyboard();
+    }
+    /** The app list takes a PackageManager query per launch; keep it off the tap path and refresh it in the background. */
+    private void refreshApps() {
+        worker.execute(() -> { List<Actions.App> found = Actions.installed(this); ui(() -> apps = found); });
     }
     private void showKeyboard() {
         if (input == null) return; input.requestFocus();
@@ -173,6 +182,7 @@ public class MainActivity extends Activity {
         if (input == null || running != null || recorder != null || transcribing) return;
         String prompt = input.getText().toString().trim(); if (prompt.isEmpty()) return;
         // An app's exact name (or "open <name>") opens it instantly, offline, without the model.
+        if (apps.isEmpty()) apps = Actions.installed(this); // Only if you send before the background load finished.
         String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
         for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { launch(app); return; }
         if (!ChatGpt.signedIn(this)) { status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
@@ -401,9 +411,11 @@ public class MainActivity extends Activity {
         whatsNew = new WhatsNew.Card(this, entries, fresh);
         whatsNew.setOnDismissListener(d -> { WhatsNew.markSeen(prefs, entries); Diagnostics.action("whats_new_closed", ""); });
         whatsNew.show();
-        try { Api client = api(); WhatsNew.Card card = whatsNew;
-            worker.execute(() -> { WhatsNew.fetchReports(this, client, entries); ui(() -> { if (card.isShowing()) card.refresh(); }); });
-        } catch (Exception ignored) {} // Not paired: only reports this phone remembers sending are quoted.
+        WhatsNew.Card card = whatsNew;
+        worker.execute(() -> {
+            Api client; try { client = api(); } catch (Exception e) { return; } // Not paired: only reports this phone remembers sending are quoted.
+            WhatsNew.fetchReports(this, client, entries); ui(() -> { if (card.isShowing()) card.refresh(); });
+        });
     }
 
     // ---- Lifecycle ----
@@ -434,7 +446,7 @@ public class MainActivity extends Activity {
         if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
-        super.onResume(); shake.start(); Diagnostics.flushSoon();
+        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon();
         ChatGpt.finishSignIn(this, error -> ui(() -> { toast(error == null ? "Signed in to ChatGPT." : error); if (page.equals("settings")) settings(); }));
         JSONObject ready = Updater.stagedRelease(this);
         if (ready != null && Updater.needsConfirmation(this)) {
@@ -443,7 +455,7 @@ public class MainActivity extends Activity {
                 .setMessage("Android needs you to approve this update. If Play Protect warns about it, choose \u201cInstall anyway\u201d.")
                 .setNegativeButton("Later", null).setPositiveButton("Install", (d, w) -> Updater.applyStaged(this, false)).show();
         } else {
-            try { Updater.check(this, api()); } catch (Exception ignored) {} // Not paired with the Mac.
+            worker.execute(() -> { try { Updater.check(this, api()); } catch (Exception ignored) {} }); // Not paired: nothing to check.
             // After an update (often installed in the background), the next visit home shows what changed.
             handler.post(() -> { if (page.equals("home")) showWhatsNew(true); });
         }
