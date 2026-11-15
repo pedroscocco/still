@@ -21,6 +21,6 @@ STORY: the owner sees the time, the day and the weather as a calm printed page, 
 
 FIRST VIEWPORT: Home: large Mono Casual clock top-left (~84sp), date and weather (with a small hand-drawn weather doodle) in Mono Casual below; empty paper; near the bottom a hand-drawn ink wave line across the width; under it the greeting in Sans Casual 28sp left and the ink pebble assistant button (64dp, wave mark) right.
 
-FORM: brief-pinned world (one ink on paper, hand-made, calm), translated into native Android Views; signature move: the still-water line, a hand-drawn wave that draws itself in once when home appears, and the same wobbling ink line language in every icon. seed: none (direction pinned by the brief; the concept-seed roll was not run, as a pinned direction beats the roll)
+FORM: brief-pinned world (one ink on paper, hand-made, calm), translated into native Android Views; signature move: the still-water line, a hand-drawn wave that draws itself in once when home appears, and the same wobbling ink line language in every icon. seed:5003b5c72c67f1f6 (rolled after the build at the finish review's request; the brief pins the world, and a pinned direction beats the roll, so the assignment did not change it)
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     static volatile String currentPage = "home";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private SharedPreferences prefs; private LinearLayout root; private String page = "home";
+    private SharedPreferences prefs; private LinearLayout root; private ScrollView scroller; private String page = "home";
     private boolean destroyed = false, reporting = false; private Shake shake; private WhatsNew.Card whatsNew; private ReportDialog report; private String debugReportWav;
     // Assistant state
     private List<Actions.App> apps = List.of(); private Assistant running; private EditText input; private TextView status;
@@ -59,11 +59,13 @@ public class MainActivity extends Activity {
     private View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1)); return v; }
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
-        input = null; status = null; talk = null; downloadLine = null; retryRow = null; retryPrompt = null; retryDescription = null; page = name; currentPage = name; Diagnostics.screen(name);
+        input = null; status = null; talk = null; downloadLine = null; scroller = null; retryRow = null; retryPrompt = null; retryDescription = null; page = name; currentPage = name; Diagnostics.screen(name);
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-            view.setPadding(dp(28) + bars.left, dp(16) + bars.top, dp(28) + bars.right, dp(20) + bars.bottom); return insets;
+            // A page that scrolls runs its list to the screen's foot (under the gesture bar) instead of cutting it off above it.
+            int foot = dp(20) + bars.bottom; if (scroller != null) { scroller.setPadding(0, 0, 0, foot); scroller.setClipToPadding(false); foot = 0; }
+            view.setPadding(dp(28) + bars.left, dp(16) + bars.top, dp(28) + bars.right, foot); return insets;
         });
         getWindow().setStatusBarColor(ink.paper); getWindow().setNavigationBarColor(ink.paper);
         setContentView(root); root.requestApplyInsets();
@@ -322,9 +324,9 @@ public class MainActivity extends Activity {
     private void offerDownload() {
         if (Dictation.downloading()) { showDownload(); return; }
         boolean metered = getSystemService(ConnectivityManager.class).isActiveNetworkMetered();
-        new AlertDialog.Builder(this).setTitle("Download the speech model?")
+        Ink.show(new AlertDialog.Builder(this).setTitle("Download the speech model?")
             .setMessage("Dictation runs entirely on this phone. The model is about 670 MB" + (metered ? ". You’re on a metered connection; Wi-Fi is recommended." : ", downloaded once."))
-            .setNegativeButton("Not now", null).setPositiveButton("Download", (d, w) -> startDownload()).show();
+            .setNegativeButton("Not now", null).setPositiveButton("Download", (d, w) -> startDownload()), ink);
     }
     private void startDownload() {
         Dictation.download(this, new Dictation.Progress() {
@@ -347,7 +349,7 @@ public class MainActivity extends Activity {
     private void settings() {
         cancelAssistant(); screen("settings"); heading("Settings", this::home);
         ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
 
         LinearLayout assistantPanel = section(content, "Assistant");
         boolean signedIn = ChatGpt.signedIn(this);
@@ -402,7 +404,7 @@ public class MainActivity extends Activity {
     private void allApps() {
         screen("apps"); heading("Apps", this::settings); EditText search = ink.field("Find an app", false); search.setSingleLine(true); root.addView(search);
         root.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(10)));
-        ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); scroll.addView(list); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); scroll.addView(list); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
         List<Actions.App> entries = Actions.installed(this);
         java.util.function.Consumer<String> render = filter -> {
             list.removeAllViews();
@@ -426,13 +428,13 @@ public class MainActivity extends Activity {
             Api client = api(); JSONObject release = client.request("/v1/update", null);
             if (release.getLong("versionCode") <= BuildConfig.VERSION_CODE) return "You’re up to date.";
             if (!getPackageName().equals(release.getString("applicationId"))) return "This update is for the release app. Install the release APK first.";
-            ui(() -> new AlertDialog.Builder(this).setTitle("Update to " + release.optString("versionName"))
+            ui(() -> Ink.show(new AlertDialog.Builder(this).setTitle("Update to " + release.optString("versionName"))
                 .setMessage("Download from your Mac and install?").setNegativeButton("Later", null).setPositiveButton("Download", (d,w) -> {
                     if (!getPackageManager().canRequestPackageInstalls()) {
                         toast("Allow updates from Still, then check again."); startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+getPackageName()))); return;
                     }
                     task(() -> { Updater.install(this, client, release); return "Installing update…"; });
-                }).show()); return "Update available.";
+                }), ink)); return "Update available.";
         });
     }
     private interface Work { String run() throws Exception; }
@@ -512,9 +514,9 @@ public class MainActivity extends Activity {
         JSONObject ready = Updater.stagedRelease(this);
         if (ready != null && Updater.needsConfirmation(this)) {
             Updater.needsConfirmation(this, false);
-            new AlertDialog.Builder(this).setTitle("Still " + ready.optString("versionName") + " is ready")
+            Ink.show(new AlertDialog.Builder(this).setTitle("Still " + ready.optString("versionName") + " is ready")
                 .setMessage("Android needs you to approve this update. If Play Protect warns about it, choose \u201cInstall anyway\u201d.")
-                .setNegativeButton("Later", null).setPositiveButton("Install", (d, w) -> Updater.applyStaged(this, false)).show();
+                .setNegativeButton("Later", null).setPositiveButton("Install", (d, w) -> Updater.applyStaged(this, false)), ink);
         } else {
             worker.execute(() -> { try { Updater.check(this, api()); } catch (Exception ignored) {} }); // Not paired: nothing to check.
             // After an update (often installed in the background), the next visit home shows what changed.

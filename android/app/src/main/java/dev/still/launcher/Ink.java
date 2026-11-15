@@ -94,6 +94,24 @@ final class Ink {
         view.setHighlightColor(alpha(accent, 0.25f));
     }
 
+    /**
+     * Shows a system dialog in Still's voices. Material's alert fixes its title and message faces in its own layout,
+     * past the theme's reach, so they're set once it's on screen: casual title, sans message, medium buttons.
+     */
+    @android.annotation.SuppressLint("DiscouragedApi") // The alert's title view has no public id; looked up once per dialog.
+    static android.app.AlertDialog show(android.app.AlertDialog.Builder builder, Ink ink) {
+        android.app.AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> {
+            int titleId = dialog.getContext().getResources().getIdentifier("alertTitle", "id", "android");
+            TextView title = titleId == 0 ? null : dialog.findViewById(titleId), message = dialog.findViewById(android.R.id.message);
+            if (title != null) { title.setTypeface(ink.casual); title.setTextSize(22); title.setTextColor(ink.ink); } if (message != null) { message.setTypeface(ink.sans); message.setTextColor(ink.ink); }
+            for (int which : new int[]{android.app.AlertDialog.BUTTON_POSITIVE, android.app.AlertDialog.BUTTON_NEGATIVE, android.app.AlertDialog.BUTTON_NEUTRAL}) {
+                Button b = dialog.getButton(which); if (b != null) b.setTypeface(ink.medium);
+            }
+        });
+        dialog.show(); return dialog;
+    }
+
     /** Weather doodle for a line from {@link Weather}, or 0 when there's no weather. */
     static int weatherIcon(String line) {
         if (line == null || line.isEmpty()) return 0;
