@@ -22,7 +22,7 @@ Nothing is sent, booked, or bought automatically. An exact app name, or "open <n
 
 ## Dictation
 
-`Dictation` uses sherpa-onnx 2.0.1 (static ONNX Runtime) with `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` at revision `ed5d7456…`. The four files (670,576,784 bytes) download with HTTP Range resume, are checked against pinned SHA-256 hashes, and then a `verified` marker is written. Recording is 16 kHz mono PCM (`VOICE_RECOGNITION` source), up to two minutes. Tap to start and tap to stop; the text is appended to the composer for editing and sending. The model starts loading when the assistant opens (about 700 MB of memory) and is released when Still leaves the screen. Debug builds accept a `debugTranscribe` WAV for tests.
+`Dictation` uses sherpa-onnx 2.0.1 (static ONNX Runtime) with `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` at revision `ed5d7456…`. The four files (670,576,784 bytes) download with HTTP Range resume, are checked against pinned SHA-256 hashes, and then a `verified` marker is written. Recording is 16 kHz mono PCM (`VOICE_RECOGNITION` source), up to two minutes. Tap to start and tap to stop; the text is appended to the composer for editing and sending. The model loads when you tap the microphone, while you speak (about 700 MB of memory), and is released when Still leaves the screen. Nothing heavy runs when Still or the assistant opens: the installed-app list, Keystore reads (greeting name, companion token), the update check, and diagnostics file writes all run off the main thread. Debug builds accept a `debugTranscribe` WAV for tests.
 
 ## Home and weather
 

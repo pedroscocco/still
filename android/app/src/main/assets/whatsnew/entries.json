@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "0.5.1-instant-assistant",
+      "version": "0.5.1",
+      "date": "2026-11-15",
+      "title": "The assistant opens right away",
+      "points": [
+        "Opening Still no longer holds up the assistant button or the keyboard.",
+        "The speech model now loads when you tap the microphone, not when the assistant opens."
+      ],
+      "icon": "wave",
+      "reports": ["5161e963-a626-402e-a42d-015929e3f4c3"]
+    },
+    {
       "id": "0.5.0-whats-new",
       "version": "0.5.0",
       "date": "2026-11-15",
