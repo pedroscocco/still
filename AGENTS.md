@@ -13,5 +13,6 @@ Read README.md and docs/implementation.md before changing the app/service protoc
 - Assistant replies are text, never device commands. Add future actions through an explicitly validated protocol.
 - Do not claim phone actions or device-owner enforcement exist until implemented and tested.
 - Bug reports and requests from the phone: in the deployed checkout (`~/code/still`), run `node scripts/inspect.mjs reports new`, then `report <id>`. Images are in `.local/observability/reports/<id>/`. Mark them with `update <id> in_progress|done|wont_fix "<resolution>"`. Reports contain private screenshots; don't copy them into Git.
+- The report heartbeat (`scripts/report-heartbeat.mjs`, LaunchAgent `dev.still.report-heartbeat` via `scripts/install-heartbeat.sh` in `~/code/still`) POSTs new report ids to the webhook in `.local/reports-webhook-url`; never print that URL. Check it with `node scripts/report-heartbeat.mjs --dry-run`.
 - Keep docs aligned with what is delivered; the original roadmap includes future work.
 - Work is tracked with [beans](https://github.com/hmans/beans) in `.beans/` (`beans prime` explains usage). If your task names a bean, keep its checklist current and add a `## Summary of Changes` when done.

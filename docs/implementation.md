@@ -58,6 +58,10 @@ Messages must alternate user/assistant and end with user. Limits: 40 messages, 1
 
 The companion stores data in `.local/observability/` (`events.json`, 14 days or 5,000 events; `reports/<id>/report.json` with `screen.jpg`/`marked.jpg`, 300 reports max). Successful GETs (chat polling) aren't logged. `node scripts/inspect.mjs summary | reports [status] | report ID | events [device] | update ID STATUS [resolution]` reads it through the local service.
 
+### Report heartbeat
+
+A LaunchAgent (`dev.still.report-heartbeat`, installed from the deployed checkout with `scripts/install-heartbeat.sh`) runs `scripts/report-heartbeat.mjs` every 5 minutes. The script has no dependencies and only reads `.local/observability/reports/*/report.json`, so a check that finds nothing does no network work. When a report is `new` and hasn't been announced, it POSTs `{"event":"still.reports.new","count":N,"reports":[ids]}` (every report still `new`) to the URL in `.local/reports-webhook-url`, a T3 Code scheduled task bound to the coordinator thread. That URL holds a token, so the script never prints it or report contents. A report still `new` an hour after it was announced is sent again; handled reports are forgotten. Announcements are kept in `.local/state/report-heartbeat.json` and the log is `.local/logs/dev.still.report-heartbeat.log`. A failed or non-2xx POST is retried on the next beat. `--dry-run` prints what it would send without sending or changing state; `scripts/install-heartbeat.sh uninstall` removes the job.
+
 ## Boundaries and next steps
 
 The model can only use the tools above; new capabilities must be added as validated tools, never by interpreting free text. The assistant has no memory between prompts, no access to personal services, and no automatic send/purchase actions. Content recommendations ("something to read") currently rely on the model's general knowledge plus the "About you" text, not a library.
