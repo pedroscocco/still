@@ -5,7 +5,7 @@ status: completed
 type: feature
 priority: normal
 created_at: 2026-11-15T20:24:38Z
-updated_at: 2026-11-15T20:42:06Z
+updated_at: 2026-11-15T20:48:14Z
 ---
 
 Pedro: like Wispr Flow's Android app — a floating icon over every app; talk and the text goes into whatever text box is focused. Reuses Still's dictation (and the LLM clean-up once ready).
@@ -31,3 +31,7 @@ Pedro: like Wispr Flow's Android app — a floating icon over every app; talk an
 - Manifest service + `res/xml/dictate_service.xml` + `res/values/dictate_strings.xml`.
 - Docs: implementation (approach and why, privacy, restricted settings), validation, README; What's new 0.7.0 entry with `dictate-anywhere.jpg`.
 - Pedro's phone currently reports `ACCESS_RESTRICTED_SETTINGS: deny` for Still, so the App info › Allow restricted settings step is needed there.
+
+
+## Decision
+Pedro (2026-11-15): in other apps, send only the spoken words to the clean-up, never the field text.
