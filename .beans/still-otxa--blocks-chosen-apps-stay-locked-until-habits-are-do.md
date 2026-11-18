@@ -1,13 +1,13 @@
 ---
 # still-otxa
 title: 'Blocks: chosen apps stay locked until habits are done, with a calm block screen'
-status: todo
+status: in-progress
 type: task
 priority: normal
 tags:
     - phase-1
 created_at: 2026-11-18T11:04:58Z
-updated_at: 2026-11-18T11:20:14Z
+updated_at: 2026-11-18T11:32:41Z
 parent: still-v7dn
 blocked_by:
     - still-o30g
