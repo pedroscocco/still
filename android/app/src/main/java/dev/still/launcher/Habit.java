@@ -10,13 +10,14 @@ import java.util.UUID;
  * with {@link #edited}. Today's progress lives in {@link Habits}, not here. See docs/implementation.md#habits.
  */
 final class Habit {
-    /** How a habit is measured. MANUAL is ticked off by hand; the others are counted by a {@link HabitSource}. */
+    /** How a habit is measured. MANUAL is ticked off by hand; the others are counted by a {@link HabitSource} (FOCUS_MINUTES by Still's own focus timer). */
     enum Kind {
         MANUAL("", 1, "Tick off by hand"),
         STEPS("steps", 8000, "Steps"),
         WORKOUT_MINUTES("min", 30, "Workout minutes"),
         MEDITATION_MINUTES("min", 10, "Meditation minutes"),
-        APP_MINUTES("min", 15, "Time in an app");
+        APP_MINUTES("min", 15, "Time in an app"),
+        FOCUS_MINUTES("min", 25, "Focus minutes");
 
         /** Unit of the daily target ("" for MANUAL, which is done or not). */
         final String unit; final int defaultTarget; final String label;

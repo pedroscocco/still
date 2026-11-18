@@ -23,7 +23,7 @@ import java.util.Locale;
 final class BlockScreen extends Dialog {
     private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
     private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
-    private TextView why, checkingLine; private LinearLayout rows, foot; private boolean opened, checking, asking; private android.animation.ValueAnimator breath;
+    private TextView why, checkingLine; private LinearLayout rows, foot; private boolean opened, checking, asking, focusing; private android.animation.ValueAnimator breath;
 
     BlockScreen(Activity activity, String pkg, Runnable launch) {
         super(activity, R.style.AppTheme); this.activity = activity; this.pkg = pkg; this.launch = launch;
@@ -77,7 +77,7 @@ final class BlockScreen extends Dialog {
     private void render() {
         if (rows == null || opened) return;
         Blocks.Status s = blocks.status(pkg);
-        if (s == null || !s.locked()) { open(true); return; }
+        if (s == null || !s.locked()) { if (!focusing) open(true); return; } // Focusing: the app opens once you're back here, not over the focus view.
         Block b = s.block(); int n = s.needed(), m = s.counted().size();
         String needs = n >= m ? (m == 1 ? "this is done" : "these are done") : n == 1 ? "one of these is done" : n + " of these are done";
         why.setText(b.style == Block.Style.TIMED ? "Each habit done gives you " + b.minutes + " min, once a day." : "Opens for the day once " + needs + ".");
@@ -101,7 +101,7 @@ final class BlockScreen extends Dialog {
     /** Whether a habit's access screen (Health Connect, usage access) was opened from here and the host hasn't come back yet. */
     boolean askingAccess() { return asking; }
     /** The host is in view again. */
-    void returned() { asking = false; }
+    void returned() { asking = false; if (focusing) { focusing = false; render(); } }
 
     /** Opens the app: after a beat when the last habit was just ticked (so the ink can land), at once otherwise. */
     private void open(boolean settle) {
@@ -126,6 +126,7 @@ final class BlockScreen extends Dialog {
                 boolean now = !habits.isDoneToday(habit.id); habits.check(habit.id, now);
                 if (now) Motion.confirm(view); render(true);
             });
+            else if (habit.kind == Habit.Kind.FOCUS_MINUTES) view.setOnClickListener(v -> { asking = true; focusing = true; FocusActivity.open(activity, habit); }); // Comes back here, like an access screen.
             else view.setOnClickListener(v -> { if (habits.available(habit.kind)) habits.refresh(); else { asking = true; habits.requestAccess(activity, habit.kind, null); } });
             if (habit.kind == Habit.Kind.MANUAL) view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -141,6 +142,7 @@ final class BlockScreen extends Dialog {
             String line = done ? "Done" : habit.kind == Habit.Kind.MANUAL ? "Tap when done"
                 : !habits.available(habit.kind) ? habits.unavailableNote(habit.kind)
                 : String.format(Locale.getDefault(), "%,d %s to go", Math.max(0, habit.target - p), habit.kind.unit);
+            if (habit.kind == Habit.Kind.FOCUS_MINUTES) line = HabitsPage.focusLine(activity, habit, line, done);
             left.setText(line); view.setContentDescription(habit.name + ", " + line);
         }
     }
