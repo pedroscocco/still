@@ -218,16 +218,17 @@ final class HabitsPage {
         refresh[0] = () -> {
             kinds.removeAllViews();
             for (Habit.Kind k : Habit.Kind.values()) {
-                boolean open = k == chosen[0] || habits.available(k);
-                kinds.addView(kindRow(a, ink, k, k == chosen[0], open, open ? "" : habits.unavailableNote(k), () -> { chosen[0] = k; showKind.run(); },
-                    () -> habits.requestAccess(a, k, () -> refresh[0].run())));
+                boolean open = k == chosen[0] || (!locked && habits.available(k)); // A held habit keeps its kind.
+                kinds.addView(kindRow(a, ink, k, k == chosen[0], open, open ? "" : locked ? "Held" : habits.unavailableNote(k), () -> { chosen[0] = k; showKind.run(); },
+                    locked ? () -> Toast.makeText(a, HabitLocks.REASON, Toast.LENGTH_LONG).show() : () -> habits.requestAccess(a, k, () -> refresh[0].run())));
             }
         };
         appButton.setOnClickListener(v -> pickApp(a, ink, p -> { app[0] = p; showKind.run(); }));
+        if (locked) { appButton.setEnabled(false); appButton.setTextColor(ink.soft); } // Held: the app it times stays.
         target.setText(existing != null && existing.kind.automatic() ? String.valueOf(existing.target) : "");
         showKind.run();
 
-        if (locked) { TextView why = ink.text(HabitLocks.REASON, 15, ink.soft, ink.sans); why.setPadding(0, ink.dp(18), 0, 0); form.addView(why); }
+        if (locked) { TextView why = ink.text(heldText(existing, hold), 15, ink.soft, ink.sans); why.setPadding(0, ink.dp(18), 0, 0); form.addView(why); }
 
         LinearLayout actions = new LinearLayout(a); actions.setGravity(Gravity.CENTER_VERTICAL); actions.setPadding(0, ink.dp(26), 0, ink.dp(10)); actions.setClipChildren(false); actions.setClipToPadding(false);
         if (existing != null) {
@@ -251,6 +252,14 @@ final class HabitsPage {
         form.addView(actions);
         if (existing == null) name.requestFocus();
         return () -> refresh[0].run();
+    }
+
+    /** What a commitment lock holds: "A block locked until Tue 25 Nov uses this habit: it stays at 8,000 steps or more, counted this way, and can't be deleted." */
+    static String heldText(Habit h, HabitLocks.Hold hold) {
+        String who = hold.until() == null ? "A locked block uses this habit" : "A block locked until " + BlockLock.day(hold.until()) + " uses this habit";
+        if (hold.removable()) return who + ", so its target stays at " + String.format(java.util.Locale.getDefault(), "%,d", hold.minTarget()) + " or more.";
+        if (!h.kind.automatic()) return who + ", so it can’t be deleted until then.";
+        return who + ": it stays at " + String.format(java.util.Locale.getDefault(), "%,d %s", hold.minTarget(), h.kind.unit) + " or more, counted this way, and can’t be deleted.";
     }
 
     private static TextView label(Ink ink, String title, boolean spaced) {

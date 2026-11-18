@@ -178,15 +178,5 @@ public class BlocksTest {
         blocks.delete(b.id);
         assertFalse(blocks.isLockedNow(SOCIAL)); assertTrue(open().all().isEmpty());
     }
-
-    @Test public void commitmentLockRefusesEasierEditsAndDelete() {
-        Block b = block(Block.Rule.ALL, 0, Block.Style.DAY, read, walk); blocks.save(b);
-        holds.put(read.id, new HabitLocks.Hold(1, false));
-        assertTrue(blocks.heldByLock(b));
-        assertThrows(IllegalStateException.class, () -> blocks.delete(b.id));
-        assertThrows(IllegalStateException.class, () -> blocks.save(b.edited(List.of(SOCIAL), b.habits, Block.Rule.ALL, 0, Block.Style.DAY, 15)));
-        assertThrows(IllegalStateException.class, () -> blocks.save(b.edited(b.apps, b.habits, Block.Rule.ONE, 0, Block.Style.DAY, 15)));
-        blocks.save(b.edited(List.of(SOCIAL, VIDEO, MAPS), List.of(read.id, walk.id, stretch.id), Block.Rule.ALL, 0, Block.Style.DAY, 15)); // Harder is fine.
-        assertEquals(3, blocks.find(b.id).apps.size());
-    }
+    // Commitment locks: BlockLockTest.
 }

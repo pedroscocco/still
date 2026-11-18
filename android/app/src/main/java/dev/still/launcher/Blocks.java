@@ -3,10 +3,13 @@ package dev.still.launcher;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.provider.Settings;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
@@ -38,7 +41,11 @@ final class Blocks implements Habits.Listener {
     static synchronized Blocks get(Context context) {
         if (shared == null) {
             Habits habits = Habits.get(context);
-            shared = new Blocks(prefs(context.getApplicationContext()), habits, System::currentTimeMillis, Diagnostics::error);
+            int boot = Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, -1); // Fixed for this process's life.
+            BlockLock.Clock clock = new BlockLock.Clock() {
+                public long elapsed() { return SystemClock.elapsedRealtime(); } public int boot() { return boot; } public ZoneId zone() { return ZoneId.systemDefault(); }
+            };
+            shared = new Blocks(prefs(context.getApplicationContext()), habits, System::currentTimeMillis, clock, Diagnostics::error);
             habits.addListener(shared);
         }
         return shared;
@@ -57,18 +64,24 @@ final class Blocks implements Habits.Listener {
         screen.checking(true); Habits.get(activity).refresh(() -> screen.checking(false));
     }
 
-    private final Habits.Store store; private final Habits habits; private final LongSupplier now; private final BiConsumer<String, Throwable> errors;
+    private final Habits.Store store; private final Habits habits; private final LongSupplier now; private final BlockLock.Clock lockClock; private final BiConsumer<String, Throwable> errors;
     private final List<Block> blocks = new ArrayList<>();
     /** Every package some block holds, locked or not: a cheap first check for the accessibility watch ({@link BlockWatch}). */
     private volatile Set<String> packages = Set.of();
     private LocalDate day; private final Map<String, DayState> today = new HashMap<>(); private final Map<String, Long> unlocks = new HashMap<>();
+    private final Map<String, BlockLock> locks = new HashMap<>();
 
     /** One block's day: habits that banked an unlock, unlocks spent, and whether the rule was met (open until midnight). */
     private static final class DayState { final Set<String> banked = new LinkedHashSet<>(); int used; boolean open; }
 
-    /** @param now wall-clock milliseconds ({@code System::currentTimeMillis}) */
-    Blocks(Habits.Store store, Habits habits, LongSupplier now, BiConsumer<String, Throwable> errors) {
-        this.store = store; this.habits = habits; this.now = now; this.errors = errors;
+    /** With commitment locks that end by the date alone (no uptime or boot count). */
+    Blocks(Habits.Store store, Habits habits, LongSupplier now, BiConsumer<String, Throwable> errors) { this(store, habits, now, BlockLock.Clock.DATE_ONLY, errors); }
+    /**
+     * @param now wall-clock milliseconds ({@code System::currentTimeMillis})
+     * @param lockClock uptime, boot count and zone, so a commitment lock survives the date being moved forward
+     */
+    Blocks(Habits.Store store, Habits habits, LongSupplier now, BlockLock.Clock lockClock, BiConsumer<String, Throwable> errors) {
+        this.store = store; this.habits = habits; this.now = now; this.lockClock = lockClock; this.errors = errors;
         try {
             String saved = store.get("list");
             if (saved != null) { JSONArray a = new JSONArray(saved); for (int i = 0; i < a.length(); i++) { Block b = Block.fromJson(a.getJSONObject(i)); if (b != null) blocks.add(b); } }
@@ -84,6 +97,14 @@ final class Blocks implements Habits.Listener {
             String u = store.get("unlocks");
             if (u != null) { JSONObject o = new JSONObject(u); for (Iterator<String> it = o.keys(); it.hasNext(); ) { String id = it.next(); unlocks.put(id, o.getLong(id)); } }
         } catch (JSONException | RuntimeException e) { errors.accept("blocks_load", e); }
+        String l = store.get("locks");
+        if (l != null) try {
+            JSONObject o = new JSONObject(l);
+            for (Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String id = it.next();
+                try { locks.put(id, BlockLock.fromJson(o.getJSONObject(id))); } catch (JSONException | RuntimeException e) { errors.accept("block_lock_load", e); }
+            }
+        } catch (JSONException e) { errors.accept("block_lock_load", e); }
         packages = held(blocks);
     }
 
@@ -142,15 +163,16 @@ final class Blocks implements Habits.Listener {
     /**
      * Adds a block, or replaces the one with the same id. Refuses (IllegalArgumentException, showable) an app already
      * in another block, and a "time in app X" habit that gates a block containing X (it could never be done). While a
-     * commitment lock holds the block, an easier edit throws IllegalStateException({@link #LOCKED}).
+     * commitment lock holds the block, an edit looser than the block was when the lock started throws
+     * IllegalStateException with {@link Block#loosens}' reason.
      */
     void save(Block block) {
         for (String id : block.habits) { // Asked outside our lock.
             Habit h = habits.find(id);
             if (h != null && selfDefeating(block, h)) throw new IllegalArgumentException("“" + h.name + "” counts time in an app this block locks, so it could never be done.");
         }
-        Block old = find(block.id);
-        if (old != null && heldByLock(old) && Block.easier(old, block)) throw new IllegalStateException(LOCKED);
+        BlockLock lock = lockOf(block.id); // Compared with the block when the lock started, so a stricter edit can be undone.
+        if (lock != null) { String why = Block.loosens(lock.snapshot, block); if (why != null) throw new IllegalStateException(why); }
         synchronized (this) {
             for (Block other : blocks) if (!other.id.equals(block.id)) for (String app : block.apps)
                 if (other.apps.contains(app)) throw new IllegalArgumentException("An app here is already in another block.");
@@ -168,21 +190,77 @@ final class Blocks implements Habits.Listener {
         synchronized (this) {
             int i = indexOf(id); if (i < 0) return;
             blocks.remove(i); today.remove(id); unlocks.remove(id); saveList(); saveDay(); saveUnlocks();
+            if (locks.remove(id) != null) saveLocks();
         }
     }
 
-    // ---- Commitment locks (still-qzid) ----
+    // ---- Commitment locks ----
 
-    /** Shown when an edit or delete is refused while a commitment lock holds a block. */
-    static final String LOCKED = "A commitment lock holds this block, so it can’t be removed or made easier until the lock ends.";
+    /** Shown when a locked block's delete is refused (edits say exactly what they'd loosen; see {@link Block#loosens}). */
+    static final String LOCKED = "This block is locked, so it can’t be deleted until the lock ends.";
+
+    /** Whether a commitment lock holds this block now. Never call while holding the Blocks lock. */
+    boolean heldByLock(Block block) { return lockOf(block.id) != null; }
 
     /**
-     * Whether a commitment lock holds this block: for now, whether {@link HabitLocks#held} holds any of its habits.
-     * The commitment-lock task decides the real rule here. Never call while holding the Blocks lock.
+     * The commitment lock holding this block now, or null. A lock that has ended is dropped here. Any thread; never
+     * call while holding the Blocks lock (it asks Habits for the day).
      */
-    boolean heldByLock(Block block) {
-        for (String id : block.habits) if (habits.heldByLock(id) != null) return true;
-        return false;
+    BlockLock lockOf(String blockId) {
+        LocalDate d = habits.today();
+        synchronized (this) { prune(d); return locks.get(blockId); }
+    }
+
+    /**
+     * Locks the saved block until the end of {@code until} (today at the earliest, {@link BlockLock#MAX_DAYS} at the
+     * latest), taking a snapshot of it and of its habits' targets, kinds and apps. A locked block can only be locked
+     * for longer: an earlier date throws IllegalArgumentException (showable).
+     */
+    BlockLock lockUntil(String blockId, LocalDate until) {
+        LocalDate d = habits.today(); Block b = find(blockId);
+        if (b == null) throw new IllegalArgumentException("That block is gone.");
+        if (until.isBefore(d)) throw new IllegalArgumentException("Choose today or a later day.");
+        if (until.isAfter(d.plusDays(BlockLock.MAX_DAYS))) throw new IllegalArgumentException("A lock can last a year at most.");
+        Map<String, BlockLock.Held> held = new HashMap<>(); // Asked outside our lock.
+        for (String id : b.habits) { Habit h = habits.find(id); if (h != null) held.put(id, new BlockLock.Held(h.target, h.kind, h.app)); }
+        synchronized (this) {
+            prune(d);
+            Block now = find(blockId); if (now == null) throw new IllegalArgumentException("That block is gone.");
+            if (!now.equals(b)) throw new IllegalArgumentException("The block just changed. Try again."); // Saved between our reads.
+            BlockLock old = locks.get(blockId);
+            if (old != null && !until.isAfter(old.until)) throw new IllegalArgumentException("It’s already locked until " + old.untilText() + ".");
+            // Extending takes a fresh snapshot: edits under the old lock could only tighten, so it's never looser.
+            BlockLock lock = BlockLock.start(b, held, until, now(), lockClock);
+            locks.put(blockId, lock); saveLocks();
+            return lock;
+        }
+    }
+
+    /**
+     * How commitment locks hold this habit ({@link HabitLocks#held}): the highest target any locked block's snapshot
+     * had for it, never removable or measured differently; null if no lock holds it.
+     */
+    HabitLocks.Hold holdFor(String habitId) {
+        LocalDate d = habits.today(); int floor = -1; LocalDate end = null;
+        synchronized (this) {
+            prune(d);
+            for (BlockLock l : locks.values()) {
+                BlockLock.Held h = l.habits.get(habitId); if (h == null) continue;
+                floor = Math.max(floor, h.target()); if (end == null || l.until.isAfter(end)) end = l.until;
+            }
+        }
+        return floor < 0 ? null : new HabitLocks.Hold(floor, false, end);
+    }
+
+    /** Drops locks that have ended (or whose block is gone). Holds the lock. */
+    private void prune(LocalDate d) {
+        if (locks.entrySet().removeIf(e -> indexOf(e.getKey()) < 0 || !e.getValue().activeOn(d, lockClock))) saveLocks();
+    }
+    private long now() { return now.getAsLong(); }
+    private void saveLocks() {
+        JSONObject o = new JSONObject();
+        try { for (Map.Entry<String, BlockLock> e : locks.entrySet()) o.put(e.getKey(), e.getValue().toJson()); } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+        store.put("locks", o.toString());
     }
 
     // ---- Internals ----
