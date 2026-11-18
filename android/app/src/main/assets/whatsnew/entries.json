@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.8.0-commitment-lock",
+      "version": "0.8.0",
+      "date": "2026-11-18",
+      "title": "Lock a block until a day",
+      "points": [
+        "Open a blocked-apps block and choose Lock until…: the end of today, a week, a month, or a day you pick.",
+        "Until then it can only get stricter: its apps stay, it can’t be deleted or need fewer habits, and goals can’t drop below where they were.",
+        "Raised a goal by mistake? You can lower it back to where it was when you locked.",
+        "It ends by itself after that day. Nothing ends it early."
+      ],
+      "image": "commitment-lock.jpg"
+    },
+    {
       "id": "0.8.0-blocks",
       "version": "0.8.0",
       "date": "2026-11-18",
