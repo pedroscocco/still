@@ -34,7 +34,7 @@ A launcher that is mostly empty on purpose, with a one-shot assistant that runs 
 - Screens: Home (with a habit line once habits exist), Habits (today's list, add/edit), Blocked apps (list, add/edit), Block screen, Assistant composer (with app suggestions, talk/send button, "Not what you wanted?" retry row), Answer, Settings, All apps, Report dialog (screenshot markup, kind, note, dictation), What's new card, system dialogs and toasts.
 - On-device dictation (~670 MB model, downloaded once). App names launch offline without the model.
 - Fonts and images must ship in the APK; no network fonts. English-only UI.
-- Assistant replies are text, never device commands. Do not depict capabilities that do not exist: Blocks gate apps opened from Still, and also apps opened from notifications, recents or other launchers only while Still's accessibility switch is on (the block screen covers them; nothing is closed or force-stopped). There is no device-owner enforcement yet.
+- Assistant replies are text, never device commands. Do not depict capabilities that do not exist: Blocks gate apps opened from Still, and also apps opened from notifications, recents or other launchers only while Still's accessibility switch is on; blocked websites are caught only with that switch on, and only in Chrome, Brave, Firefox, Edge and Samsung Internet (the block screen covers them; nothing is closed or force-stopped). There is no device-owner enforcement yet.
 
 ## Brand Commitments
 
