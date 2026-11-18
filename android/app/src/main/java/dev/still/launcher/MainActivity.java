@@ -163,7 +163,7 @@ public class MainActivity extends Activity {
     /** Add ({@code existing} null) or change a habit. */
     private void habit(Habit existing) {
         screen("habit"); heading(existing == null ? "New habit" : "Edit habit", this::habits);
-        HabitsPage.edit(this, ink, root, Habits.get(this), existing, this::habits);
+        watchHabits(HabitsPage.edit(this, ink, root, Habits.get(this), existing, this::habits));
     }
     private void watchHabits(Habits.Listener listener) { habitWatch = () -> { if (!destroyed) listener.habitsChanged(); }; Habits.get(this).addListener(habitWatch); }
 
@@ -576,7 +576,9 @@ public class MainActivity extends Activity {
         if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
-        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon(); cameBack(); Habits.get(this).refresh();
+        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon(); cameBack();
+        Habits habits = Habits.get(this); if (!habits.checkDay()) habits.refresh(); // A new day refreshes by itself.
+        if (habitWatch != null) habitWatch.habitsChanged(); // The habit line or page catches up with anything missed while away (access granted in settings, say).
         if (water != null && page.equals("home")) water.stir(); // Home comes into view: the water moves a little, then settles.
         ChatGpt.finishSignIn(this, error -> ui(() -> { toast(error == null ? "Signed in to ChatGPT." : error); if (page.equals("settings")) settings(); }));
         JSONObject ready = Updater.stagedRelease(this);
@@ -599,5 +601,9 @@ public class MainActivity extends Activity {
         Updater.applyStaged(this, true); // Installing restarts Still, so automatic updates wait until it's out of view.
     }
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); if (!handle(intent)) home(); }
-    @Override protected void onDestroy() { destroyed = true; if (whatsNew != null) whatsNew.dismissNow(); cancelAssistant(); handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        for (HabitSource source : HabitSources.all()) if (source.accessResult(this, request, result, data)) break; // A habit source's access request (HabitSource.requestAccess).
+    }
+    @Override protected void onDestroy() { destroyed = true; if (habitWatch != null) { Habits.get(this).removeListener(habitWatch); habitWatch = null; } if (whatsNew != null) whatsNew.dismissNow(); cancelAssistant(); handler.removeCallbacksAndMessages(null); worker.shutdownNow(); super.onDestroy(); }
 }

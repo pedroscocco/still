@@ -56,28 +56,47 @@ The round button under the composer dictates while it's empty and becomes a send
 
 Daily habits are the base of "Habits first" (apps that stay locked until today's habits are done). This part is the list and manual check-off; automatic sources and blocks build on the API below.
 
-**Model.** `Habit` (immutable): `id` (UUID), `name` (1–60 chars), `kind`, `target` (daily, in the kind's unit), `app` (package, APP_MINUTES only). `Habit.Kind`: `MANUAL` (ticked by hand, target always 1), `STEPS` (steps), `WORKOUT_MINUTES`, `MEDITATION_MINUTES`, `APP_MINUTES` (min). `Habit.create(name, kind, target, app)` and `habit.edited(...)` validate and throw `IllegalArgumentException` with a showable reason.
+**Model.** `Habit` (immutable): `id` (UUID), `name` (1–60 chars), `kind`, `target` (daily, in the kind's unit), `app` (package, APP_MINUTES only), `created` (the local day it was added, so a heatmap can tell a missed day from a day before the habit existed; habits stored before this field get the first day their history mentions, else the day they were loaded). `Habit.Kind`: `MANUAL` (ticked by hand, target always 1), `STEPS` (steps), `WORKOUT_MINUTES`, `MEDITATION_MINUTES`, `APP_MINUTES` (min). `Habit.create(name, kind, target, app, LocalDate created)` (pass `habits.today()`) and `habit.edited(name, kind, target, app)` validate and throw `IllegalArgumentException` with a showable reason. `habit.measuresDifferently(other)`: another kind or app.
 
 **Storage.** On the phone only, in private preferences. The `habits` file holds `list`, a JSON array of habits in the owner's order. The `habit_days` file holds one key per local date (`yyyy-MM-dd`), each a JSON object `{ "<habit id>": { "p": progress, "t": target that day, "d": done } }`. The day resets at local midnight because "today" is a new key; nothing is erased, so the history can drive heatmaps later. Deleting a habit keeps its past days. History older than 800 days is dropped when a new day is first written. An unreadable habit (say, a kind from a newer build) is skipped, not fatal.
 
 **Query API** (`Habits`, one shared instance; reads are synchronous from memory, writes persist immediately):
 
 - `Habits.get(Context)`
+- `LocalDate today()`: the single source of the local day. Records, sources and Blocks all use it, so they agree on when a day turns.
 - reads: `List<Habit> all()`, `Habit find(String id)`, `boolean isDoneToday(String id)`, `int progressToday(String id)`, `int doneCount()`, `int count()`, `boolean allDone()`
 - history: `Map<String, Habits.Entry> day(LocalDate)`, `SortedMap<LocalDate, Map<String, Habits.Entry>> history(LocalDate from, LocalDate to)`; `Entry(progress, target, done)`
-- changes: `add(Habit)`, `update(Habit)`, `delete(String id)`, `move(String id, int to)`, `check(String id, boolean done)` (MANUAL only), `report(String id, int progress)` (automatic kinds only, any thread)
-- sources: `refresh()` asks each available source for today's values (MainActivity calls it on resume and when the habits page opens); `available(Kind)`, `unavailableNote(Kind)`
-- `addListener(Habits.Listener)` / `removeListener`: `habitsChanged()` on the main thread after any change, and at local midnight while a listener is registered
-- `boolean inUseByBlock(String id)`: whether a locked block holds the habit. While true, `update` refuses an easier edit (lower target, other kind or app) and `delete` refuses, both with `IllegalStateException(HabitLocks.REASON)`.
+- changes: `add(Habit)`, `update(Habit)` (keeps the stored `created`), `delete(String id)`, `move(String id, int to)`, `check(String id, boolean done)` (MANUAL only)
+- `report(Habit asked, LocalDate day, int value)` (automatic kinds, any thread): dropped if the habit is gone, MANUAL, or now measured differently from `asked` (a late answer to an earlier question); also if the value is negative or the day is in the future, before the habit's `created` or past kept history. A day other than today is written into that day's record (backfill, e.g. yesterday after the phone was off at midnight; that day keeps its own target). Progress keeps the day's maximum: a lower, out-of-order value never lowers it. Changing a habit's kind or app clears today's progress.
+- `refresh()` / `refresh(Runnable whenDone)`: asks each available source for its habits. `whenDone` runs once on the main thread when every source has called its `done`, or after `REFRESH_TIMEOUT_MS` (3 s), or at once when there's nothing to ask. MainActivity refreshes on resume and when the habits page opens.
+- `boolean available(Kind)`, `String unavailableNote(Kind)`, `requestAccess(Activity, Kind, Runnable done)`: asks the kind's source for access; afterwards listeners hear about it, sources refresh and `done` runs on the main thread.
+- `boolean checkDay()`: if `today()` differs from the last day listeners heard about, notify them and refresh. Called on `ACTION_TIME_TICK`, `ACTION_TIME_CHANGED`, `ACTION_TIMEZONE_CHANGED` and `ACTION_DATE_CHANGED` (registered on the application context by `Habits.get`) and from `MainActivity.onResume`, which also re-renders the habit line or page on screen.
+- `addListener(Habits.Listener)` / `removeListener`: `habitsChanged()` on the main thread after any change, access request or new day.
+- `HabitLocks.Hold heldByLock(String id)`: how a commitment lock holds the habit, or null. `Hold(int minTarget, boolean removable)`: while held, `update` refuses an easier edit (lower target, other kind or app) that goes below the hold (target under `minTarget`, or measured differently unless `removable`), and `delete` refuses unless `removable`, both with `IllegalStateException(HabitLocks.REASON)`.
+
+**Locking.** Habits never calls out (to `HabitLocks`, sources or listeners) while holding its own monitor: the hold is asked before Habits enters its synchronized section, and listeners are posted to the main thread. Blocks must never call Habits while holding its own lock, so the two can't deadlock.
 
 **Plug-in points** (each in its own file, so parallel tasks don't collide):
 
-- `HabitSource`: `available(Context)`, `unavailableNote(Context)`, `refresh(Context, List<Habit>, Reporter)`; the reporter passes `(habitId, value)` to `Habits.report`. `HabitSources.forKind` maps kinds to sources; `MANUAL` is the only real one so far.
+- `HabitSource`:
+  - `boolean available(Context)`: cheap and synchronous, from any thread (it is asked while drawing). A source whose real check is asynchronous (Health Connect's granted permissions) caches the last answer and updates it from `refresh` and `requestAccess`.
+  - `String unavailableNote(Context)`: shown under a disabled kind on the add page, and in place of progress on the rows of its habits while unavailable.
+  - `refresh(Context, List<Habit>, Reporter, Runnable done)`: report values through `Reporter.progress(Habit asked, LocalDate day, int value)`, passing the `Habit` objects it was given; then call `done` exactly once, from any thread, even on failure or with nothing to fetch.
+  - `default requestAccess(Activity, Runnable done)`: asks for a permission, usage access or installing Health Connect; calls `done` once when the request is over. A settings screen with no result calls `done` right after starting it (Still re-checks `available` on resume and re-renders). The default asks for nothing. HabitsPage already calls it when an unavailable kind on the add page, or a habit row showing its note, is tapped.
+  - `default boolean accessResult(Activity, int requestCode, int resultCode, Intent)`: MainActivity offers every activity result to each source (`HabitSources.all()`); request codes are `HabitSources.HEALTH_REQUEST` and `APP_TIME_REQUEST`.
+- `HabitSources.forKind` maps kinds to sources; `MANUAL` is the only real one so far.
 - `HealthSource` (STUB): STEPS, WORKOUT_MINUTES, MEDITATION_MINUTES from Health Connect.
 - `AppTimeSource` (STUB): APP_MINUTES from UsageStatsManager, for `habit.app`.
-- `HabitLocks.locked(Context, habitId)` (STUB, false): the Blocks task answers it once commitment locks exist.
+- `HabitLocks.held(Context, habitId)` (STUB, null): the commitment-lock task stores each held habit's target (and whether it may go) when the lock starts and answers from that.
 
 While a stub's `available` is false, the add page shows its kinds faint with its note ("Coming soon"); once it returns true they can be chosen, and APP_MINUTES asks for the app.
+
+**Rules for Blocks** (apps that stay locked until habits are done):
+
+- Unlock and banking state lives in Blocks, not Habits: keyed by day (`Habits.today()`), block and habit id, and granted once per habit per day. Never bank on done/undone transitions: un-ticking and re-ticking a habit, or a source's value dipping and rising, must not bank twice.
+- Blocks reconcile on `habitsChanged` (re-read `isDoneToday` for the habits each block needs, and the day) rather than tracking events.
+- A deleted habit id counts as not required, so a block never stays locked on a habit that no longer exists.
+- A "time in app X" habit can't gate a block that contains X (it could never be done).
 
 **Where it lives.** Home gets one line under the weather, in the data voice: "1 of 3 habits done", then "Habits done for today". It appears only once a habit exists, so home is unchanged for anyone without habits. Tapping it opens the Habits page; Settings › Home › Habits opens it too (the way in before the first habit). The page lists today's habits: an ink square fills like water as progress rises; tapping a manual habit fills it, presses a check in and sends out one ring, with a confirm haptic. Long-press a habit to edit or delete it. The add/edit page asks for a name, how it's counted, a daily target (automatic kinds) and the app (time in an app). Code: `HabitsPage`.
 

@@ -85,7 +85,7 @@ final class HabitsPage {
                 boolean now = !habits.isDoneToday(habit.id); habits.check(habit.id, now);
                 if (now) Motion.confirm(view); render(true); // Not waiting for the listener: the ink fills under the finger.
             });
-            else view.setOnClickListener(v -> habits.refresh());
+            else view.setOnClickListener(v -> { if (habits.available(habit.kind)) habits.refresh(); else habits.requestAccess(a, habit.kind, () -> render(false)); });
             view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
                     super.onInitializeAccessibilityNodeInfo(host, info);
@@ -101,7 +101,9 @@ final class HabitsPage {
             float level = habit.kind == Habit.Kind.MANUAL ? (done ? 1 : 0) : Math.min(1f, p / (float) habit.target);
             if (touched || done != shownDone || level != shownLevel) mark.show(level, done, touched && done != shownDone); // A repeat (the listener after a tap) leaves the pour running.
             shownDone = done; shownLevel = level;
+            boolean counted = habit.kind == Habit.Kind.MANUAL || habits.available(habit.kind);
             String line = habit.kind == Habit.Kind.MANUAL ? (done ? "Done" : "Tap when done")
+                : !counted ? habits.unavailableNote(habit.kind) // Its source stopped counting (access withdrawn): say so, and a tap asks again.
                 : String.format(Locale.getDefault(), "%,d of %s", Math.min(p, Habit.MAX_TARGET * 10), habit.targetText()) + (done ? " · done" : "");
             progress.setText(line); view.setContentDescription(habit.name + ", " + line);
         }
@@ -161,11 +163,15 @@ final class HabitsPage {
 
     // ---- Add and edit ----
 
-    /** Fills {@code root} (under its heading) with the add or edit form; {@code existing} null adds. {@code done} returns to the list. */
-    static void edit(Activity a, Ink ink, LinearLayout root, Habits habits, Habit existing, Runnable done) {
+    /**
+     * Fills {@code root} (under its heading) with the add or edit form; {@code existing} null adds. {@code done} returns
+     * to the list. Returns the listener that re-checks which kinds are available (after an access request, or coming
+     * back from a settings screen); the caller registers it.
+     */
+    static Habits.Listener edit(Activity a, Ink ink, LinearLayout root, Habits habits, Habit existing, Runnable done) {
         ScrollView scroll = new ScrollView(a); LinearLayout form = new LinearLayout(a); form.setOrientation(LinearLayout.VERTICAL); form.setClipChildren(false); form.setClipToPadding(false);
         scroll.addView(form); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        boolean locked = existing != null && habits.inUseByBlock(existing.id);
+        HabitLocks.Hold hold = existing == null ? null : habits.heldByLock(existing.id); boolean locked = hold != null;
 
         EditText name = ink.field("Read, stretch, call Mum…", false); name.setSingleLine(true); name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); name.setTypeface(ink.sans);
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Habit.MAX_NAME)}); if (existing != null) name.setText(existing.name);
@@ -201,7 +207,8 @@ final class HabitsPage {
             kinds.removeAllViews();
             for (Habit.Kind k : Habit.Kind.values()) {
                 boolean open = k == chosen[0] || habits.available(k);
-                kinds.addView(kindRow(a, ink, k, k == chosen[0], open, open ? "" : habits.unavailableNote(k), () -> { chosen[0] = k; showKind.run(); }));
+                kinds.addView(kindRow(a, ink, k, k == chosen[0], open, open ? "" : habits.unavailableNote(k), () -> { chosen[0] = k; showKind.run(); },
+                    () -> habits.requestAccess(a, k, () -> refresh[0].run())));
             }
         };
         appButton.setOnClickListener(v -> pickApp(a, ink, p -> { app[0] = p; showKind.run(); }));
@@ -217,13 +224,13 @@ final class HabitsPage {
                 .setNegativeButton("Keep", null).setPositiveButton("Delete", (d, w) -> {
                     try { habits.delete(existing.id); done.run(); } catch (IllegalStateException e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
                 }), ink));
-            delete.setEnabled(!locked); if (locked) delete.setTextColor(ink.hint);
+            boolean removable = hold == null || hold.removable(); delete.setEnabled(removable); if (!removable) delete.setTextColor(ink.hint);
             actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
         } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
             int t; try { t = chosen[0].automatic() ? Integer.parseInt(target.getText().toString().trim()) : 1; } catch (NumberFormatException e) { t = 0; }
             try {
-                Habit h = existing == null ? Habit.create(name.getText().toString(), chosen[0], t, app[0]) : existing.edited(name.getText().toString(), chosen[0], t, app[0]);
+                Habit h = existing == null ? Habit.create(name.getText().toString(), chosen[0], t, app[0], habits.today()) : existing.edited(name.getText().toString(), chosen[0], t, app[0]);
                 if (existing == null) habits.add(h); else habits.update(h);
                 Diagnostics.action(existing == null ? "habit_add" : "habit_edit", h.kind.name());
                 done.run();
@@ -231,14 +238,18 @@ final class HabitsPage {
         }), new LinearLayout.LayoutParams(-2, ink.dp(52)));
         form.addView(actions);
         if (existing == null) name.requestFocus();
+        return () -> refresh[0].run();
     }
 
     private static TextView label(Ink ink, String title, boolean spaced) {
         TextView t = ink.text(title, 20, ink.ink, ink.casual); t.setPadding(0, ink.dp(spaced ? 22 : 4), 0, ink.dp(8)); t.setAccessibilityHeading(true); return t;
     }
 
-    /** One choice of how a habit is counted. The chosen one is an ink pill; kinds whose source isn't ready yet are faint and say so. */
-    private static View kindRow(Activity a, Ink ink, Habit.Kind kind, boolean selected, boolean open, String note, Runnable choose) {
+    /**
+     * One choice of how a habit is counted. The chosen one is an ink pill; kinds whose source isn't ready are faint and
+     * say why, and tapping one asks its source for access ({@code ask}).
+     */
+    private static View kindRow(Activity a, Ink ink, Habit.Kind kind, boolean selected, boolean open, String note, Runnable choose, Runnable ask) {
         LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(ink.dp(52)); row.setPadding(ink.dp(16), 0, ink.dp(14), 0);
         TextView label = ink.text(kind.label, 16, selected ? ink.onAccent : open ? ink.accent : ink.soft, open ? ink.medium : ink.sans); // Not pressable yet: body weight.
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
@@ -250,7 +261,7 @@ final class HabitsPage {
             row.addView(ink.text(note, 13, ink.soft, ink.mono));
         }
         if (open && !selected) { row.setBackground(ink.pressable(ink.shape(ink.wash, 20, false))); row.setOnClickListener(v -> choose.run()); }
-        row.setEnabled(open);
+        if (!open) { row.setBackground(ink.pressable(ink.shape(ink.wash, 20, false))); row.setOnClickListener(v -> ask.run()); }
         row.setContentDescription(kind.label + (selected ? ", selected" : open ? "" : ", " + note));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = ink.dp(2); lp.bottomMargin = ink.dp(2); row.setLayoutParams(lp);
         return row;
