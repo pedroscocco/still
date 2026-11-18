@@ -97,6 +97,7 @@ final class HabitsPage {
                 boolean now = !habits.isDoneToday(habit.id); habits.check(habit.id, now);
                 if (now) Motion.confirm(view); render(true); // Not waiting for the listener: the ink fills under the finger.
             });
+            else if (habit.kind == Habit.Kind.FOCUS_MINUTES) view.setOnClickListener(v -> FocusActivity.open(a, habit)); // Focus: the timer that counts it.
             else view.setOnClickListener(v -> { if (habits.available(habit.kind)) habits.refresh(); else habits.requestAccess(a, habit.kind, () -> render(false)); });
             view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -117,8 +118,16 @@ final class HabitsPage {
             String line = habit.kind == Habit.Kind.MANUAL ? (done ? "Done" : "Tap when done")
                 : !counted ? habits.unavailableNote(habit.kind) // Its source stopped counting (access withdrawn): say so, and a tap asks again.
                 : String.format(Locale.getDefault(), "%,d of %s", Math.min(p, Habit.MAX_TARGET * 10), habit.targetText()) + (done ? " · done" : "");
+            if (habit.kind == Habit.Kind.FOCUS_MINUTES) line = focusLine(view.getContext(), habit, line, done);
             progress.setText(line); view.setContentDescription(habit.name + ", " + line);
         }
+    }
+
+    /** A focus habit's line: "Focusing now" while its session runs, else its progress and how to start one. */
+    static String focusLine(android.content.Context c, Habit habit, String line, boolean done) {
+        Focus.Session s = Focus.current(c);
+        if (s != null && s.habitId().equals(habit.id)) return "Focusing now";
+        return done ? line : line + " · Tap to focus";
     }
 
     /**

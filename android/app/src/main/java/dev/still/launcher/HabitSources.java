@@ -10,6 +10,7 @@ import java.util.List;
  *   <li>STEPS, WORKOUT_MINUTES, MEDITATION_MINUTES: {@link HealthSource} (Health Connect).</li>
  *   <li>APP_MINUTES: {@link AppTimeSource} (UsageStatsManager).</li>
  *   <li>GITHUB_COMMITS, WEBHOOK: {@link CompanionSource} (the paired Mac companion).</li>
+ *   <li>FOCUS_MINUTES: {@link FocusSource} (Still's focus timer, {@link Focus}).</li>
  * </ul>
  * A source that is unavailable (missing permission, older Android) has its kinds shown faint on the add flow with its note.
  */
@@ -32,9 +33,10 @@ final class HabitSources {
             case STEPS, WORKOUT_MINUTES, MEDITATION_MINUTES -> HealthSource.INSTANCE;
             case APP_MINUTES -> AppTimeSource.INSTANCE;
             case GITHUB_COMMITS, WEBHOOK -> CompanionSource.INSTANCE;
+            case FOCUS_MINUTES -> FocusSource.INSTANCE;
         };
     }
 
     /** Every source, for handing out activity results ({@link HabitSource#accessResult}). */
-    static List<HabitSource> all() { return List.of(MANUAL, HealthSource.INSTANCE, AppTimeSource.INSTANCE, CompanionSource.INSTANCE); }
+    static List<HabitSource> all() { return List.of(MANUAL, HealthSource.INSTANCE, AppTimeSource.INSTANCE, CompanionSource.INSTANCE, FocusSource.INSTANCE); }
 }
