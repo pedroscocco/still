@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Habits: read-only Health Connect (Android 14+ framework permissions). Mindfulness needs Android 16 or Health Connect extension 15. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_MINDFULNESS" />
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
@@ -24,6 +28,11 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="still" android:host="signed-in" /></intent-filter>
         </activity>
+        <!-- Why Still reads health data. Health Connect only shows Still's permission request when this alias exists. -->
+        <activity android:name=".HealthRationaleActivity" android:exported="false" android:label="Still and your health data" />
+        <activity-alias android:name=".ViewPermissionUsageActivity" android:exported="true" android:targetActivity=".HealthRationaleActivity" android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter><action android:name="android.intent.action.VIEW_PERMISSION_USAGE" /><category android:name="android.intent.category.HEALTH_PERMISSIONS" /></intent-filter>
+        </activity-alias>
         <receiver android:name=".InstallReceiver" android:exported="false" />
         <!-- Dictate anywhere: a mic bubble over other apps' text fields. Only the system can bind it. -->
         <service android:name=".DictateService" android:exported="true" android:label="@string/dictate_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

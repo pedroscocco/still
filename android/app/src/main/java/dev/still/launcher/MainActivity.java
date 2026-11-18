@@ -573,6 +573,7 @@ public class MainActivity extends Activity {
         if (code == ASK_LOCATION && granted && page.equals("home")) home();
         if (code == ASK_LOCATION && page.equals("settings")) settings();
         if (code == ReportDialog.ASK_MIC && report != null) report.micPermission(granted);
+        if (code == HabitSources.HEALTH_REQUEST) for (HabitSource source : HabitSources.all()) if (source.accessResult(this, code, RESULT_OK, null)) break; // Runtime permissions a habit source asked for (HabitSource.requestAccess).
         if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {

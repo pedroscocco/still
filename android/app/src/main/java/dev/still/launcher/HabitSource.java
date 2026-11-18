@@ -25,6 +25,14 @@ interface HabitSource {
     String unavailableNote(Context context);
 
     /**
+     * Per-kind answers, for a source that serves several kinds with separate permissions (Health Connect: steps may be
+     * allowed while mindfulness isn't, or can't be read on this phone). Habits asks these; the defaults use the
+     * source-wide answers above.
+     */
+    default boolean available(Context context, Habit.Kind kind) { return available(context); }
+    default String unavailableNote(Context context, Habit.Kind kind) { return unavailableNote(context); }
+
+    /**
      * Fetch progress for these habits (all of kinds this source serves) and pass each value to {@code report}: today's
      * total since local midnight in the habit's unit, and optionally earlier days to backfill (yesterday after the phone
      * was off at midnight). Report the {@link Habit} object you were given, so Habits can drop a value that arrives
@@ -42,7 +50,8 @@ interface HabitSource {
      * request is over, granted or not; if it sends the person to a settings screen with no result, call it right
      * after starting that screen (Still re-checks {@link #available} when it comes back into view). For a request
      * that returns an activity result, start it with {@link Activity#startActivityForResult} using this source's code
-     * from {@link HabitSources} and handle it in {@link #accessResult}. The default asks for nothing.
+     * from {@link HabitSources} and handle it in {@link #accessResult}; runtime permissions
+     * ({@link Activity#requestPermissions}) with that code reach {@link #accessResult} too, with {@code RESULT_OK} and no data. The default asks for nothing.
      */
     default void requestAccess(Activity activity, Runnable done) { done.run(); }
 
