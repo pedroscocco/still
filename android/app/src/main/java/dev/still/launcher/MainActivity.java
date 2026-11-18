@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
         shake = new Shake(getSystemService(SensorManager.class), this::openReport);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (!page.equals("home")) home(); });
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (!page.equals("home")) home(); });
         if (!handle(getIntent())) home();
     }
 
@@ -158,13 +158,16 @@ public class MainActivity extends Activity {
 
     private void habits() {
         cancelAssistant(); screen("habits"); heading("Habits", this::home); Habits habits = Habits.get(this);
-        watchHabits(HabitsPage.today(this, ink, root, habits, this::habit, () -> habit(null))); habits.refresh();
+        watchHabits(HabitsPage.today(this, ink, root, habits, this::habit, () -> habit(null), this::blocks)); habits.refresh();
     }
     /** Add ({@code existing} null) or change a habit. */
     private void habit(Habit existing) {
         screen("habit"); heading(existing == null ? "New habit" : "Edit habit", this::habits);
         watchHabits(HabitsPage.edit(this, ink, root, Habits.get(this), existing, this::habits));
     }
+    // Blocks: apps that wait for today's habits (see Blocks, BlocksPage).
+    private void blocks() { screen("blocks"); heading("Blocked apps", this::habits); watchHabits(BlocksPage.list(this, ink, root, Blocks.get(this), Habits.get(this), this::block, () -> habit(null))); }
+    private void block(Block existing) { screen("block"); heading(existing == null ? "Block apps" : "Edit block", this::blocks); watchHabits(BlocksPage.edit(this, ink, root, Blocks.get(this), Habits.get(this), existing, this::blocks)); }
     private void watchHabits(Habits.Listener listener) { habitWatch = () -> { if (!destroyed) listener.habitsChanged(); }; Habits.get(this).addListener(habitWatch); }
 
     // ---- Assistant ----
@@ -219,11 +222,11 @@ public class MainActivity extends Activity {
     }
     private void hideKeyboard() { getWindow().getInsetsController().hide(WindowInsets.Type.ime()); }
 
-    private void launch(Actions.App app) {
+    private void launch(Actions.App app) { Blocks.gate(this, app.packageName(), () -> { // A blocked app shows the block screen instead.
         Diagnostics.action("launch_app", app.packageName()); forget();
         try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); home(); }
         catch (Exception e) { actedAt = 0; Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
-    }
+    }); }
     /** Done with this request: the composer starts empty next time (screen() would otherwise keep its text as the draft). */
     private void forget() { draft = ""; if (input != null) input.setText(""); }
     /** Remembers a request that opened something, in case you come straight back (see cameBack). */
@@ -282,7 +285,11 @@ public class MainActivity extends Activity {
                 ui(() -> {
                     if (running != assistant) return; running = null;
                     Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms");
-                    try { Actions.start(MainActivity.this, intent); Motion.confirm(root); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
+                    ComponentName target = intent.resolveActivity(getPackageManager()); // A blocked app's block screen comes first (over home), as from the app list.
+                    if (target != null && Blocks.get(MainActivity.this).isLockedNow(target.getPackageName())) { forget(); home(); }
+                    Blocks.gate(MainActivity.this, target == null ? null : target.getPackageName(), () -> {
+                        try { Actions.start(MainActivity.this, intent); Motion.confirm(root); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
+                    });
                 });
             }
             public void answered(String text) {
@@ -444,6 +451,7 @@ public class MainActivity extends Activity {
             else startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         }));
         homePanel.addView(button("Habits", this::habits));
+        homePanel.addView(button("Blocked apps", this::blocks));
         homePanel.addView(button("All apps", this::allApps));
         homePanel.addView(button("Android settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS))));
 

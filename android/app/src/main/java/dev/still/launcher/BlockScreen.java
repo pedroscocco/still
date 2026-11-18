@@ -1,0 +1,130 @@
+package dev.still.launcher;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.*;
+import java.text.DateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Shown instead of a blocked app: its name, what's left of today's habits (a manual one can be ticked right here),
+ * "Use 1 unlock" when the block banks timed unlocks and one is waiting, and Back. Calm, not scolding: it says what
+ * opens the app, never why you shouldn't. Once the habits are done the app opens by itself. Decisions are
+ * {@link Blocks}'; this only draws them. See DESIGN.md, Blocks.
+ */
+final class BlockScreen extends Dialog {
+    private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
+    private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
+    private TextView why; private LinearLayout rows, foot; private boolean opened;
+
+    BlockScreen(Activity activity, String pkg, Runnable launch) {
+        super(activity, R.style.AppTheme); this.activity = activity; this.pkg = pkg; this.launch = launch;
+        ink = new Ink(activity); habits = Habits.get(activity); blocks = Blocks.get(activity);
+    }
+    private int dp(int n) { return ink.dp(n); }
+
+    @Override protected void onCreate(android.os.Bundle state) {
+        super.onCreate(state);
+        Window window = getWindow(); window.setStatusBarColor(ink.paper); window.setNavigationBarColor(ink.paper);
+        LinearLayout root = new LinearLayout(activity); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            var bars = insets.getInsets(WindowInsets.Type.systemBars());
+            view.setPadding(dp(28) + bars.left, dp(16) + bars.top, dp(28) + bars.right, dp(20) + bars.bottom); return insets;
+        });
+        LinearLayout head = new LinearLayout(activity); head.setGravity(Gravity.CENTER_VERTICAL); head.setPadding(0, dp(8), 0, dp(8));
+        TextView title = ink.text(label(activity, pkg), 32, ink.ink, ink.casual); title.setAccessibilityHeading(true); title.setMaxLines(2);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1)); head.addView(ink.link("Back", this::dismiss)); root.addView(head);
+        why = ink.text("", 17, ink.soft, ink.sans); why.setPadding(0, 0, 0, dp(18)); root.addView(why);
+
+        ScrollView scroll = new ScrollView(activity); rows = new LinearLayout(activity); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, 0, 1); wide.leftMargin = wide.rightMargin = -dp(12); // Room for each mark's ring, as on the Habits page.
+        rows.setPadding(dp(12), 0, dp(12), 0); scroll.addView(rows); root.addView(scroll, wide);
+        foot = new LinearLayout(activity); foot.setOrientation(LinearLayout.VERTICAL); foot.setClipChildren(false); foot.setClipToPadding(false); root.addView(foot);
+        setContentView(root); root.requestApplyInsets();
+        Blocks.Status s = blocks.status(pkg);
+        if (s != null) for (Habit h : s.counted()) rows.addView(new Row(h).view);
+        render();
+    }
+    @Override protected void onStart() { super.onStart(); habits.addListener(watch); Diagnostics.screen("block"); }
+    @Override protected void onStop() { habits.removeListener(watch); super.onStop(); }
+
+    /** Brings the words, rows and unlock up to date; opens the app once nothing blocks it any more. */
+    private void render() {
+        if (rows == null || opened) return;
+        Blocks.Status s = blocks.status(pkg);
+        if (s == null || !s.locked()) { open(true); return; }
+        Block b = s.block(); int n = s.needed(), m = s.counted().size();
+        String needs = n >= m ? (m == 1 ? "this is done" : "these are done") : n == 1 ? "one of these is done" : n + " of these are done";
+        why.setText(b.style == Block.Style.TIMED ? "Each habit done gives you " + b.minutes + " min, once a day." : "Opens for the day once " + needs + ".");
+        for (int i = 0; i < rows.getChildCount(); i++) if (rows.getChildAt(i).getTag() instanceof Row r) r.render(false);
+        foot.removeAllViews();
+        if (s.unlocksLeft() > 0) {
+            LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(14), 0, 0); row.setClipChildren(false); row.setClipToPadding(false);
+            TextView banked = ink.text(s.unlocksLeft() == 1 ? "1 unlock banked" : s.unlocksLeft() + " unlocks banked", 14, ink.soft, ink.mono);
+            row.addView(banked, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(ink.pill("Use 1 unlock (" + b.minutes + " min)", true, this::useUnlock), new LinearLayout.LayoutParams(-2, dp(52)));
+            foot.addView(row);
+        }
+    }
+
+    private void useUnlock() {
+        long end = blocks.useUnlock(pkg); if (end == 0) { render(); return; }
+        Diagnostics.action("block_unlock", pkg);
+        Toast.makeText(activity, "Open until " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(end)) + ".", Toast.LENGTH_SHORT).show();
+        open(false);
+    }
+    /** Opens the app: after a beat when the last habit was just ticked (so the ink can land), at once otherwise. */
+    private void open(boolean settle) {
+        if (opened) return; opened = true; Motion.confirm(rows);
+        Runnable go = () -> { if (activity.isFinishing() || activity.isDestroyed()) return; dismiss(); launch.run(); };
+        if (settle && Motion.on()) rows.postDelayed(go, 650); else go.run();
+    }
+
+    /** One habit still standing between you and the app: its ink mark, its name, and what's left. */
+    private final class Row {
+        final LinearLayout view; final HabitsPage.Mark mark; final TextView name, left; final Habit habit; boolean shownDone; float shownLevel = -1;
+        Row(Habit habit) {
+            this.habit = habit;
+            view = new LinearLayout(activity); view.setTag(this); view.setGravity(Gravity.CENTER_VERTICAL); view.setMinimumHeight(dp(76)); view.setPadding(0, dp(4), 0, dp(4));
+            view.setBackground(ink.pressable(ink.shape(ink.paper, 20, false)));
+            mark = new HabitsPage.Mark(activity, ink); LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(64), dp(64)); at.leftMargin = -dp(10); view.addView(mark, at);
+            LinearLayout words = new LinearLayout(activity); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(10), 0, 0, 0);
+            name = ink.text(habit.name, 22, ink.ink, ink.casual); name.setPadding(0, 0, 0, 0); words.addView(name);
+            left = ink.text("", 14, ink.soft, ink.mono); left.setPadding(0, dp(2), 0, 0); words.addView(left);
+            view.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+            if (habit.kind == Habit.Kind.MANUAL) view.setOnClickListener(v -> {
+                boolean now = !habits.isDoneToday(habit.id); habits.check(habit.id, now);
+                if (now) Motion.confirm(view); render(true);
+            });
+            else view.setOnClickListener(v -> { if (habits.available(habit.kind)) habits.refresh(); else habits.requestAccess(activity, habit.kind, null); });
+            if (habit.kind == Habit.Kind.MANUAL) view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info); info.setCheckable(true); info.setChecked(habits.isDoneToday(habit.id));
+                }
+            });
+        }
+        void render(boolean touched) {
+            boolean done = habits.isDoneToday(habit.id); int p = habits.progressToday(habit.id);
+            float level = habit.kind == Habit.Kind.MANUAL ? (done ? 1 : 0) : Math.min(1f, p / (float) habit.target);
+            if (touched || done != shownDone || level != shownLevel) mark.show(level, done, touched && done != shownDone);
+            shownDone = done; shownLevel = level;
+            String line = done ? "Done" : habit.kind == Habit.Kind.MANUAL ? "Tap when done"
+                : !habits.available(habit.kind) ? habits.unavailableNote(habit.kind)
+                : String.format(Locale.getDefault(), "%,d %s to go", Math.max(0, habit.target - p), habit.kind.unit);
+            left.setText(line); view.setContentDescription(habit.name + ", " + line);
+        }
+    }
+
+    static String label(Activity a, String pkg) {
+        try { PackageManager pm = a.getPackageManager(); ApplicationInfo info = pm.getApplicationInfo(pkg, 0); return pm.getApplicationLabel(info).toString(); }
+        catch (PackageManager.NameNotFoundException e) { return pkg; }
+    }
+}
