@@ -23,7 +23,7 @@ final class BlocksPage {
 
     /** Fills {@code root} (under its heading) with the blocks. Returns the listener that keeps their state current. */
     static Habits.Listener list(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, List<Actions.App> installed, Consumer<Block> edit, Runnable addHabit) {
-        TextView intro = ink.text("Apps that wait until today’s habits are done.", 16, ink.soft, ink.sans);
+        TextView intro = ink.text("Apps and websites that wait until today’s habits are done.", 16, ink.soft, ink.sans);
         intro.setPadding(0, 0, 0, ink.dp(14)); root.addView(intro);
         // Opened from a notification, recents or anywhere else, a blocked app is covered only while the accessibility service is on.
         LinearLayout outside = new LinearLayout(a); outside.setOrientation(LinearLayout.VERTICAL); outside.setPadding(0, 0, 0, ink.dp(10)); root.addView(outside);
@@ -43,7 +43,7 @@ final class BlocksPage {
         for (Block b : all) {
             LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.VERTICAL); row.setMinimumHeight(ink.dp(76)); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(0, ink.dp(8), 0, ink.dp(8)); row.setBackground(ink.pressable(ink.shape(ink.paper, 20, false))); row.setOnClickListener(v -> edit.accept(b));
-            List<String> labels = new ArrayList<>(); for (String p : b.apps) labels.add(names.getOrDefault(p, p));
+            List<String> labels = new ArrayList<>(); for (String p : b.apps) labels.add(names.getOrDefault(p, p)); labels.addAll(b.sites);
             TextView title = ink.text(String.join(", ", labels), 22, ink.ink, ink.casual); title.setPadding(0, 0, 0, 0); title.setMaxLines(2); row.addView(title);
             TextView meta = ink.text("", 14, ink.soft, ink.mono); meta.setPadding(0, ink.dp(2), 0, 0); row.addView(meta);
             String whenText = b.when.text();
@@ -52,7 +52,7 @@ final class BlocksPage {
             renders.add(() -> {
                 BlockLock lock = blocks.lockOf(b.id);
                 lockLine.setVisibility(lock == null ? View.GONE : View.VISIBLE); if (lock != null) lockLine.setText(lock.statusText(habits.today()));
-                Blocks.Status s = blocks.status(b.apps.get(0));
+                Blocks.Status s = blocks.status(b.keys().get(0));
                 String how = b.style == Block.Style.TIMED ? b.minutes + " min per habit done" : b.ruleText();
                 String now = s == null ? "" : !s.applies() ? " · not now" : s.openForDay() ? " · open today" : s.unlockEndsAt() > 0 ? " · unlocked for now" : " · locked";
                 meta.setText(how + now); row.setContentDescription(title.getText() + ", " + how + now + (whenText.isEmpty() ? "" : ", " + whenText) + (lock == null ? "" : ", locked until " + lock.untilText()) + ". Change block.");
@@ -76,7 +76,7 @@ final class BlocksPage {
         BlockLock lock = existing == null ? null : blocks.lockOf(existing.id); boolean held = lock != null;
         Block snap = held ? lock.snapshot : null;
         Map<String, String> names = names(a, installed);
-        LinkedHashSet<String> apps = new LinkedHashSet<>(existing == null ? List.of() : existing.apps), chosen = new LinkedHashSet<>(existing == null ? List.of() : existing.habits);
+        LinkedHashSet<String> apps = new LinkedHashSet<>(existing == null ? List.of() : existing.apps), sites = new LinkedHashSet<>(existing == null ? List.of() : existing.sites), chosen = new LinkedHashSet<>(existing == null ? List.of() : existing.habits);
         Block.Rule[] rule = {existing == null ? Block.Rule.ALL : existing.rule}; Block.Style[] style = {existing == null ? Block.Style.DAY : existing.style};
         BlockWhen[] when = {existing == null ? BlockWhen.ALWAYS : existing.when};
 
@@ -84,6 +84,7 @@ final class BlocksPage {
         TextView appList = ink.text("", 17, ink.ink, ink.casual); form.addView(appList);
         Button pick = ink.link("Choose apps", () -> {}); form.addView(pick);
         if (held) form.addView(heldNote(ink, "Locked until " + lock.untilText() + ": these stay blocked. You can add more."));
+        Runnable typedSite = sitesSection(a, ink, form, sites, held ? snap.sites : List.of(), held ? lock.untilText() : "");
 
         form.addView(label(ink, "Habits", true));
         LinearLayout habitPanel = panel(a, ink); form.addView(habitPanel);
@@ -179,7 +180,7 @@ final class BlocksPage {
         } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         lockFlow[0] = () -> {
             Block b;
-            try { b = existing.edited(apps, chosen, rule[0], number(need), style[0], number(minutes)).withWhen(when[0]); }
+            try { typedSite.run(); b = existing.edited(apps, sites, chosen, rule[0], number(need), style[0], number(minutes)).withWhen(when[0]); }
             catch (IllegalArgumentException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return; }
             chooseLockDay(a, ink, habits.today(), held ? lock.until : null, until -> confirmLock(a, ink, b, until, habits, names, () -> {
                 try {
@@ -191,8 +192,8 @@ final class BlocksPage {
         };
         actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
             try {
-                int n = number(need), mins = number(minutes);
-                Block b = (existing == null ? Block.create(apps, chosen, rule[0], n, style[0], mins) : existing.edited(apps, chosen, rule[0], n, style[0], mins)).withWhen(when[0]);
+                int n = number(need), mins = number(minutes); typedSite.run(); // A site still in the field counts, as if Add was tapped.
+                Block b = (existing == null ? Block.create(apps, sites, chosen, rule[0], n, style[0], mins) : existing.edited(apps, sites, chosen, rule[0], n, style[0], mins)).withWhen(when[0]);
                 blocks.save(b); Diagnostics.action(existing == null ? "block_add" : "block_edit", b.rule.name() + " " + b.style.name());
                 done.run();
             } catch (IllegalArgumentException | IllegalStateException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
@@ -230,6 +231,49 @@ final class BlocksPage {
             }), ink);
     }
 
+    /**
+     * Websites: the block's sites (each with Remove, or "Held" while a lock holds it), then an "Add a website" field
+     * that keeps only the domain of what's typed. Returns what Save runs first: it adds a site still in the field,
+     * throwing IllegalArgumentException (showable) if it isn't a web address.
+     */
+    private static Runnable sitesSection(Activity a, Ink ink, LinearLayout form, Set<String> sites, List<String> kept, String until) {
+        form.addView(label(ink, "Websites", true));
+        LinearLayout list = new LinearLayout(a); list.setOrientation(LinearLayout.VERTICAL); form.addView(list);
+        LinearLayout addRow = new LinearLayout(a); addRow.setGravity(Gravity.CENTER_VERTICAL); addRow.setPadding(0, ink.dp(4), 0, 0);
+        EditText field = ink.field("Add a website", false); field.setSingleLine(true); field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        field.setTypeface(ink.sans); field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE); field.setContentDescription("Add a website");
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(300)});
+        addRow.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
+        Runnable[] render = new Runnable[1];
+        Runnable typed = () -> {
+            String t = field.getText().toString(); if (t.isBlank()) return;
+            String d = Sites.normalise(t); if (d == null) throw new IllegalArgumentException("“" + t.trim() + "” isn’t a website address, like youtube.com.");
+            sites.add(d); field.setText(""); render[0].run();
+        };
+        Runnable add = () -> { try { typed.run(); } catch (IllegalArgumentException e) { Motion.reject(field); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); } };
+        Button addLink = ink.link("Add", add); addLink.setPadding(ink.dp(16), 0, 0, 0); addRow.addView(addLink);
+        field.setOnEditorActionListener((v, id, e) -> { add.run(); return true; });
+        form.addView(addRow);
+        TextView note = ink.text("Its other addresses count too (youtube.com covers m.youtube.com). Works in Chrome, Brave, Firefox, Edge and Samsung Internet, and needs Still’s accessibility switch.", 15, ink.soft, ink.sans);
+        note.setPadding(0, ink.dp(8), 0, 0); form.addView(note);
+        if (!DictateService.enabled(a)) form.addView(ink.link("Turn on the accessibility switch", () -> DictateService.turnOnForBlocks(a)));
+        render[0] = () -> {
+            list.removeAllViews();
+            for (String d : sites) {
+                LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(ink.dp(48));
+                row.addView(ink.text(d, 17, ink.ink, ink.casual), new LinearLayout.LayoutParams(0, -2, 1));
+                if (kept.contains(d)) {
+                    TextView h = ink.text("Held", 13, ink.soft, ink.mono); h.setContentDescription("Locked until " + until + ": " + d + " stays blocked."); row.addView(h);
+                } else {
+                    Button remove = ink.link("Remove", () -> { sites.remove(d); render[0].run(); }); remove.setContentDescription("Remove " + d); row.addView(remove);
+                }
+                list.addView(row);
+            }
+        };
+        render[0].run();
+        return typed;
+    }
+
     /** Whether this rule would make the form looser than the lock's snapshot (its reason), or null. */
     private static String looser(Block snap, Collection<String> apps, Collection<String> habits, Block.Rule rule, int need, Block.Style style, int minutes) {
         try { return Block.loosens(snap, snap.edited(apps, habits, rule, rule == Block.Rule.SOME ? need : 1, style, minutes)); } // Keeps snap's when: only the rule is compared.
@@ -245,6 +289,7 @@ final class BlocksPage {
     static List<String> heldPoints(Block b, Map<String, BlockLock.Held> held, Habits habits, Map<String, String> names) {
         List<String> out = new ArrayList<>(), apps = new ArrayList<>(), hs = new ArrayList<>(), floors = new ArrayList<>();
         for (String p : b.apps) apps.add(names.getOrDefault(p, p));
+        apps.addAll(b.sites);
         for (String id : b.habits) {
             Habit h = habits.find(id); if (h == null) continue; hs.add(h.name);
             BlockLock.Held x = held.get(id);
@@ -288,7 +333,7 @@ final class BlocksPage {
         StringBuilder message = new StringBuilder("Until the end of " + BlockLock.day(until) + ", this block can only get stricter.\n");
         for (String point : heldPoints(b, held, habits, names)) message.append("\n• ").append(point);
         message.append("\n\nStill has no way to end it early. Turning off its accessibility switch, or changing the phone’s clock, can get around it.");
-        if (!DictateService.switchedOn(a) && !DictateService.enabled(a)) message.append("\n\nStill’s accessibility switch is off now, so these apps are held only when opened from Still, not from notifications or recents.");
+        if (!DictateService.switchedOn(a) && !DictateService.enabled(a)) message.append("\n\nStill’s accessibility switch is off now, so these apps are held only when opened from Still, not from notifications or recents." + (b.sites.isEmpty() ? "" : " Its websites aren’t covered at all until it’s on."));
         Ink.show(new AlertDialog.Builder(a).setTitle("Lock until " + BlockLock.day(until) + "?").setMessage(message)
             .setNegativeButton("Not now", null).setPositiveButton("Lock", (d, w) -> lock.run()), ink);
     }

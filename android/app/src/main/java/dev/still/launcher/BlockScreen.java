@@ -156,7 +156,9 @@ final class BlockScreen extends Dialog {
         }
     }
 
+    /** An app's name, or a blocked site's domain ("youtube.com"). */
     static String label(Activity a, String pkg) {
+        String site = Sites.domainOf(pkg); if (site != null) return site;
         try { PackageManager pm = a.getPackageManager(); ApplicationInfo info = pm.getApplicationInfo(pkg, 0); return pm.getApplicationLabel(info).toString(); }
         catch (PackageManager.NameNotFoundException e) { return pkg; }
     }

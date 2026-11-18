@@ -73,7 +73,7 @@ final class Blocks implements Habits.Listener {
     private final Habits.Store store; private final Habits habits; private final LongSupplier now; private final BlockLock.Clock lockClock; private final BlockWhen.Sense sense; private final BiConsumer<String, Throwable> errors;
     private final List<Block> blocks = new ArrayList<>();
     /** Every package some block holds, locked or not: a cheap first check for the accessibility watch ({@link BlockWatch}). */
-    private volatile Set<String> packages = Set.of();
+    private volatile Set<String> packages = Set.of(), sites = Set.of();
     private LocalDate day; private final Map<String, DayState> today = new HashMap<>(); private final Map<String, Long> unlocks = new HashMap<>();
     private final Map<String, BlockLock> locks = new HashMap<>();
 
@@ -114,7 +114,7 @@ final class Blocks implements Habits.Listener {
                 try { locks.put(id, BlockLock.fromJson(o.getJSONObject(id))); } catch (JSONException | RuntimeException e) { errors.accept("block_lock_load", e); }
             }
         } catch (JSONException e) { errors.accept("block_lock_load", e); }
-        packages = held(blocks);
+        packages = held(blocks); sites = domains(blocks);
     }
 
     // ---- Reads ----
@@ -122,17 +122,23 @@ final class Blocks implements Habits.Listener {
     synchronized List<Block> all() { return List.copyOf(blocks); }
     synchronized Block find(String id) { for (Block b : blocks) if (b.id.equals(id)) return b; return null; }
     /** The block holding this app, or null. */
-    synchronized Block blockFor(String pkg) { for (Block b : blocks) if (b.apps.contains(pkg)) return b; return null; }
+    synchronized Block blockFor(String pkg) { for (Block b : blocks) if (b.holds(pkg)) return b; return null; }
 
-    /** Every package some block holds (an immutable snapshot, updated on save and delete). Lock-free; any thread. */
+    /**
+     * Every package some block holds, and each listed site's key ({@link Sites#key}): an immutable snapshot, updated on
+     * save and delete. Lock-free; any thread.
+     */
     Set<String> blockedPackages() { return packages; }
-    private static Set<String> held(List<Block> blocks) { Set<String> out = new HashSet<>(); for (Block b : blocks) out.addAll(b.apps); return Set.copyOf(out); }
+    /** Every domain some block lists (an immutable snapshot, like {@link #blockedPackages}); empty when no block lists sites. Lock-free. */
+    Set<String> blockedSites() { return sites; }
+    private static Set<String> held(List<Block> blocks) { Set<String> out = new HashSet<>(); for (Block b : blocks) out.addAll(b.keys()); return Set.copyOf(out); }
+    private static Set<String> domains(List<Block> blocks) { Set<String> out = new HashSet<>(); for (Block b : blocks) out.addAll(b.sites); return Set.copyOf(out); }
 
     /** Whether opening {@code pkg} now should show the block screen. Cheap; any thread. False for apps no block holds. */
     boolean isLockedNow(String pkg) { Status s = status(pkg); return s != null && s.locked; }
     /** When the running timed unlock for {@code pkg} ends (wall-clock ms), or 0 if none is running. */
     synchronized long unlockEndsAt(String pkg) {
-        for (Block b : blocks) if (b.apps.contains(pkg)) { Long end = unlocks.get(b.id); return end != null && end > now.getAsLong() ? end : 0; }
+        for (Block b : blocks) if (b.holds(pkg)) { Long end = unlocks.get(b.id); return end != null && end > now.getAsLong() ? end : 0; }
         return 0;
     }
 
@@ -145,7 +151,7 @@ final class Blocks implements Habits.Listener {
         Block b = blockFor(pkg); BlockWhen.Answer applies = b == null ? BlockWhen.Answer.YES : appliesNow(b); // Outside our lock too: the sense may ask the system.
         synchronized (this) {
             apply(seen);
-            for (Block x : blocks) if (x.apps.contains(pkg)) return statusOf(x, seen, b != null && x.when.equals(b.when) ? applies : BlockWhen.Answer.UNSURE); // Changed between: applies until the next look.
+            for (Block x : blocks) if (x.holds(pkg)) return statusOf(x, seen, b != null && x.when.equals(b.when) ? applies : BlockWhen.Answer.UNSURE); // Changed between: applies until the next look.
             return null;
         }
     }
@@ -181,7 +187,7 @@ final class Blocks implements Habits.Listener {
         Seen seen = look();
         synchronized (this) {
             apply(seen);
-            Block b = null; for (Block x : blocks) if (x.apps.contains(pkg)) b = x;
+            Block b = null; for (Block x : blocks) if (x.holds(pkg)) b = x;
             if (b == null) return 0;
             Status s = statusOf(b, seen, BlockWhen.Answer.YES); if (!s.locked || s.unlocksLeft < 1) return 0; // Spent only from the block screen, which shows only while it applies.
             long end = now.getAsLong() + b.minutes * 60_000L;
@@ -206,6 +212,8 @@ final class Blocks implements Habits.Listener {
         synchronized (this) {
             for (Block other : blocks) if (!other.id.equals(block.id)) for (String app : block.apps)
                 if (other.apps.contains(app)) throw new IllegalArgumentException("An app here is already in another block.");
+            for (Block other : blocks) if (!other.id.equals(block.id)) for (String site : block.sites)
+                if (other.sites.contains(site)) throw new IllegalArgumentException(site + " is already in another block.");
             int i = indexOf(block.id);
             if (i < 0) blocks.add(block); else { blocks.set(i, block); DayState st = today.get(block.id); if (st != null) st.open = false; } // A harder rule may lock it again today.
             saveList(); saveDay();
@@ -341,7 +349,7 @@ final class Blocks implements Habits.Listener {
     private DayState state(String id) { return today.computeIfAbsent(id, x -> new DayState()); }
     private int indexOf(String id) { for (int i = 0; i < blocks.size(); i++) if (blocks.get(i).id.equals(id)) return i; return -1; }
 
-    private void saveList() { JSONArray a = new JSONArray(); for (Block b : blocks) a.put(b.toJson()); store.put("list", a.toString()); packages = held(blocks); }
+    private void saveList() { JSONArray a = new JSONArray(); for (Block b : blocks) a.put(b.toJson()); store.put("list", a.toString()); packages = held(blocks); sites = domains(blocks); }
     private void saveDay() {
         if (day == null) return;
         try {

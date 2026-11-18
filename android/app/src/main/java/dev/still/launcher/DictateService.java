@@ -106,6 +106,7 @@ public final class DictateService extends AccessibilityService {
      */
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (blockWatch != null) try { blockWatch.onEvent(event); } catch (RuntimeException e) { Diagnostics.error("block_watch", e); }
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return; // Asked for only by blocked websites (BlockWatch); dictation doesn't need them.
         check();
     }
     private void check() {
