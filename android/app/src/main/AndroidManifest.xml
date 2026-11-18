@@ -10,6 +10,9 @@
     <!-- Blocks that apply only with a device: which paired Bluetooth devices are connected (no scanning). -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Blocks: an NFC tag that unlocks a block, read with reader mode only while Still's block screen or tag dialog is up. -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <!-- Habits: time in an app. Granted by the person in Settings › Usage access, not at install. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- Habits: read-only Health Connect (Android 14+ framework permissions). Mindfulness needs Android 16 or Health Connect extension 15. -->

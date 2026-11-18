@@ -23,8 +23,8 @@ import java.util.Locale;
 final class BlockScreen extends Dialog {
     private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
     private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
-    private final Surroundings surroundings; private final Runnable around = this::render;
-    private TextView why, whenLine, whereLine, checkingLine; private LinearLayout rows, foot; private boolean opened, checking, asking, focusing; private android.animation.ValueAnimator breath;
+    private final Surroundings surroundings; private final Runnable around = this::render; private final java.util.function.Consumer<byte[]> heard = this::tapped;
+    private TextView why, whenLine, whereLine, checkingLine; private LinearLayout rows, foot; private TagRow tagRow; private boolean opened, checking, asking, focusing; private android.animation.ValueAnimator breath;
 
     BlockScreen(Activity activity, String pkg, Runnable launch) {
         super(activity, R.style.AppTheme); this.activity = activity; this.pkg = pkg; this.launch = launch;
@@ -57,13 +57,27 @@ final class BlockScreen extends Dialog {
         if (checking) root.post(() -> checking(checking));
         Blocks.Status s = blocks.status(pkg);
         if (s != null) for (Habit h : s.counted()) rows.addView(new Row(h).view);
+        if (s != null && s.block().tag != null) { tagRow = new TagRow(); rows.addView(tagRow.view); }
         render();
     }
     @Override protected void onStart() {
         super.onStart(); habits.addListener(watch); surroundings.addListener(around); Diagnostics.screen("block");
         Blocks.Status s = blocks.status(pkg); if (s != null && s.unsure() && !s.block().when.places.isEmpty()) surroundings.locate(true); // In view now, so a fix can be had.
+        if (s != null && s.block().tag != null) Tags.listen(activity, heard); // Reader mode: only while this screen is up.
     }
-    @Override protected void onStop() { habits.removeListener(watch); surroundings.removeListener(around); Motion.stop(breath); breath = null; super.onStop(); }
+    @Override protected void onStop() { habits.removeListener(watch); surroundings.removeListener(around); Tags.stop(activity, heard); Motion.stop(breath); breath = null; super.onStop(); }
+    /** Back from NFC settings (or anywhere): NFC may be on now. */
+    @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); if (focused) render(); }
+
+    /** A tag was held to the phone: if it's this block's (or another's), it counts as done today. */
+    private void tapped(byte[] uid) {
+        if (opened || tagRow == null) return;
+        String hash = Tags.hash(uid); Blocks.Status s = blocks.status(pkg);
+        if (s == null) return;
+        if (!hash.equals(s.block().tag)) { blocks.tagTapped(hash); Motion.reject(tagRow.view); Toast.makeText(activity, "That’s a different tag.", Toast.LENGTH_SHORT).show(); return; }
+        Diagnostics.action("block_tag", pkg);
+        blocks.tagTapped(hash); Motion.confirm(tagRow.view); tagRow.render(true); render();
+    }
 
     /**
      * While habit sources refresh (up to a few seconds), a quiet breathing "Checking today’s habits…" under the
@@ -85,14 +99,16 @@ final class BlockScreen extends Dialog {
         if (rows == null || opened) return;
         Blocks.Status s = blocks.status(pkg);
         if (s == null || !s.locked()) { if (!focusing) open(true); return; } // Focusing: the app opens once you're back here, not over the focus view.
-        Block b = s.block(); int n = s.needed(), m = s.counted().size();
+        Block b = s.block(); int n = s.needed(), m = s.counted().size() + (b.tag == null ? 0 : 1); // The tag is one of these.
         String needs = n >= m ? (m == 1 ? "this is done" : "these are done") : n == 1 ? "one of these is done" : n + " of these are done";
-        why.setText(b.style == Block.Style.TIMED ? "Each habit done gives you " + b.minutes + " min, once a day." : "Opens for the day once " + needs + ".");
+        why.setText(b.style == Block.Style.TIMED ? (b.tag == null ? "Each habit done gives you " : s.counted().isEmpty() ? "Your tag gives you " : "Each habit done, and your tag, gives you ") + b.minutes + " min, once a day."
+            : "Opens for the day once " + needs + ".");
         String when = b.when.text(); whenLine.setText(when); whenLine.setVisibility(when.isEmpty() ? View.GONE : View.VISIBLE);
         boolean places = !b.when.places.isEmpty();
         whereLine.setVisibility(s.unsure() ? View.VISIBLE : View.GONE);
         whereLine.setText(places && surroundings.locating() ? "Checking where you are…" : places && !surroundings.locationOn() ? "Location is off, so it applies." : "Can’t tell right now, so it applies.");
         for (int i = 0; i < rows.getChildCount(); i++) if (rows.getChildAt(i).getTag() instanceof Row r) r.render(false);
+        if (tagRow != null) tagRow.render(false);
         foot.removeAllViews();
         if (s.unlocksLeft() > 0) {
             LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(14), 0, 0); row.setClipChildren(false); row.setClipToPadding(false);
@@ -155,6 +171,29 @@ final class BlockScreen extends Dialog {
                 : String.format(Locale.getDefault(), "%,d %s to go", Math.max(0, habit.target - p), habit.kind.unit);
             if (habit.kind == Habit.Kind.FOCUS_MINUTES) line = HabitsPage.focusLine(activity, habit, line, done);
             left.setText(line); view.setContentDescription(habit.name + ", " + line);
+        }
+    }
+
+    /** The block's tag, as one more habit: done once tapped today. Tapping the row while NFC is off opens NFC settings. */
+    private final class TagRow {
+        final LinearLayout view; final HabitsPage.Mark mark; final TextView left; boolean shownDone, shown;
+        TagRow() {
+            view = new LinearLayout(activity); view.setGravity(Gravity.CENTER_VERTICAL); view.setMinimumHeight(dp(76)); view.setPadding(0, dp(4), 0, dp(4));
+            view.setBackground(ink.pressable(ink.shape(ink.paper, 20, false)));
+            mark = new HabitsPage.Mark(activity, ink); LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(64), dp(64)); at.leftMargin = -dp(10); view.addView(mark, at);
+            LinearLayout words = new LinearLayout(activity); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(10), 0, 0, 0);
+            TextView name = ink.text("Tap your tag", 22, ink.ink, ink.casual); name.setPadding(0, 0, 0, 0); words.addView(name);
+            left = ink.text("", 14, ink.soft, ink.mono); left.setPadding(0, dp(2), 0, 0); words.addView(left);
+            view.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+            view.setOnClickListener(v -> { if (Tags.state(activity) == Tags.State.OFF) Tags.openSettings(activity); });
+        }
+        void render(boolean touched) {
+            Blocks.Status s = blocks.status(pkg); boolean done = s != null && s.tagged();
+            if (!shown || touched || done != shownDone) mark.show(done ? 1 : 0, done, touched && done != shownDone);
+            shown = true; shownDone = done;
+            Tags.State nfc = Tags.state(activity);
+            String line = done ? "Done" : nfc == Tags.State.ON ? "Hold the phone to it" : nfc == Tags.State.OFF ? "NFC is off · Tap to turn it on" : "This phone has no NFC";
+            left.setText(line); view.setContentDescription("Tap your tag, " + line);
         }
     }
 
