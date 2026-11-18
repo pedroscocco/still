@@ -131,8 +131,9 @@ final class Ink {
      * different shape each day. On the first look of the day it draws itself in like a pen; afterwards it is already
      * there. While home is in view the water drifts slowly and breathes, the echo the other way; coming into view adds a
      * short tide on top, a ripple runs from the pebble when you come back from the assistant, and touching it sends a
-     * ripple from your finger. Nothing runs while home is out of view or the screen is off, and with animations off it
-     * simply holds its shape. See DESIGN.md, The water line.
+     * ripple from your finger. While Still listens on home the water becomes the voice: it wakes a little, then rises and
+     * quickens as you speak and settles in your pauses, on top of the drift. Nothing runs while home is out of view or the
+     * screen is off, and with animations off it simply holds its shape. See DESIGN.md, The water line.
      */
     @android.annotation.SuppressLint("ViewConstructor") // Built in code with its palette; never inflated from XML.
     static final class WaterLine extends View {
@@ -144,11 +145,13 @@ final class Ink {
         private final float[][] shape = new float[2][3]; // Per wave: phase, waves, tremor (from the day's seed).
         private final List<float[]> ripples = new ArrayList<>(); // {x as 0–1, born ms, strength}
         private float progress = 1, drift, echoDrift, breath = 1, echoBreath = 1; private long tideStart, lastFrame; private ValueAnimator pen0, clock;
+        private final float penWidth, faintWidth; private volatile float heard; private float voice, awake; private boolean listening; // The voice: target, smoothed, and how awake the water is.
 
         WaterLine(Context c, Ink ink) {
             super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             for (Paint p : new Paint[]{pen, faint}) { p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); }
-            pen.setColor(ink.accent); pen.setStrokeWidth(ink.dp(2.2f)); faint.setColor(ink.accent); faint.setAlpha(110); faint.setStrokeWidth(ink.dp(1.6f));
+            penWidth = ink.dp(2.2f); faintWidth = ink.dp(1.6f);
+            pen.setColor(ink.accent); pen.setStrokeWidth(penWidth); faint.setColor(ink.accent); faint.setAlpha(110); faint.setStrokeWidth(faintWidth);
             Random r = new Random(Calendar.getInstance().get(Calendar.DAY_OF_YEAR) * 31L + Calendar.getInstance().get(Calendar.YEAR));
             for (float[] w : shape) { w[0] = r.nextFloat() * 6.3f; w[1] = 1.6f + r.nextFloat() * 0.8f; w[2] = r.nextFloat() * 6.3f; }
             // The drift is slow, so 30 fps is plenty; asking for it lets the display drop from its high rate while home sits idle.
@@ -157,11 +160,12 @@ final class Ink {
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) { super.onLayout(changed, l, t, r, b); retrace(SystemClock.uptimeMillis()); } // Size or place in the page (the span depends on both).
 
         /** One wave, wobbling like a pen line: two slow swells and a faint tremor, plus any ripples passing through. */
-        private void trace(Path path, float[] w, float shift, float from, float to, float y, float swell, float breath, float rippleScale, long now) {
-            path.reset();
+        private void trace(Path path, float[] w, float shift, float from, float to, float y, float swell, float breath, float rippleScale, float voice, long now) {
+            path.reset(); float rise = 1 + 0.12f * awake + 1.1f * voice; // Awake while listening; rising with the voice.
             for (int i = 0; i <= STEPS; i++) {
                 float t = i / (float) STEPS, x = from + (to - from) * t;
-                float yy = y + swell * (float) (Math.sin(t * w[1] * 2 * Math.PI + w[0] + shift) * 0.8 * breath + Math.sin(t * 9 + w[2]) * 0.12);
+                float yy = y + swell * (float) (Math.sin(t * w[1] * 2 * Math.PI + w[0] + shift) * 0.8 * breath * rise + Math.sin(t * 9 + w[2]) * 0.12
+                    + Math.sin(t * w[1] * 11 + w[2] - shift * 2.6) * 0.3 * voice); // The voice's grain: shorter waves, only while speaking.
                 float u = x / Math.max(1, getWidth());
                 for (float[] r : ripples) yy += rippleScale * ripple(u - r[0], (now - r[1]) / 1000f, r[2]);
                 if (i == 0) path.moveTo(x, yy); else path.lineTo(x, yy);
@@ -176,7 +180,7 @@ final class Ink {
             int w = getWidth(), h = getHeight(); if (w == 0) return;
             // Edge to edge: from the parent's left edge to its right, a stroke-width past each so the round caps sit off screen.
             View parent = getParent() instanceof View v ? v : null; float over = pen.getStrokeWidth(), from = -getLeft() - over, to = (parent == null ? w : parent.getWidth() - getLeft()) + over;
-            trace(line, shape[0], drift, from, to, h * 0.42f, h * 0.22f, breath, 1, now); trace(echo, shape[1], echoDrift, from, to, h * 0.78f, h * 0.12f, echoBreath, 0.5f, now);
+            trace(line, shape[0], drift, from, to, h * 0.42f, h * 0.22f, breath, 1, voice, now); trace(echo, shape[1], echoDrift, from, to, h * 0.78f, h * 0.12f, echoBreath, 0.5f, voice * 0.55f, now);
             drawn.reset(); drawnEcho.reset();
             if (progress >= 1) { drawn.addPath(line); drawnEcho.addPath(echo); }
             else {
@@ -200,6 +204,11 @@ final class Ink {
         void ripple(float at, float strength) {
             if (!Motion.on()) return; ripples.add(new float[]{at, SystemClock.uptimeMillis(), strength}); if (tideStart == 0) tideStart = SystemClock.uptimeMillis() - TIDE_MS + RIPPLE_MS; run();
         }
+        /** Listening on home (or not): the water wakes and follows {@link #voice}; when it stops, it settles back into the drift. */
+        void listen(boolean on) { listening = on; if (!on) heard = 0; run(); }
+        /** The 0–1 microphone level, from any thread. */
+        void voice(float level) { heard = level; }
+
         /** Out of view or screen off: everything stops where it is, costing nothing until home is back. */
         void rest() { if (clock != null) { clock.cancel(); clock = null; } if (pen0 != null && pen0.isRunning()) pen0.end(); ripples.clear(); tideStart = 0; }
 
@@ -208,11 +217,16 @@ final class Ink {
             clock = ValueAnimator.ofFloat(0, 1); clock.setDuration(1000); clock.setRepeatCount(ValueAnimator.INFINITE); clock.addUpdateListener(a -> tick()); clock.start();
         }
         private void tick() {
-            long now = SystemClock.uptimeMillis(); if (lastFrame != 0 && now - lastFrame < 30 && ripples.isEmpty()) return; // The tide is slow; ~30 fps is plenty.
+            long now = SystemClock.uptimeMillis(); boolean lively = !ripples.isEmpty() || listening || voice > 0.005f || (awake > 0 && awake < 1);
+            if (lastFrame != 0 && now - lastFrame < 30 && !lively) return; // The tide is slow; ~30 fps is plenty. A voice gets every frame.
             float dt = lastFrame == 0 ? 0.016f : Math.min(0.1f, (now - lastFrame) / 1000f); lastFrame = now;
+            float target = listening ? heard : 0; // Fast attack, slow release, like the listening rings: words land, pauses settle.
+            voice += (target - voice) * Math.min(1, target > voice ? dt / 0.07f : dt / 0.45f); if (voice < 0.002f) voice = 0;
+            awake = listening ? Math.min(1, awake + dt / 0.6f) : Math.max(0, awake - dt / 0.9f);
+            pen.setStrokeWidth(penWidth * (1 + 0.14f * awake)); faint.setStrokeWidth(faintWidth * (1 + 0.14f * awake));
             float age = tideStart == 0 ? 1 : (now - tideStart) / (float) TIDE_MS, ease = age < 0.15f ? age / 0.15f : age > 0.6f ? Math.max(0, (1 - age) / 0.4f) : 1; // In over 2 s, out over the last 5 s.
             ease = ease * ease * (3 - 2 * ease); if (age >= 1) tideStart = 0;
-            drift += (DRIFT + 0.22f * ease) * dt; echoDrift -= (ECHO_DRIFT + 0.15f * ease) * dt; // The echo drifts the other way, a little slower.
+            drift += (DRIFT + 0.22f * ease + 0.25f * awake + 1.8f * voice) * dt; echoDrift -= (ECHO_DRIFT + 0.15f * ease + 0.15f * awake + 1.0f * voice) * dt; // The echo drifts the other way, a little slower; a voice quickens both.
             double s = now / 1000.0; breath = 1 + 0.07f * (float) Math.sin(s * 2 * Math.PI / BREATH_S); echoBreath = 1 + 0.07f * (float) Math.sin(s * 2 * Math.PI / ECHO_BREATH_S + 2);
             ripples.removeIf(r -> now - r[1] > RIPPLE_MS);
             retrace(now);
@@ -220,11 +234,13 @@ final class Ink {
         /** In view, the water drifts; out of view (another page, the screen off) it stops. */
         @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); if (visible) run(); else rest(); }
         @Override protected void onDetachedFromWindow() { rest(); super.onDetachedFromWindow(); }
-        /** Touching the water sends a ripple from your finger. It never takes the touch: a long-press still opens Settings. */
-        @android.annotation.SuppressLint("ClickableViewAccessibility") // Never consumes the touch, so there is no click to perform.
+        /**
+         * Touching the water sends a ripple from your finger. It never takes the touch (a long-press still opens Settings),
+         * except while home listens, when the water is a target of its own: tapping it sends the words.
+         */
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN && getWidth() > 0) ripple(e.getX() / getWidth(), 0.8f);
-            return false;
+            return isClickable() && super.onTouchEvent(e);
         }
         @Override protected void onDraw(Canvas canvas) { canvas.drawPath(drawn, pen); canvas.drawPath(drawnEcho, faint); }
     }

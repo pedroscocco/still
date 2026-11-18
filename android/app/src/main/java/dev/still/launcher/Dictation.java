@@ -33,11 +33,11 @@ final class Dictation {
         {"encoder.int8.onnx", "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479", "652282294"},
     };
     static final long TOTAL_BYTES = 670_576_784L;
-    private static final int RATE = 16000, MAX_SECONDS = 120;
+    static final int RATE = 16000; private static final int MAX_SECONDS = 120;
 
     interface Progress { void update(long done, long total); void finished(String error); }
     private static volatile boolean downloading; private static volatile long downloaded;
-    private static OfflineRecognizer recognizer;
+    private static volatile OfflineRecognizer recognizer;
 
     static File dir(Context c) { File d = new File(c.getFilesDir(), "models/parakeet-tdt-0.6b-v3-int8"); d.mkdirs(); return d; }
     static boolean ready(Context c) { return new File(dir(c), "verified").exists(); }
@@ -114,14 +114,18 @@ final class Dictation {
         recognizer = new OfflineRecognizer(null, config);
         Diagnostics.action("speech_model_loaded", (System.currentTimeMillis() - started) + " ms");
     }
+    /** Whether the model is in memory (never waits for a load in progress). */
+    static boolean loaded() { return recognizer != null; }
     static synchronized void release() { if (recognizer != null) { recognizer.release(); recognizer = null; } }
 
-    static synchronized String transcribe(Context c, float[] samples) {
+    static String transcribe(Context c, float[] samples) { return transcribe(c, samples, true); }
+    /** {@code log} false for the running guesses while you speak on home (see {@link Listen}), so they don't flood diagnostics. */
+    static synchronized String transcribe(Context c, float[] samples, boolean log) {
         load(c); if (recognizer == null) return "";
         long started = System.currentTimeMillis();
         OfflineStream stream = recognizer.createStream();
         try { stream.acceptWaveform(samples, RATE); recognizer.decode(stream); String text = recognizer.getResult(stream).getText().trim();
-            Diagnostics.action("dictation", String.format(java.util.Locale.ROOT, "%.1f s audio, %d ms", samples.length / (float) RATE, System.currentTimeMillis() - started));
+            if (log) Diagnostics.action("dictation", String.format(java.util.Locale.ROOT, "%.1f s audio, %d ms", samples.length / (float) RATE, System.currentTimeMillis() - started));
             return text;
         } finally { stream.release(); }
     }
@@ -148,7 +152,7 @@ final class Dictation {
     static final class Recorder {
         interface Level { void level(float value); }
         private final AudioRecord record; private final Thread thread; private volatile boolean running = true;
-        private short[] audio = new short[RATE * 10]; private int length;
+        private short[] audio = new short[RATE * 10]; private volatile int length;
         @SuppressLint("MissingPermission") // Callers check RECORD_AUDIO first.
         Recorder(Level level) {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -157,19 +161,40 @@ final class Dictation {
             record.startRecording();
             thread = new Thread(() -> {
                 short[] chunk = new short[RATE / 10];
-                while (running && length < RATE * MAX_SECONDS) {
-                    int n = record.read(chunk, 0, chunk.length); if (n <= 0) continue;
-                    synchronized (this) { if (length + n > audio.length) audio = java.util.Arrays.copyOf(audio, audio.length * 2); System.arraycopy(chunk, 0, audio, length, n); length += n; }
-                    double sum = 0; for (int i = 0; i < n; i++) sum += chunk[i] * (double) chunk[i];
-                    level.level((float) Math.min(1, Math.sqrt(sum / n) / 6000));
-                }
+                while (running && length < RATE * MAX_SECONDS) { int n = record.read(chunk, 0, chunk.length); if (n > 0) add(chunk, n, level); }
             }, "still-recorder");
             thread.start();
         }
+        /** Debug builds only: plays {@code samples} in as if spoken into the microphone, in real time, then silence. */
+        Recorder(float[] samples, Level level) {
+            record = null;
+            thread = new Thread(() -> {
+                short[] chunk = new short[RATE / 10]; int at = 0;
+                while (running && length < RATE * MAX_SECONDS) {
+                    for (int i = 0; i < chunk.length; i++, at++) chunk[i] = at < samples.length ? (short) Math.max(-32768, Math.min(32767, samples[at] * 32768)) : 0;
+                    add(chunk, chunk.length, level); try { Thread.sleep(100); } catch (InterruptedException e) { return; }
+                }
+            }, "still-recorder-debug");
+            thread.start();
+        }
+        private void add(short[] chunk, int n, Level level) {
+            synchronized (this) { if (length + n > audio.length) audio = java.util.Arrays.copyOf(audio, audio.length * 2); System.arraycopy(chunk, 0, audio, length, n); length += n; }
+            double sum = 0; for (int i = 0; i < n; i++) sum += chunk[i] * (double) chunk[i];
+            level.level((float) Math.min(1, Math.sqrt(sum / n) / 6000));
+        }
+        /** Samples recorded so far (16 kHz). */
+        int length() { return length; }
+        /** Whether it stopped by itself at the two-minute limit. */
+        boolean full() { return length >= RATE * MAX_SECONDS; }
+        /** A copy of samples [from, to) as floats, while recording goes on. */
+        synchronized float[] samples(int from, int to) {
+            from = Math.max(0, Math.min(from, length)); to = Math.max(from, Math.min(to, length));
+            float[] out = new float[to - from]; for (int i = 0; i < out.length; i++) out[i] = audio[from + i] / 32768f; return out;
+        }
         float[] stop() {
             running = false; try { thread.join(1000); } catch (InterruptedException ignored) {}
-            record.stop(); record.release();
-            synchronized (this) { float[] out = new float[length]; for (int i = 0; i < length; i++) out[i] = audio[i] / 32768f; return out; }
+            if (record != null) { record.stop(); record.release(); }
+            return samples(0, length);
         }
     }
 }

@@ -1,10 +1,11 @@
 ---
 # still-dd22
 title: 'Talk on home: the waves listen, words appear in place of the greeting, tap again to type'
-status: todo
+status: in-progress
 type: feature
+priority: normal
 created_at: 2026-11-18T18:54:37Z
-updated_at: 2026-11-18T18:54:37Z
+updated_at: 2026-11-18T18:55:08Z
 ---
 
 Phone report 36b1f8d7-6e58-47a7-8a7b-a86bf638c827 (0.9.1, home).

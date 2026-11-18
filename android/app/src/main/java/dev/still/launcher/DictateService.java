@@ -68,6 +68,8 @@ public final class DictateService extends AccessibilityService {
     private boolean added, dragging, left; private State state = State.HIDDEN; private AccessibilityNodeInfo field; private Dictation.Recorder recorder; private long startedAt;
     private float[] debugAudio; private Runnable debugLevels; // Debug builds: the test WAV stands in for the microphone, levels included.
     private Runnable cancelTidy;
+    /** True while the pill is open and recording, so Still's home doesn't open the microphone a second time. */
+    static volatile boolean listening;
     private BlockWatch blockWatch; // Blocked apps opened outside Still; independent of the pebble.
     private final Runnable release = () -> worker.execute(Dictation::release), autoStop = this::confirm;
 
@@ -90,7 +92,7 @@ public final class DictateService extends AccessibilityService {
         if (blockWatch != null) { blockWatch.stop(); blockWatch = null; }
         handler.removeCallbacksAndMessages(null); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; }
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
-        detach(); frame = null; pebble = null; state = State.HIDDEN; field = null; debugAudio = null;
+        detach(); frame = null; pebble = null; state = State.HIDDEN; listening = false; field = null; debugAudio = null;
     }
     /** An overlay still attached from an earlier connection of this service (it should have gone with it): take it down. */
     private void removeStray() {
@@ -279,7 +281,7 @@ public final class DictateService extends AccessibilityService {
             try { Pebble p = pebble; recorder = new Dictation.Recorder(p::level); }
             catch (Exception e) { Diagnostics.error("dictate_anywhere_mic", e); toast("The microphone isn’t available."); return; }
         }
-        state = State.LISTENING; startedAt = System.currentTimeMillis(); pebble.setContentDescription("Listening");
+        state = State.LISTENING; listening = true; startedAt = System.currentTimeMillis(); pebble.setContentDescription("Listening");
         place(keyboard()); open();
         worker.execute(() -> Dictation.load(this)); // Load the model while you speak.
         handler.postDelayed(autoStop, MAX_LISTEN_MS);
@@ -292,7 +294,7 @@ public final class DictateService extends AccessibilityService {
         Dictation.Recorder r = recorder; recorder = null; if (r != null) worker.execute(r::stop);
         pebble.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         Diagnostics.action("dictate_anywhere_cancel", String.valueOf(field.getPackageName()));
-        state = State.WORKING; pebble.mode(Pebble.Mode.MARK); // Closing: not tappable until it's a pebble again.
+        state = State.WORKING; listening = false; pebble.mode(Pebble.Mode.MARK); // Closing: not tappable until it's a pebble again.
         close(() -> { handler.postDelayed(release, RELEASE_AFTER_MS); idle(); });
     }
     /** Tick (or two minutes): stop, transcribe while the pebble's wave flows, insert, then the clean-up swap. */
@@ -301,7 +303,7 @@ public final class DictateService extends AccessibilityService {
         handler.removeCallbacks(autoStop);
         Dictation.Recorder r = recorder; recorder = null; boolean debug = debugAudio != null; stopDebugAudio();
         pebble.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
-        state = State.WORKING; pebble.setContentDescription("Transcribing"); pebble.mode(Pebble.Mode.FLOWING); close(null);
+        state = State.WORKING; listening = false; pebble.setContentDescription("Transcribing"); pebble.mode(Pebble.Mode.FLOWING); close(null);
         AccessibilityNodeInfo target = field; String app = String.valueOf(target.getPackageName());
         worker.execute(() -> {
             String raw;
