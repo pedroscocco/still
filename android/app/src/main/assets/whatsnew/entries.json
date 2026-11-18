@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "0.8.0-app-time-habits",
+      "version": "0.8.0",
+      "date": "2026-11-18",
+      "title": "Habits that count time in an app",
+      "points": [
+        "Choose “Time in an app”, pick the app and how many minutes a day, like reading for 20 or Duolingo for 15.",
+        "Still counts the minutes the app is open today and ticks the habit off when you reach them.",
+        "It needs usage access once; the count stays on this phone."
+      ],
+      "image": "app-time-habits.jpg"
+    },
+    {
       "id": "0.8.0-habits",
       "version": "0.8.0",
       "date": "2026-11-18",

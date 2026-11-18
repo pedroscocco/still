@@ -32,7 +32,13 @@ final class HabitsPage {
         if (habits.count() == 0) return null;
         TextView line = ink.text(summary(habits, true), 16, ink.soft, ink.mono);
         line.setPadding(0, 0, 0, 0); line.setMinHeight(ink.dp(48)); line.setGravity(Gravity.CENTER_VERTICAL); line.setOnClickListener(v -> open.run());
-        line.setContentDescription(summary(habits, true) + ". Open habits."); return line;
+        line.setContentDescription(summary(habits, true) + ". Open habits.");
+        line.addTextChangedListener(new android.text.TextWatcher() { // Whoever updates the text (MainActivity on habitsChanged), the spoken label follows.
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) { line.setContentDescription(s + ". Open habits."); }
+        });
+        return line;
     }
     static String summary(Habits habits, boolean home) {
         int done = habits.doneCount(), total = habits.count();
