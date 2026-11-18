@@ -24,7 +24,7 @@
         <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
         <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
     </queries>
-    <application android:name=".StillApp" android:label="Still" android:theme="@style/AppTheme" android:icon="@drawable/ic_still" android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules" android:usesCleartextTraffic="false" android:supportsRtl="true">
+    <application android:name=".StillApp" android:label="Still" android:theme="@style/AppTheme" android:icon="@drawable/ic_still" android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules" android:usesCleartextTraffic="false" android:supportsRtl="true" android:manageSpaceActivity=".ManageSpaceActivity">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
@@ -35,6 +35,8 @@
         <activity-alias android:name=".ViewPermissionUsageActivity" android:exported="true" android:targetActivity=".HealthRationaleActivity" android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
             <intent-filter><action android:name="android.intent.action.VIEW_PERMISSION_USAGE" /><category android:name="android.intent.category.HEALTH_PERMISSIONS" /></intent-filter>
         </activity-alias>
+        <!-- Settings' "Manage space" (in place of Clear storage): refuses to clear while a block is under a commitment lock. -->
+        <activity android:name=".ManageSpaceActivity" android:exported="false" android:label="Still’s data" />
         <receiver android:name=".InstallReceiver" android:exported="false" />
         <!-- Dictate anywhere: a mic bubble over other apps' text fields. Only the system can bind it. -->
         <service android:name=".DictateService" android:exported="true" android:label="@string/dictate_service_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

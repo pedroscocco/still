@@ -69,12 +69,32 @@ final class Block {
     }
 
     /**
-     * Whether {@code after} asks less than {@code before}: an app or habit taken out, fewer habits needed, or longer
-     * unlocks. While a commitment lock holds a block, {@link Blocks#save} refuses these.
+     * Whether {@code after} asks less than {@code before} (see {@link #loosens}). While a commitment lock holds a block,
+     * {@link Blocks#save} refuses these, comparing with the block as it was when the lock started.
      */
-    static boolean easier(Block before, Block after) {
-        return !after.apps.containsAll(before.apps) || !after.habits.containsAll(before.habits) || after.need < before.need
-            || (before.style == Style.DAY && after.style == Style.TIMED) || (after.style == Style.TIMED && after.minutes > before.minutes);
+    static boolean easier(Block before, Block after) { return loosens(before, after) != null; }
+
+    /**
+     * Why {@code after} asks less than {@code before}, as a short showable sentence, or null if it asks as much or more:
+     * an app or habit taken out; another way of opening (each is looser in its own way: a whole day for a few habits,
+     * or minutes before the rule is met); for DAY, fewer habits needed among the ones it had (a habit added under
+     * "any one" or "some" could stand in for one it needed); for TIMED, a habit added (it banks another unlock) or
+     * longer unlocks.
+     */
+    static String loosens(Block before, Block after) {
+        if (!after.apps.containsAll(before.apps)) return "Apps it locks can’t be taken out until the lock ends.";
+        if (!after.habits.containsAll(before.habits)) return "Habits it needs can’t be taken out until the lock ends.";
+        if (after.style != before.style) return "How it opens can’t change until the lock ends.";
+        int added = 0; for (String h : after.habits) if (!before.habits.contains(h)) added++;
+        if (after.style == Style.TIMED) {
+            if (added > 0) return "A new habit would bank extra unlocks, so it can’t be added until the lock ends.";
+            if (after.minutes > before.minutes) return "Unlocks can’t be longer than " + before.minutes + " min until the lock ends.";
+            return null;
+        }
+        if (after.need - added < before.need) // Worst case: every added habit is done in place of one it already needed.
+            return added > 0 && after.need >= before.need ? "A new habit could stand in for one it needs. Add it with “All of them”, or need more."
+                : "It can’t need fewer habits until the lock ends.";
+        return null;
     }
 
     /** "Any one habit", "All 3 habits", "Any 2 of 3 habits". */

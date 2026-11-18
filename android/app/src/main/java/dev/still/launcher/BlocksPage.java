@@ -2,12 +2,15 @@ package dev.still.launcher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.content.res.ColorStateList;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -32,11 +35,14 @@ final class BlocksPage {
             List<String> labels = new ArrayList<>(); for (String p : b.apps) labels.add(names.getOrDefault(p, p));
             TextView title = ink.text(String.join(", ", labels), 22, ink.ink, ink.casual); title.setPadding(0, 0, 0, 0); title.setMaxLines(2); row.addView(title);
             TextView meta = ink.text("", 14, ink.soft, ink.mono); meta.setPadding(0, ink.dp(2), 0, 0); row.addView(meta);
+            TextView lockLine = ink.text("", 14, ink.soft, ink.mono); lockLine.setPadding(0, ink.dp(2), 0, 0); row.addView(lockLine);
             renders.add(() -> {
+                BlockLock lock = blocks.lockOf(b.id);
+                lockLine.setVisibility(lock == null ? View.GONE : View.VISIBLE); if (lock != null) lockLine.setText("Locked until " + lock.untilText());
                 Blocks.Status s = blocks.status(b.apps.get(0));
                 String how = b.style == Block.Style.TIMED ? b.minutes + " min per habit done" : b.ruleText();
                 String now = s == null ? "" : s.openForDay() ? " · open today" : s.unlockEndsAt() > 0 ? " · unlocked for now" : " · locked";
-                meta.setText(how + now); row.setContentDescription(title.getText() + ", " + how + now + ". Change block.");
+                meta.setText(how + now); row.setContentDescription(title.getText() + ", " + how + now + (lock == null ? "" : ", locked until " + lock.untilText()) + ". Change block.");
             });
             rows.addView(row);
         }
@@ -54,7 +60,8 @@ final class BlocksPage {
     static Habits.Listener edit(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, Block existing, Runnable done) {
         ScrollView scroll = new ScrollView(a); LinearLayout form = new LinearLayout(a); form.setOrientation(LinearLayout.VERTICAL); form.setClipChildren(false); form.setClipToPadding(false);
         scroll.addView(form); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        boolean held = existing != null && blocks.heldByLock(existing);
+        BlockLock lock = existing == null ? null : blocks.lockOf(existing.id); boolean held = lock != null;
+        Block snap = held ? lock.snapshot : null;
         Map<String, String> names = names(a);
         LinkedHashSet<String> apps = new LinkedHashSet<>(existing == null ? List.of() : existing.apps), chosen = new LinkedHashSet<>(existing == null ? List.of() : existing.habits);
         Block.Rule[] rule = {existing == null ? Block.Rule.ALL : existing.rule}; Block.Style[] style = {existing == null ? Block.Style.DAY : existing.style};
@@ -62,6 +69,7 @@ final class BlocksPage {
         form.addView(label(ink, "Apps", false));
         TextView appList = ink.text("", 17, ink.ink, ink.casual); form.addView(appList);
         Button pick = ink.link("Choose apps", () -> {}); form.addView(pick);
+        if (held) form.addView(heldNote(ink, "Locked until " + lock.untilText() + ": these stay blocked. You can add more."));
 
         form.addView(label(ink, "Habits", true));
         LinearLayout habitPanel = panel(a, ink); form.addView(habitPanel);
@@ -73,7 +81,8 @@ final class BlocksPage {
         LinearLayout needRow = numberRow(a, ink, existing != null && existing.rule == Block.Rule.SOME ? existing.need : 2, "Need"); EditText need = (EditText) needRow.getChildAt(0); TextView needOf = (TextView) needRow.getChildAt(1);
 
         LinearLayout minutesRow = numberRow(a, ink, existing == null ? Block.DEFAULT_MINUTES : existing.minutes, "Minutes per unlock"); EditText minutes = (EditText) minutesRow.getChildAt(0);
-        ((TextView) minutesRow.getChildAt(1)).setText("min per habit done");
+        ((TextView) minutesRow.getChildAt(1)).setText(held ? "min per habit (" + snap.minutes + " at most)" : "min per habit done");
+        TextView ruleNote = heldNote(ink, ""); if (held) form.addView(ruleNote);
 
         Runnable[] render = new Runnable[1];
         render[0] = () -> {
@@ -85,32 +94,58 @@ final class BlocksPage {
             List<Habit> all = habits.all();
             if (all.isEmpty()) habitPanel.addView(ink.text("No habits yet. Add one on the Habits page.", 15, ink.soft, ink.sans));
             for (Habit h : all) {
-                boolean never = Blocks.selfDefeating(shape, h); if (never) chosen.remove(h.id);
+                boolean kept = held && snap.habits.contains(h.id); // Held by the lock: stays chosen.
+                boolean never = !kept && Blocks.selfDefeating(shape, h); if (never) chosen.remove(h.id);
                 boolean on = chosen.contains(h.id);
-                habitPanel.addView(choice(a, ink, h.name, on, never ? "Times a blocked app" : h.kind == Habit.Kind.MANUAL ? "" : h.targetText(), !never, () -> {
+                String note = never ? "Times a blocked app" : h.kind == Habit.Kind.MANUAL ? (kept ? "Held" : "") : h.targetText() + (kept ? " · held" : "");
+                habitPanel.addView(choice(a, ink, h.name, on, note, !never, () -> {
+                    if (kept && chosen.contains(h.id)) { Toast.makeText(a, "Locked until " + lock.untilText() + ": “" + h.name + "” stays in this block.", Toast.LENGTH_LONG).show(); return; }
                     if (!chosen.remove(h.id)) chosen.add(h.id); render[0].run();
                 }));
             }
             int m = Math.max(1, chosen.size()); boolean day = style[0] == Block.Style.DAY;
             ruleLabel.setVisibility(day ? View.VISIBLE : View.GONE); rulePanel.setVisibility(day ? View.VISIBLE : View.GONE);
             rulePanel.removeAllViews();
-            rulePanel.addView(choice(a, ink, "All of them are done", rule[0] == Block.Rule.ALL, "", true, () -> { rule[0] = Block.Rule.ALL; render[0].run(); }));
-            rulePanel.addView(choice(a, ink, "Any one is done", rule[0] == Block.Rule.ONE, "", true, () -> { rule[0] = Block.Rule.ONE; render[0].run(); }));
-            rulePanel.addView(choice(a, ink, "Some are done", rule[0] == Block.Rule.SOME, "", true, () -> { rule[0] = Block.Rule.SOME; render[0].run(); }));
+            String[] ruleTitles = {"All of them are done", "Any one is done", "Some are done"}; Block.Rule[] rules = {Block.Rule.ALL, Block.Rule.ONE, Block.Rule.SOME};
+            for (int i = 0; i < rules.length; i++) {
+                Block.Rule r = rules[i]; boolean open = !held || r == rule[0] || looser(snap, apps, chosen, r, number(need), style[0], number(minutes)) == null;
+                rulePanel.addView(choice(a, ink, ruleTitles[i], rule[0] == r, open ? "" : "Held", open, () -> { rule[0] = r; render[0].run(); }));
+            }
             if (rule[0] == Block.Rule.SOME) { needOf.setText("of " + m + " habits"); rulePanel.addView(needRow); }
             stylePanel.removeAllViews();
-            stylePanel.addView(choice(a, ink, "For the rest of the day", day, "", true, () -> { style[0] = Block.Style.DAY; render[0].run(); }));
-            stylePanel.addView(choice(a, ink, "A few minutes per habit", !day, "", true, () -> { style[0] = Block.Style.TIMED; render[0].run(); }));
+            boolean dayOpen = !held || snap.style == Block.Style.DAY, timedOpen = !held || snap.style == Block.Style.TIMED; // A held block keeps how it opens.
+            stylePanel.addView(choice(a, ink, "For the rest of the day", day, dayOpen || day ? "" : "Held", dayOpen || day, () -> { style[0] = Block.Style.DAY; render[0].run(); }));
+            stylePanel.addView(choice(a, ink, "A few minutes per habit", !day, timedOpen || !day ? "" : "Held", timedOpen || !day, () -> { style[0] = Block.Style.TIMED; render[0].run(); }));
+            if (held) {
+                ruleNote.setText(snap.style == Block.Style.TIMED ? "Locked until " + lock.untilText() + ": it keeps opening a few minutes per habit, and new habits can’t bank more."
+                    : "Locked until " + lock.untilText() + ": it keeps needing " + needText(snap) + " of the habits it had.");
+                form.removeView(ruleNote); form.addView(ruleNote, form.indexOfChild(day ? rulePanel : stylePanel) + 1);
+            }
             if (!day) {
                 stylePanel.addView(minutesRow);
                 TextView note = ink.text("Each habit done banks one unlock, once a day. It never opens for the whole day; use an unlock from the block screen when you want it.", 15, ink.soft, ink.sans);
                 note.setPadding(ink.dp(10), ink.dp(2), ink.dp(10), ink.dp(8)); stylePanel.addView(note);
             }
         };
-        pick.setOnClickListener(v -> pickApps(a, ink, blocks, existing, apps, render[0]));
+        pick.setOnClickListener(v -> pickApps(a, ink, blocks, existing, apps, held ? snap.apps : List.of(), held ? lock.untilText() : "", render[0]));
         render[0].run();
 
-        if (held) { TextView why = ink.text(Blocks.LOCKED, 15, ink.soft, ink.sans); why.setPadding(0, ink.dp(18), 0, 0); form.addView(why); }
+        // Commitment lock: an existing block can be locked until a day; while locked it can only get stricter.
+        Runnable[] lockFlow = new Runnable[1];
+        if (existing != null) {
+            form.addView(label(ink, "Lock", true));
+            LinearLayout lockPanel = panel(a, ink); lockPanel.setPadding(ink.dp(18), ink.dp(12), ink.dp(18), ink.dp(4)); form.addView(lockPanel);
+            if (held) {
+                lockPanel.addView(ink.text("Locked until " + lock.untilText(), 20, ink.ink, ink.casual));
+                for (String point : heldPoints(snap, lock.habits, habits, names)) {
+                    TextView t = ink.text(point, 15, ink.soft, ink.sans); t.setPadding(0, ink.dp(6), 0, 0); lockPanel.addView(t);
+                }
+                TextView end = ink.text("It ends by itself after that day. Nothing ends it early.", 15, ink.soft, ink.sans); end.setPadding(0, ink.dp(6), 0, 0); lockPanel.addView(end);
+            } else {
+                lockPanel.addView(ink.text("Lock it until a day you choose. Until then it can only get stricter, and nothing ends it early.", 15, ink.soft, ink.sans));
+            }
+            lockPanel.addView(ink.link(held ? "Lock for longer…" : "Lock until…", () -> lockFlow[0].run()));
+        }
 
         LinearLayout actions = new LinearLayout(a); actions.setGravity(Gravity.CENTER_VERTICAL); actions.setPadding(0, ink.dp(26), 0, ink.dp(10)); actions.setClipChildren(false); actions.setClipToPadding(false);
         if (existing != null) {
@@ -121,6 +156,18 @@ final class BlocksPage {
             delete.setEnabled(!held); if (held) delete.setTextColor(ink.hint);
             actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
         } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+        lockFlow[0] = () -> {
+            Block b;
+            try { b = existing.edited(apps, chosen, rule[0], number(need), style[0], number(minutes)); }
+            catch (IllegalArgumentException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return; }
+            chooseLockDay(a, ink, habits.today(), held ? lock.until : null, until -> confirmLock(a, ink, b, until, habits, names, () -> {
+                try {
+                    if (!b.equals(blocks.find(b.id))) blocks.save(b); // The form as it is now is what gets locked.
+                    blocks.lockUntil(b.id, until); Diagnostics.action("block_lock", until.toString());
+                    done.run();
+                } catch (IllegalArgumentException | IllegalStateException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
+            }));
+        };
         actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
             try {
                 int n = number(need), mins = number(minutes);
@@ -139,7 +186,7 @@ final class BlocksPage {
     private static Map<String, String> names(Activity a) { Map<String, String> out = new HashMap<>(); for (Actions.App app : Actions.installed(a)) out.putIfAbsent(app.packageName(), app.label()); return out; }
 
     /** The launcher's app list, several at a time; apps already in another block aren't offered (an app belongs to one block). */
-    private static void pickApps(Activity a, Ink ink, Blocks blocks, Block existing, Set<String> apps, Runnable after) {
+    private static void pickApps(Activity a, Ink ink, Blocks blocks, Block existing, Set<String> apps, List<String> kept, String until, Runnable after) {
         List<Actions.App> offered = new ArrayList<>(); Set<String> seen = new HashSet<>();
         for (Actions.App app : Actions.installed(a)) {
             Block other = blocks.blockFor(app.packageName());
@@ -147,10 +194,81 @@ final class BlocksPage {
         }
         String[] labels = new String[offered.size()]; boolean[] on = new boolean[offered.size()];
         for (int i = 0; i < labels.length; i++) { labels[i] = offered.get(i).label(); on[i] = apps.contains(offered.get(i).packageName()); }
-        Ink.show(new AlertDialog.Builder(a).setTitle("Which apps?").setMultiChoiceItems(labels, on, (d, i, checked) -> on[i] = checked)
+        Ink.show(new AlertDialog.Builder(a).setTitle("Which apps?").setMultiChoiceItems(labels, on, (d, i, checked) -> {
+                if (!checked && kept.contains(offered.get(i).packageName())) { // Held by the lock: it stays ticked.
+                    ((AlertDialog) d).getListView().setItemChecked(i, true);
+                    Toast.makeText(a, "Locked until " + until + ": " + labels[i] + " stays blocked.", Toast.LENGTH_SHORT).show(); return;
+                }
+                on[i] = checked;
+            })
             .setNegativeButton("Cancel", null).setPositiveButton("Done", (d, w) -> {
                 apps.clear(); for (int i = 0; i < on.length; i++) if (on[i]) apps.add(offered.get(i).packageName()); after.run();
             }), ink);
+    }
+
+    /** Whether this rule would make the form looser than the lock's snapshot (its reason), or null. */
+    private static String looser(Block snap, Collection<String> apps, Collection<String> habits, Block.Rule rule, int need, Block.Style style, int minutes) {
+        try { return Block.loosens(snap, snap.edited(apps, habits, rule, rule == Block.Rule.SOME ? need : 1, style, minutes)); }
+        catch (IllegalArgumentException e) { return null; } // Not a valid block yet; Save says why.
+    }
+
+    /** "all 3", "any one", "any 2". */
+    private static String needText(Block b) {
+        return switch (b.rule) { case ALL -> b.habits.size() == 1 ? "its one habit" : "all " + b.habits.size(); case ONE -> "any one"; case SOME -> "any " + b.need; };
+    }
+
+    /** What a lock on {@code b} holds, one short sentence each: the apps, the rule, the habit floors. */
+    static List<String> heldPoints(Block b, Map<String, BlockLock.Held> held, Habits habits, Map<String, String> names) {
+        List<String> out = new ArrayList<>(), apps = new ArrayList<>(), hs = new ArrayList<>(), floors = new ArrayList<>();
+        for (String p : b.apps) apps.add(names.getOrDefault(p, p));
+        for (String id : b.habits) {
+            Habit h = habits.find(id); if (h == null) continue; hs.add(h.name);
+            BlockLock.Held x = held.get(id);
+            if (x != null && x.kind().automatic()) floors.add(h.name + " stays at " + String.format(Locale.getDefault(), "%,d %s", x.target(), x.kind().unit) + " or more.");
+        }
+        out.add(join(apps) + (apps.size() == 1 ? " stays" : " stay") + " blocked, and the block can’t be deleted.");
+        out.add(b.style == Block.Style.TIMED ? "It keeps giving at most " + b.minutes + " min per habit done, from " + join(hs) + "."
+            : "It keeps needing " + (b.rule == Block.Rule.ALL ? (hs.size() == 1 ? "" : "all of ") : needText(b) + " of ") + join(hs) + ", and opens for the rest of the day.");
+        out.addAll(floors);
+        out.add("Its habits can’t be deleted or counted another way. You can still add apps and raise targets.");
+        return out;
+    }
+    private static String join(List<String> xs) {
+        if (xs.isEmpty()) return "nothing"; if (xs.size() == 1) return xs.get(0);
+        return String.join(", ", xs.subList(0, xs.size() - 1)) + " and " + xs.get(xs.size() - 1);
+    }
+
+    /** Asks how long: the end of today, a week, a month, or a chosen day (always after {@code after}, the current lock's last day, if any). */
+    private static void chooseLockDay(Activity a, Ink ink, LocalDate today, LocalDate after, Consumer<LocalDate> chosen) {
+        LocalDate[] days = {today, today.plusWeeks(1), today.plusMonths(1)};
+        String[] titles = {"Until the end of today", "For a week, until " + BlockLock.day(days[1]), "For a month, until " + BlockLock.day(days[2])};
+        List<String> labels = new ArrayList<>(); List<LocalDate> values = new ArrayList<>();
+        for (int i = 0; i < days.length; i++) if (after == null || days[i].isAfter(after)) { labels.add(titles[i]); values.add(days[i]); }
+        labels.add("Choose a day…"); values.add(null);
+        Ink.show(new AlertDialog.Builder(a).setTitle(after == null ? "Lock until…" : "Lock for longer").setItems(labels.toArray(new String[0]), (d, i) -> {
+            if (values.get(i) != null) { chosen.accept(values.get(i)); return; }
+            LocalDate first = after == null ? today : after.plusDays(1), start = first.isAfter(today.plusWeeks(1)) ? first : today.plusWeeks(1);
+            DatePickerDialog picker = new DatePickerDialog(a, (v, y, m, dd) -> chosen.accept(LocalDate.of(y, m + 1, dd)), start.getYear(), start.getMonthValue() - 1, start.getDayOfMonth());
+            ZoneId zone = ZoneId.systemDefault();
+            picker.getDatePicker().setMinDate(first.atStartOfDay(zone).toInstant().toEpochMilli());
+            picker.getDatePicker().setMaxDate(today.plusDays(BlockLock.MAX_DAYS).atStartOfDay(zone).toInstant().toEpochMilli());
+            picker.show();
+        }).setNegativeButton("Cancel", null), ink);
+    }
+
+    /** The calm confirmation: exactly what can't change until the end of {@code until}. */
+    private static void confirmLock(Activity a, Ink ink, Block b, LocalDate until, Habits habits, Map<String, String> names, Runnable lock) {
+        Map<String, BlockLock.Held> held = new HashMap<>();
+        for (String id : b.habits) { Habit h = habits.find(id); if (h != null) held.put(id, new BlockLock.Held(h.target, h.kind, h.app)); }
+        StringBuilder message = new StringBuilder("Until the end of " + BlockLock.day(until) + ", this block can only get stricter.\n");
+        for (String point : heldPoints(b, held, habits, names)) message.append("\n• ").append(point);
+        message.append("\n\nThere’s no way to end it early.");
+        Ink.show(new AlertDialog.Builder(a).setTitle("Lock until " + BlockLock.day(until) + "?").setMessage(message)
+            .setNegativeButton("Not now", null).setPositiveButton("Lock", (d, w) -> lock.run()), ink);
+    }
+
+    private static TextView heldNote(Ink ink, String text) {
+        TextView t = ink.text(text, 15, ink.soft, ink.sans); t.setPadding(0, ink.dp(6), 0, 0); return t;
     }
 
     private static TextView label(Ink ink, String title, boolean spaced) {

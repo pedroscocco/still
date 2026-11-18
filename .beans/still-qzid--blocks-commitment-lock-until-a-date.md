@@ -1,13 +1,13 @@
 ---
 # still-qzid
 title: 'Blocks: commitment lock until a date'
-status: todo
+status: in-progress
 type: task
 priority: normal
 tags:
     - phase-1
 created_at: 2026-11-18T11:04:58Z
-updated_at: 2026-11-18T11:20:14Z
+updated_at: 2026-11-18T11:56:59Z
 parent: still-v7dn
 blocked_by:
     - still-otxa
