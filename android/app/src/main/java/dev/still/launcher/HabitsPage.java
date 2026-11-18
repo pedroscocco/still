@@ -40,7 +40,9 @@ final class HabitsPage {
     // ---- Today ----
 
     /** Fills {@code root} (under its heading) with today's habits. Returns the listener that keeps it current; the caller registers it. */
-    static Habits.Listener today(Activity a, Ink ink, LinearLayout root, Habits habits, Consumer<Habit> edit, Runnable add) {
+    static Habits.Listener today(Activity a, Ink ink, LinearLayout root, Habits habits, Consumer<Habit> edit, Runnable add) { return today(a, ink, root, habits, edit, add, null); }
+    /** As above, with a "Blocked apps" link under the list ({@code blocks} may be null). */
+    static Habits.Listener today(Activity a, Ink ink, LinearLayout root, Habits habits, Consumer<Habit> edit, Runnable add, Runnable blocks) {
         TextView summary = ink.text("", 16, ink.soft, ink.mono); summary.setPadding(0, 0, 0, ink.dp(14)); root.addView(summary);
         ScrollView scroll = new ScrollView(a); LinearLayout rows = new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
         // The list reaches 12dp past the gutters so each mark's ring has room, while the marks themselves line up with the text above.
@@ -61,6 +63,7 @@ final class HabitsPage {
         LinearLayout pillRow = new LinearLayout(a); pillRow.setClipChildren(false); pillRow.setClipToPadding(false);
         pillRow.addView(ink.pill("Add a habit", false, add), new LinearLayout.LayoutParams(-2, ink.dp(52))); foot.addView(pillRow);
         TextView hint = ink.text("Long-press a habit to change it.", 15, ink.soft, ink.sans); hint.setPadding(0, ink.dp(12), 0, 0); foot.addView(hint);
+        if (blocks != null) { foot.addView(new View(a), new LinearLayout.LayoutParams(-1, ink.dp(10))); foot.addView(ink.link("Blocked apps", blocks)); } // Blocks: apps that wait for these habits.
         rows.addView(foot);
         Runnable render = () -> { summary.setText(summary(habits, false)); for (Row r : built) r.render(false); };
         render.run(); return render::run;
