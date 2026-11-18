@@ -23,7 +23,7 @@ import java.util.Locale;
 final class BlockScreen extends Dialog {
     private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
     private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
-    private TextView why, checkingLine; private LinearLayout rows, foot; private boolean opened, checking; private android.animation.ValueAnimator breath;
+    private TextView why, checkingLine; private LinearLayout rows, foot; private boolean opened, checking, asking; private android.animation.ValueAnimator breath;
 
     BlockScreen(Activity activity, String pkg, Runnable launch) {
         super(activity, R.style.AppTheme); this.activity = activity; this.pkg = pkg; this.launch = launch;
@@ -98,6 +98,11 @@ final class BlockScreen extends Dialog {
         Toast.makeText(activity, "Open until " + DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(end)) + ".", Toast.LENGTH_SHORT).show();
         open(false);
     }
+    /** Whether a habit's access screen (Health Connect, usage access) was opened from here and the host hasn't come back yet. */
+    boolean askingAccess() { return asking; }
+    /** The host is in view again. */
+    void returned() { asking = false; }
+
     /** Opens the app: after a beat when the last habit was just ticked (so the ink can land), at once otherwise. */
     private void open(boolean settle) {
         if (opened) return; opened = true; Motion.confirm(rows);
@@ -121,7 +126,7 @@ final class BlockScreen extends Dialog {
                 boolean now = !habits.isDoneToday(habit.id); habits.check(habit.id, now);
                 if (now) Motion.confirm(view); render(true);
             });
-            else view.setOnClickListener(v -> { if (habits.available(habit.kind)) habits.refresh(); else habits.requestAccess(activity, habit.kind, null); });
+            else view.setOnClickListener(v -> { if (habits.available(habit.kind)) habits.refresh(); else { asking = true; habits.requestAccess(activity, habit.kind, null); } });
             if (habit.kind == Habit.Kind.MANUAL) view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
                     super.onInitializeAccessibilityNodeInfo(host, info); info.setCheckable(true); info.setChecked(habits.isDoneToday(habit.id));

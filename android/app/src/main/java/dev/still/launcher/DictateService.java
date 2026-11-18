@@ -77,6 +77,9 @@ public final class DictateService extends AccessibilityService {
         Configuration day = new Configuration(getResources().getConfiguration()); day.uiMode = (day.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | Configuration.UI_MODE_NIGHT_NO;
         ink = new Ink(createConfigurationContext(day)); margin = ink.dp(12);
         removeStray();
+        // Someone who had the service on before blocks existed has no pebble choice stored: record "on" now, so later
+        // reading the switch (Catch them everywhere) can't mistake them for a blocks-only setup. Blocks-only writes false first.
+        choosePebbleOnConnect(prefs);
         blockWatch = new BlockWatch(this, handler);
         Diagnostics.action("dictate_anywhere_on", pebbleOn(this) ? "pebble" : "blocks only"); check();
     }
@@ -416,12 +419,30 @@ public final class DictateService extends AccessibilityService {
     /** Whether the pebble shows while you type. On by default (as before blocks used this service); off when the service was first turned on from Blocked apps. */
     static boolean pebbleOn(Context c) { return c.getSharedPreferences("still", 0).getBoolean("dictatePebble", true); }
     static void setPebble(Context c, boolean on) { c.getSharedPreferences("still", 0).edit().putBoolean("dictatePebble", on).apply(); }
+    /** On connecting: a service turned on with no pebble choice stored (set up before blocks) keeps the pebble. */
+    static void choosePebbleOnConnect(SharedPreferences p) { if (!p.contains("dictatePebble")) p.edit().putBoolean("dictatePebble", true).apply(); }
 
     /** From Blocked apps: Android's switch, without bringing the pebble unless it was already chosen. */
     static void turnOnForBlocks(Activity activity) {
         SharedPreferences p = activity.getSharedPreferences("still", 0);
-        if (!enabled(activity) && !p.contains("dictatePebble")) setPebble(activity, false);
+        // Android's own switch, not the bound list: a service that's on but not bound yet (just upgraded, or after a crash) still counts.
+        if (!switchedOn(activity) && !p.contains("dictatePebble")) setPebble(activity, false);
         Diagnostics.action("block_watch_enable", ""); openSettings(activity);
+    }
+
+    /** Whether Android's accessibility switch for this service is on (Settings.Secure), bound or not. */
+    static boolean switchedOn(Context c) {
+        return listed(Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), c.getPackageName(), DictateService.class.getName());
+    }
+    /** Whether {@code setting} (Settings.Secure's colon-separated "package/class" list, class maybe ".Short") names this service. */
+    static boolean listed(String setting, String pkg, String cls) {
+        if (setting == null) return false;
+        for (String entry : setting.split(":")) {
+            int slash = entry.indexOf('/'); if (slash <= 0 || !entry.substring(0, slash).trim().equals(pkg)) continue;
+            String c = entry.substring(slash + 1).trim(); if (c.startsWith(".")) c = pkg + c;
+            if (c.equals(cls)) return true;
+        }
+        return false;
     }
 
     static boolean enabled(Context c) {

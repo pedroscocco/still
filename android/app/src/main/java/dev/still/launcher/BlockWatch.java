@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ResolveInfo;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -16,35 +17,57 @@ import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Toast;
 import java.util.HashSet;
+import java.time.LocalDate;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Blocks outside Still: the accessibility service ({@link DictateService}) hands every event here, and when a blocked
  * app comes to the front however it was opened (a notification, recents, another launcher, a link), it is covered
  * with the block screen ({@link BlockActivity}). A running timed unlock is watched too: when it ends while the app is
- * still in front, the block screen covers it again.
+ * still in front, the block screen covers it again. At the day change, an app open for yesterday is covered again even if
+ * it stays in front. While the phone rings or a call is on (a WhatsApp or Signal call screen), nothing is covered; the
+ * app in front is checked again when the call ends.
  *
  * What it reads: the package name of the event and of the window you're using, nothing else. What it does: starts
  * Still's own block screen. It never taps, types, scrolls or closes anything in another app. Decisions are
  * {@link Blocks}'. See docs/implementation.md#blocks.
  */
-final class BlockWatch {
+final class BlockWatch implements Habits.Listener {
+    /** What to do about the app in front. */
+    enum Act { NONE, COVER, WATCH_UNLOCK }
+
     /** One minute left of a timed unlock: a quiet toast, once per unlock. */
     private static final long NUDGE_MS = 60_000, DEBOUNCE_MS = 600;
 
-    private final AccessibilityService service; private final Handler handler; private final Blocks blocks;
+    private final AccessibilityService service; private final Handler handler; private final Blocks blocks; private final Habits habits; private LocalDate day;
     private String covered; private long coveredAt; // The last cover started, to skip the burst of events one opening sends.
     private String timing; private long timingEnd; private boolean nudged; // The app whose running unlock is being watched.
     private final Runnable expire = this::expired, nudge = this::nudge;
     private final BroadcastReceiver screenOn = new BroadcastReceiver() { // The handler's clock stops while the phone sleeps.
-        @Override public void onReceive(Context c, Intent i) { if (timing != null && System.currentTimeMillis() >= timingEnd) expired(); else schedule(); }
+        @Override public void onReceive(Context c, Intent i) { habits.checkDay(); if (timing != null && System.currentTimeMillis() >= timingEnd) expired(); else schedule(); }
     };
+    /** A call ending (ringing or in call, back to normal): the app in front is checked again. */
+    private final AudioManager.OnModeChangedListener callEnded = mode -> { if (!callMode(mode)) recheck("call_ended"); };
 
     BlockWatch(AccessibilityService service, Handler handler) {
-        this.service = service; this.handler = handler; blocks = Blocks.get(service);
+        this.service = service; this.handler = handler; blocks = Blocks.get(service); habits = Habits.get(service); day = habits.today();
         service.registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+        habits.addListener(this);
+        try { service.getSystemService(AudioManager.class).addOnModeChangedListener(handler::post, callEnded); } catch (RuntimeException e) { Diagnostics.error("block_watch_calls", e); }
     }
-    void stop() { handler.removeCallbacks(expire); handler.removeCallbacks(nudge); timing = null; try { service.unregisterReceiver(screenOn); } catch (IllegalArgumentException ignored) {} }
+    void stop() {
+        handler.removeCallbacks(expire); handler.removeCallbacks(nudge); timing = null; habits.removeListener(this);
+        try { service.unregisterReceiver(screenOn); } catch (IllegalArgumentException ignored) {}
+        try { service.getSystemService(AudioManager.class).removeOnModeChangedListener(callEnded); } catch (RuntimeException ignored) {}
+    }
+
+    /** A new day locks every DAY block again: the app in front, open for yesterday, is covered even if it stays there. */
+    @Override public void habitsChanged() {
+        LocalDate now = habits.today(); if (now.equals(day)) return; // Only the day change can lock the app in front; other changes only open things.
+        day = now; recheck("new_day");
+    }
+    private void recheck(String why) { String pkg = front(); if (pkg != null) act(pkg, why); }
 
     /** Cheap for every event: a set lookup on the event's package; only a blocked app's own event asks anything more. */
     void onEvent(AccessibilityEvent event) {
@@ -55,9 +78,32 @@ final class BlockWatch {
         String pkg = p.toString();
         if (!blocks.blockedPackages().contains(pkg) || never(service, pkg)) return;
         if (!pkg.equals(front())) return; // A background window or a stray event: only the app you're using is covered.
-        if (blocks.isLockedNow(pkg)) cover(pkg, "opened");
-        else watchUnlock(pkg);
+        act(pkg, "opened");
     }
+    private void act(String pkg, String why) {
+        switch (decide(pkg, blocks.blockedPackages(), p -> never(service, p), blocks::isLockedNow, inCall(service))) {
+            case COVER -> cover(pkg, why);
+            case WATCH_UNLOCK -> watchUnlock(pkg);
+            case NONE -> {}
+        }
+    }
+
+    /**
+     * What to do about {@code front}, the app in front: cover it if a block holds it and it's locked now, unless it's
+     * never blocked or a call is on (ringing or in a call, so a call screen stays usable); watch its running unlock if
+     * it's open. Pure, for tests.
+     */
+    static Act decide(String front, Set<String> blocked, Predicate<String> never, Predicate<String> locked, boolean inCall) {
+        if (front == null || !blocked.contains(front) || never.test(front)) return Act.NONE;
+        if (!locked.test(front)) return Act.WATCH_UNLOCK;
+        return inCall ? Act.NONE : Act.COVER;
+    }
+    /** Whether the phone is ringing or in a call (a phone call or a voice/video call in an app). No permission needed. */
+    static boolean inCall(Context c) {
+        try { return callMode(c.getSystemService(AudioManager.class).getMode()); } catch (RuntimeException e) { return false; }
+    }
+    static boolean callMode(int mode) { return mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_CALL_SCREENING
+            || mode == AudioManager.MODE_CALL_REDIRECT || mode == AudioManager.MODE_COMMUNICATION_REDIRECT; }
 
     /** Covers {@code pkg} with the block screen, in its own task over the app. */
     private void cover(String pkg, String why) {
@@ -90,8 +136,7 @@ final class BlockWatch {
         if (System.currentTimeMillis() < timingEnd) { schedule(); return; }
         timing = null; handler.removeCallbacks(expire); handler.removeCallbacks(nudge);
         if (!pkg.equals(front())) return; // Not in use: its next opening is covered like any other.
-        if (blocks.isLockedNow(pkg)) cover(pkg, "unlock_ended");
-        else watchUnlock(pkg); // Another unlock was used meanwhile, or its habits were done.
+        act(pkg, "unlock_ended"); // Covered again, or watched again if another unlock was used meanwhile or its habits were done.
     }
 
     /** The package of the window you're using: the app in front (its root node's package name, nothing more), or null. */

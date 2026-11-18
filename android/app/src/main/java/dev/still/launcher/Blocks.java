@@ -52,16 +52,18 @@ final class Blocks implements Habits.Listener {
     }
 
     /**
-     * Launches {@code pkg} through {@code launch} unless a block holds it. If one does and it's locked, Habits are
-     * refreshed first (a walk may have just finished), then the block screen shows instead if it's still locked.
-     * Main thread.
+     * Launches {@code pkg} through {@code launch} at once unless it's locked right now (apps that are never blocked,
+     * and any app while the phone rings or is in a call, always launch). If it's locked, the block screen shows at
+     * once, and habit sources refresh behind it ("Checking today’s habits…"); if the refresh finds the habits done,
+     * the screen opens the app itself. Returns the screen showing, or null if the app launched. Main thread.
      */
-    static void gate(Activity activity, String pkg, Runnable launch) {
+    static BlockScreen gate(Activity activity, String pkg, Runnable launch) {
         Blocks blocks = get(activity);
-        if (pkg == null || BlockWatch.never(activity, pkg) || !blocks.isLockedNow(pkg)) { launch.run(); return; } // Unblocked apps open at once, with no refresh in the way.
+        if (pkg == null || BlockWatch.never(activity, pkg) || !blocks.isLockedNow(pkg) || BlockWatch.inCall(activity)) { launch.run(); return null; } // Unblocked apps open at once, with no refresh in the way.
         Diagnostics.action("block_shown", pkg);
         BlockScreen screen = new BlockScreen(activity, pkg, launch); screen.show(); // At once: a finished walk found by the refresh opens it from there.
         screen.checking(true); Habits.get(activity).refresh(() -> screen.checking(false));
+        return screen;
     }
 
     private final Habits.Store store; private final Habits habits; private final LongSupplier now; private final BlockLock.Clock lockClock; private final BiConsumer<String, Throwable> errors;

@@ -1,12 +1,13 @@
 ---
 # still-cx0r
 title: 'Habits first: fixes from the release review'
-status: todo
+status: in-progress
 type: task
+priority: normal
 tags:
     - phase-1
 created_at: 2026-11-18T12:31:52Z
-updated_at: 2026-11-18T12:31:52Z
+updated_at: 2026-11-18T12:32:22Z
 parent: still-v7dn
 ---
 

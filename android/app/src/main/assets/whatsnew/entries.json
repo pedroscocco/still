@@ -9,7 +9,7 @@
         "Open a blocked-apps block and choose Lock until…: the end of today, a week, a month, or a day you pick.",
         "Until then it can only get stricter: its apps stay, it can’t be deleted or need fewer habits, and goals can’t drop below where they were.",
         "Raised a goal by mistake? You can lower it back to where it was when you locked.",
-        "It ends by itself after that day. Nothing ends it early."
+        "It ends by itself after that day. Still can’t end it early, though turning off its accessibility switch or changing the clock can get around it."
       ],
       "image": "commitment-lock.jpg"
     },

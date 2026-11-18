@@ -28,10 +28,23 @@ public final class BlockActivity extends Activity {
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(new Ink(this).paper));
         screen = new BlockScreen(this, pkg, () -> { opened = true; finish(); }); // The app is underneath: just step aside.
         screen.setOnCancelListener(d -> home());
-        screen.show();
-        screen.checking(true); Habits.get(this).refresh(() -> { if (screen != null) screen.checking(false); });
+        screen.show(); // onResume refreshes habit sources.
     }
-    @Override protected void onResume() { super.onResume(); Habits.get(this).checkDay(); }
+    /** Coming into view (first, or back from Health Connect, usage access or elsewhere): ask the sources again, so the rows aren't stale. */
+    @Override protected void onResume() {
+        super.onResume(); if (screen == null) return;
+        screen.returned(); Habits habits = Habits.get(this); habits.checkDay();
+        screen.checking(true); habits.refresh(() -> { if (screen != null) screen.checking(false); });
+    }
+    // A habit source's access request from a row here (HabitSource.requestAccess): as MainActivity does, so the row updates and a "Don't allow" is remembered.
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == HabitSources.HEALTH_REQUEST) for (HabitSource source : HabitSources.all()) if (source.accessResult(this, code, RESULT_OK, null)) break;
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        for (HabitSource source : HabitSources.all()) if (source.accessResult(this, request, result, data)) break;
+    }
 
     /** Home, never back into the blocked app. */
     private void home() {

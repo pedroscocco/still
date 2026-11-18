@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     // Motion (see Motion and DESIGN.md): the home water line, the listening rings, and the breaths while thinking or transcribing.
     private Ink.WaterLine water; private Motion.Listening rings; private android.animation.ValueAnimator thinking, transcribingBreath; private boolean shown;
     private Habits.Listener habitWatch; // Keeps the page on screen in step with today's habits (see Habits).
+    private BlockScreen blockScreen; // The block screen up over Still, if any: Home and leaving put it away (it would otherwise open its app by itself later).
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
@@ -166,8 +167,8 @@ public class MainActivity extends Activity {
         watchHabits(HabitsPage.edit(this, ink, root, Habits.get(this), existing, this::habits));
     }
     // Blocks: apps that wait for today's habits (see Blocks, BlocksPage).
-    private void blocks() { screen("blocks"); heading("Blocked apps", this::habits); watchHabits(BlocksPage.list(this, ink, root, Blocks.get(this), Habits.get(this), this::block, () -> habit(null))); }
-    private void block(Block existing) { screen("block"); heading(existing == null ? "Block apps" : "Edit block", this::blocks); watchHabits(BlocksPage.edit(this, ink, root, Blocks.get(this), Habits.get(this), existing, this::blocks)); }
+    private void blocks() { screen("blocks"); heading("Blocked apps", this::habits); watchHabits(BlocksPage.list(this, ink, root, Blocks.get(this), Habits.get(this), apps, this::block, () -> habit(null))); }
+    private void block(Block existing) { screen("block"); heading(existing == null ? "Block apps" : "Edit block", this::blocks); watchHabits(BlocksPage.edit(this, ink, root, Blocks.get(this), Habits.get(this), apps, existing, this::blocks)); }
     private void watchHabits(Habits.Listener listener) { habitWatch = () -> { if (!destroyed) listener.habitsChanged(); }; Habits.get(this).addListener(habitWatch); }
 
     // ---- Assistant ----
@@ -224,11 +225,14 @@ public class MainActivity extends Activity {
 
     private void launch(Actions.App app) { launch(app, null); }
     /** {@code opened} runs only if the app really opens (not while its block screen shows instead). */
-    private void launch(Actions.App app, Runnable opened) { Blocks.gate(this, app.packageName(), () -> { // A blocked app shows the block screen instead.
+    private void launch(Actions.App app, Runnable opened) { blocked(Blocks.gate(this, app.packageName(), () -> { // A blocked app shows the block screen instead.
         Diagnostics.action("launch_app", app.packageName()); if (opened != null) opened.run(); forget();
         try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); home(); }
         catch (Exception e) { actedAt = 0; Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
-    }); }
+    })); }
+    private void blocked(BlockScreen screen) { putAwayBlock(); blockScreen = screen; }
+    /** Dismisses the block screen, so it can't open its app by itself once you've left it. */
+    private void putAwayBlock() { if (blockScreen != null && blockScreen.isShowing()) blockScreen.dismiss(); blockScreen = null; }
     /** Done with this request: the composer starts empty next time (screen() would otherwise keep its text as the draft). */
     private void forget() { draft = ""; if (input != null) input.setText(""); }
     /** Remembers a request that opened something, in case you come straight back (see cameBack). */
@@ -289,9 +293,9 @@ public class MainActivity extends Activity {
                     Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms");
                     ComponentName target = intent.resolveActivity(getPackageManager()); // A blocked app's block screen comes first (over home), as from the app list.
                     if (target != null && Blocks.get(MainActivity.this).isLockedNow(target.getPackageName())) { forget(); home(); }
-                    Blocks.gate(MainActivity.this, target == null ? null : target.getPackageName(), () -> {
+                    blocked(Blocks.gate(MainActivity.this, target == null ? null : target.getPackageName(), () -> {
                         try { Actions.start(MainActivity.this, intent); Motion.confirm(root); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
-                    });
+                    }));
                 });
             }
             public void answered(String text) {
@@ -587,7 +591,7 @@ public class MainActivity extends Activity {
         if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
-        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon(); cameBack();
+        super.onResume(); shake.start(); refreshApps(); if (blockScreen != null) blockScreen.returned(); Diagnostics.flushSoon(); cameBack();
         Habits habits = Habits.get(this); if (!habits.checkDay()) habits.refresh(); // A new day refreshes by itself.
         if (habitWatch != null) habitWatch.habitsChanged(); // The habit line or page catches up with anything missed while away (access granted in settings, say).
         if (water != null && page.equals("home")) water.stir(); // Home comes into view: the water moves a little, then settles.
@@ -607,11 +611,12 @@ public class MainActivity extends Activity {
     @Override protected void onPause() { shake.stop(); if (water != null) water.rest(); super.onPause(); }
     @Override protected void onStop() {
         super.onStop(); stoppedAt = SystemClock.elapsedRealtime();
+        if (blockScreen != null && !blockScreen.askingAccess()) putAwayBlock(); // Left (another app, recents, screen off): no surprise self-open later. A habit's access screen comes back to it.
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); if (rings != null) rings.stop(); if (talk != null) { talk.setScaleX(1); talk.setScaleY(1); } updateTalk(); }
         worker.execute(Dictation::release); // ~700 MB; reloads in a second or two while you speak.
         Updater.applyStaged(this, true); // Installing restarts Still, so automatic updates wait until it's out of view.
     }
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); if (!handle(intent)) home(); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); putAwayBlock(); if (!handle(intent)) home(); } // Home (or any new intent) puts the block screen away.
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         for (HabitSource source : HabitSources.all()) if (source.accessResult(this, request, result, data)) break; // A habit source's access request (HabitSource.requestAccess).

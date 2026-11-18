@@ -22,7 +22,7 @@ final class BlocksPage {
     private BlocksPage() {}
 
     /** Fills {@code root} (under its heading) with the blocks. Returns the listener that keeps their state current. */
-    static Habits.Listener list(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, Consumer<Block> edit, Runnable addHabit) {
+    static Habits.Listener list(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, List<Actions.App> installed, Consumer<Block> edit, Runnable addHabit) {
         TextView intro = ink.text("Apps that wait until today’s habits are done.", 16, ink.soft, ink.sans);
         intro.setPadding(0, 0, 0, ink.dp(14)); root.addView(intro);
         // Opened from a notification, recents or anywhere else, a blocked app is covered only while the accessibility service is on.
@@ -38,7 +38,7 @@ final class BlocksPage {
         outside.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> { if (focused && outside.isAttachedToWindow()) outsideRender.run(); }); // Back from Android's settings.
         ScrollView scroll = new ScrollView(a); LinearLayout rows = new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
         scroll.addView(rows); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        Map<String, String> names = names(a);
+        Map<String, String> names = names(a, installed);
         List<Block> all = blocks.all(); List<Runnable> renders = new ArrayList<>();
         for (Block b : all) {
             LinearLayout row = new LinearLayout(a); row.setOrientation(LinearLayout.VERTICAL); row.setMinimumHeight(ink.dp(76)); row.setGravity(Gravity.CENTER_VERTICAL);
@@ -68,12 +68,12 @@ final class BlocksPage {
     }
 
     /** Fills {@code root} with the add or edit form; {@code existing} null adds. {@code done} returns to the list. */
-    static Habits.Listener edit(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, Block existing, Runnable done) {
+    static Habits.Listener edit(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, List<Actions.App> installed, Block existing, Runnable done) {
         ScrollView scroll = new ScrollView(a); LinearLayout form = new LinearLayout(a); form.setOrientation(LinearLayout.VERTICAL); form.setClipChildren(false); form.setClipToPadding(false);
         scroll.addView(form); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         BlockLock lock = existing == null ? null : blocks.lockOf(existing.id); boolean held = lock != null;
         Block snap = held ? lock.snapshot : null;
-        Map<String, String> names = names(a);
+        Map<String, String> names = names(a, installed);
         LinkedHashSet<String> apps = new LinkedHashSet<>(existing == null ? List.of() : existing.apps), chosen = new LinkedHashSet<>(existing == null ? List.of() : existing.habits);
         Block.Rule[] rule = {existing == null ? Block.Rule.ALL : existing.rule}; Block.Style[] style = {existing == null ? Block.Style.DAY : existing.style};
 
@@ -138,7 +138,7 @@ final class BlocksPage {
                 note.setPadding(ink.dp(10), ink.dp(2), ink.dp(10), ink.dp(8)); stylePanel.addView(note);
             }
         };
-        pick.setOnClickListener(v -> pickApps(a, ink, blocks, existing, apps, held ? snap.apps : List.of(), held ? lock.untilText() : "", render[0]));
+        pick.setOnClickListener(v -> pickApps(a, ink, blocks, installed, existing, apps, held ? snap.apps : List.of(), held ? lock.untilText() : "", render[0]));
         render[0].run();
 
         // Commitment lock: an existing block can be locked until a day; while locked it can only get stricter.
@@ -196,13 +196,15 @@ final class BlocksPage {
 
     private static int number(EditText field) { try { return Integer.parseInt(field.getText().toString().trim()); } catch (NumberFormatException e) { return 0; } }
 
-    /** Launcher apps by package, for names. */
-    private static Map<String, String> names(Activity a) { Map<String, String> out = new HashMap<>(); for (Actions.App app : Actions.installed(a)) out.putIfAbsent(app.packageName(), app.label()); return out; }
+    /** Launcher apps by package, for names: from the launcher's cached app list (refreshed off the main thread on resume). */
+    private static Map<String, String> names(Activity a, List<Actions.App> installed) { Map<String, String> out = new HashMap<>(); for (Actions.App app : apps(a, installed)) out.putIfAbsent(app.packageName(), app.label()); return out; }
+    /** The cached list, or a fresh one only if it hasn't loaded yet (a first launch straight into this page). */
+    private static List<Actions.App> apps(Activity a, List<Actions.App> installed) { return installed == null || installed.isEmpty() ? Actions.installed(a) : installed; }
 
     /** The launcher's app list, several at a time; apps already in another block aren't offered (an app belongs to one block). */
-    private static void pickApps(Activity a, Ink ink, Blocks blocks, Block existing, Set<String> apps, List<String> kept, String until, Runnable after) {
+    private static void pickApps(Activity a, Ink ink, Blocks blocks, List<Actions.App> installed, Block existing, Set<String> apps, List<String> kept, String until, Runnable after) {
         List<Actions.App> offered = new ArrayList<>(); Set<String> seen = new HashSet<>();
-        for (Actions.App app : Actions.installed(a)) {
+        for (Actions.App app : apps(a, installed)) {
             Block other = blocks.blockFor(app.packageName());
             if (BlockWatch.never(a, app.packageName())) continue; // Phone, emergency, Settings, Still: never blocked.
             if ((other == null || (existing != null && other.id.equals(existing.id))) && seen.add(app.packageName())) offered.add(app);
@@ -277,7 +279,8 @@ final class BlocksPage {
         for (String id : b.habits) { Habit h = habits.find(id); if (h != null) held.put(id, new BlockLock.Held(h.target, h.kind, h.app)); }
         StringBuilder message = new StringBuilder("Until the end of " + BlockLock.day(until) + ", this block can only get stricter.\n");
         for (String point : heldPoints(b, held, habits, names)) message.append("\n• ").append(point);
-        message.append("\n\nThere’s no way to end it early.");
+        message.append("\n\nStill has no way to end it early. Turning off its accessibility switch, or changing the phone’s clock, can get around it.");
+        if (!DictateService.switchedOn(a) && !DictateService.enabled(a)) message.append("\n\nStill’s accessibility switch is off now, so these apps are held only when opened from Still, not from notifications or recents.");
         Ink.show(new AlertDialog.Builder(a).setTitle("Lock until " + BlockLock.day(until) + "?").setMessage(message)
             .setNegativeButton("Not now", null).setPositiveButton("Lock", (d, w) -> lock.run()), ink);
     }
