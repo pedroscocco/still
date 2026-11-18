@@ -160,8 +160,8 @@ The hand shows in three places only: Recursive's casual letterforms, a slight wo
 - Recursive in three voices: mono casual for numbers, sans casual for spoken words, semi-casual sans for body and controls.
 - Chunky pill and pebble controls with a soft ink-tinted shadow; flat wash panels.
 - Hand-drawn, wobbling line icons from one generator, tinted with the accent.
-- A water line on home, a different shape each day: drawn by hand on the day's first look, then it stirs and settles.
-- Motion that ends in stillness: ink pressed into paper, rings on water, never a loop that outlives its state.
+- A water line on home, edge to edge, a different shape each day: drawn by hand on the day's first look, then drifting slowly while home is in view.
+- Motion that ends in stillness: ink pressed into paper, rings on water, never a loop that outlives its state (the water drifts only while home is in view).
 - Vermilion exists only as the correction pen in report markup.
 
 ## Colors
@@ -215,7 +215,7 @@ Sizes are sp so they follow the system font scale. Base line spacing is 1.12; th
 
 ## Layout
 
-A single column on a wide paper margin: 28dp gutters on every full screen (plus system-bar insets), 20dp in the report dialog, 24dp inside the What's new sheet. Home is sparse: clock, date and weather at the top; empty paper; then the water line (40dp tall, full width), and under it the greeting left and the 64dp ink pebble right. The assistant composer puts the input high, app suggestions as tonal pills under it (48dp, 8dp apart), and the talk/send pebble (76dp) centred at the bottom. Answer and retry rows end in a tonal pill left and a link or filled pill right. Settings stacks casual section headings over wash panels (26dp above each heading). Touch targets are 48dp minimum.
+A single column on a wide paper margin: 28dp gutters on every full screen (plus system-bar insets), 20dp in the report dialog, 24dp inside the What's new sheet. Home is sparse: clock, date and weather at the top; empty paper; then the water line (40dp tall, edge to edge past the gutters), and under it the greeting left and the 64dp ink pebble right. The assistant composer puts the input high, app suggestions as tonal pills under it (48dp, 8dp apart), and the talk/send pebble (76dp) centred at the bottom. Answer and retry rows end in a tonal pill left and a link or filled pill right. Settings stacks casual section headings over wash panels (26dp above each heading). Touch targets are 48dp minimum.
 
 ## Elevation & Depth
 
@@ -267,7 +267,7 @@ System dialogs use the paper dialog theme: sheet background inset 16dp, 28dp rad
 The screenshot sits in a 16dp rounded frame with a rule stroke; the pen and circles draw in vermilion with round caps. Compose row: field, tonal mic pebble, filled Send pill, bottom-aligned.
 
 ### The water line (signature)
-A hand-drawn ink wave across home: a 2.2dp accent stroke and a shorter, fainter echo (1.6dp, ~43% alpha) beneath it. Its shape comes from a seed of the day and year, so it differs each day. On the first look at home each day it draws in left to right like a pen: 1.6 s, 150 ms delay, decelerate (factor 1.6), the echo starting a quarter of the way in, and the greeting settles in as the pen lifts (900 ms delay, 700 ms). After that it is already there. Whenever home comes into view the water stirs: a slow tide (the swell drifts sideways, the echo the other way, slower) that eases in over 2 s and back to rest by 14 s, ticking at about 30 fps. Coming back from the assistant or an answer drops a ripple from the pebble end; touching the line ripples from the finger (a small packet of waves travelling both ways, gone in 2.2 s). It stops the moment home leaves view and never takes a touch away from the long-press. With animations off it is simply there. It is decorative and hidden from accessibility.
+A hand-drawn ink wave across home from one screen edge to the other (past the 28dp gutters, its round caps just off screen): a 2.2dp accent stroke and a fainter echo (1.6dp, ~43% alpha) beneath it, also edge to edge. Its shape comes from a seed of the day and year, so it differs each day. On the first look at home each day it draws in left to right like a pen: 1.6 s, 150 ms delay, decelerate (factor 1.6), the echo starting a quarter of the way in, and the greeting settles in as the pen lifts (900 ms delay, 700 ms). After that it is already there. While home is in view the water drifts constantly and calmly: the swell slides sideways (0.12 rad/s), the echo the other way a little slower (0.08 rad/s), and each breathes ±7% (11 s and 13 s, out of step), at 30 fps. Whenever home comes into view a slow tide adds to the drift, easing in over 2 s and back to the drift by 14 s. Coming back from the assistant or an answer drops a ripple from the pebble end; touching the line ripples from the finger (a small packet of waves travelling both ways, gone in 2.2 s). It stops the moment home leaves view or the screen goes off, and never takes a touch away from the long-press. With animations off it is simply there. It is decorative and hidden from accessibility.
 
 ### Habits
 Home gets one line under the weather, in the data voice (mono 16sp, soft): "1 of 3 habits done", then "Habits done for today". It's there only once a habit exists, has no icon, count badge or colour, and opens the Habits page (48dp tall). The page lists today's habits: a 44dp wash square (15dp corners) beside each name (casual 22sp) and a mono 14sp status ("Tap when done", "Done", "4,210 of 8,000 steps"). The square is the habit's water level: automatic progress fills it from the bottom with the accent at 38%; done is a solid accent square with the on-accent check. The squares sit on the gutter; the list reaches 12dp past it so their rings aren't clipped. Below the list: a tonal "Add a habit" pill (filled when the list is empty, the page's only action) and a soft hint, "Long-press a habit to change it." The add/edit page stacks casual titles over a name field, a wash panel of kinds (the chosen one an accent pill with a check and a 2dp lift; kinds whose source isn't ready yet in soft body weight with a mono "Coming soon"), the target and app when needed, then Delete (link) left and Add/Save (filled) right. Drawn by `HabitsPage`.
@@ -313,14 +313,14 @@ Every icon is a vector drawable generated by `scripts/ink-icons.py`: a few strok
 - **Do** give every new icon to `scripts/ink-icons.py` so it shares the wobble and stroke family.
 - **Do** keep home to clock, date, weather, water line, greeting and the one pebble, plus the habit line once the owner has added a habit.
 - **Do** keep 28dp gutters, 48dp targets and sp text.
-- **Do** respect the animator setting for any motion; the water line is the model: one gesture, then stillness. Every loop is bounded by the state it shows, or by a few seconds.
+- **Do** respect the animator setting for any motion; the press and pen are the model: one gesture, then stillness. Every loop is bounded by the state it shows, or by a few seconds; the one exception is the water's slow drift, bounded by home being in view.
 
 ### Don't:
 - **Don't** add a second colour. Vermilion is the report pen and nothing else.
 - **Don't** use unicode glyphs, emoji or a stock icon set for icons.
 - **Don't** use a system or network font; Recursive ships in the APK.
 - **Don't** put a grey or black shadow under a light-scheme control; lift is ink-tinted.
-- **Don't** add looping or ambient motion to home beyond the water's short tide; nothing on home may move for more than a few seconds or while it is out of view.
+- **Don't** add looping or ambient motion to home beyond the water's slow drift and short tide; nothing on home may move while it is out of view, and nothing else on home may move for more than a few seconds.
 
 ### Platform notes
 A password input type resets a field's face to monospace; set the sans face again after `setInputType`. Shadows need the parent rows (and on home, the root) to stop clipping children and padding; screens that scroll keep the root clipped, or scrolled content draws under the status bar. Their scroll view takes the bottom inset as padding with `clipToPadding(false)`, so lists run under the gesture bar. Toasts are rendered by the system and keep its style.
