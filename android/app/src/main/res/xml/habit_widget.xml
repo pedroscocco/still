@@ -4,5 +4,5 @@
     android:minWidth="180dp" android:minHeight="110dp" android:minResizeWidth="140dp" android:minResizeHeight="80dp"
     android:targetCellWidth="3" android:targetCellHeight="2" android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="1800000" android:widgetCategory="home_screen|keyguard"
-    android:initialLayout="@layout/widget_habits" android:previewLayout="@layout/widget_habits_preview"
+    android:initialLayout="@layout/widget_habits" android:previewImage="@drawable/widget_habits_preview" android:previewLayout="@layout/widget_habits_preview"
     android:description="@string/habit_widget_description" />

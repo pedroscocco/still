@@ -63,11 +63,11 @@ final class HabitHistory {
         Map<String, Habits.Entry> m = history.get(date); return m == null ? null : m.get(habit.id);
     }
 
-    /** "12 of the last 30 days", or for a younger habit "4 of 9 days since you began", "Started today". */
+    /** "12 of the last 30 days", or for a younger habit "4 of 9 days so far", "Started today". */
     String summary() {
         if (days >= WINDOW) return done + " of the last " + WINDOW + " days";
         if (days <= 1) return done == 1 ? "Done today, its first day" : "Started today";
-        return done + " of " + days + " days since you began";
+        return done + " of " + days + " days so far";
     }
 
     /** The first day the grid covers, for a caller that reads history. */

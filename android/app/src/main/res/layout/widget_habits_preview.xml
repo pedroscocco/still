@@ -1,24 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What the widget picker shows: the widget with two example habits, one done. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="@drawable/widget_paper" android:clipToOutline="true" android:padding="16dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingBottom="6dp">
-        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Habits"
-            android:fontFamily="@font/still_sans_casual" android:textSize="20sp" android:textColor="@color/ink" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="1 of 2 done today"
-            android:fontFamily="@font/still_mono_casual" android:textSize="13sp" android:textColor="@color/soft" />
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="4dp" android:paddingBottom="4dp">
-        <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
-            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_mark_ink" android:importantForAccessibility="no" />
-            <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:padding="5dp" android:src="@drawable/ic_check" android:tint="@color/on_accent" android:importantForAccessibility="no" />
-        </FrameLayout>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Read"
-            android:fontFamily="@font/still_sans_casual" android:textSize="17sp" android:textColor="@color/ink" />
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="4dp" android:paddingBottom="4dp">
-        <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/widget_mark_wash" android:importantForAccessibility="no" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="Walk"
-            android:fontFamily="@font/still_sans_casual" android:textSize="17sp" android:textColor="@color/ink" />
-    </LinearLayout>
-</LinearLayout>
+<!-- What the widget picker shows: a picture of the widget (launchers don't draw an app's fonts in a preview layout), clipped to the widget's corners. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_paper" android:clipToOutline="true">
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_habits_preview" android:scaleType="centerCrop"
+        android:contentDescription="@string/habit_widget_description" />
+</FrameLayout>

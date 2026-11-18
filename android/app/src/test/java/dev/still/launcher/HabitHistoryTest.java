@@ -43,7 +43,7 @@ public class HabitHistoryTest {
         assertEquals(HabitHistory.State.DONE, at(hh, created).state()); // Its first day counts.
         assertEquals(HabitHistory.State.MISSED, at(hh, created.plusDays(1)).state());
         assertEquals(1, hh.done); assertEquals(4, hh.days); // Created, two more, today.
-        assertEquals("1 of 4 days since you began", hh.summary());
+        assertEquals("1 of 4 days so far", hh.summary());
     }
 
     @Test public void stalePastRecordsBeforeCreatedDoNotCount() {
@@ -76,7 +76,7 @@ public class HabitHistoryTest {
         HabitHistory hh = HabitHistory.of(h, TODAY, m, DayOfWeek.MONDAY);
         assertEquals(0.5f, at(hh, TODAY.minusDays(2)).level(), 0.001f);
         assertEquals(HabitHistory.State.OPEN, at(hh, TODAY).state()); assertEquals(0.5f, at(hh, TODAY).level(), 0.001f);
-        assertEquals(0, hh.done); assertEquals("0 of 11 days since you began", hh.summary());
+        assertEquals(0, hh.done); assertEquals("0 of 11 days so far", hh.summary());
     }
 
     @Test public void aHabitAddedTodaySaysSo() {
@@ -98,6 +98,6 @@ public class HabitHistoryTest {
         assertEquals(HabitHistory.State.DONE, at(hh, TODAY.minusDays(2)).state());
         assertEquals(HabitHistory.State.MISSED, at(hh, TODAY.minusDays(1)).state());
         assertEquals(HabitHistory.State.BLANK, at(hh, TODAY.minusDays(3)).state());
-        assertEquals("1 of 3 days since you began", hh.summary());
+        assertEquals("1 of 3 days so far", hh.summary());
     }
 }
