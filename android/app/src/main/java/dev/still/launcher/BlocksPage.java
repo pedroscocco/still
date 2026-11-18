@@ -38,7 +38,7 @@ final class BlocksPage {
             TextView lockLine = ink.text("", 14, ink.soft, ink.mono); lockLine.setPadding(0, ink.dp(2), 0, 0); row.addView(lockLine);
             renders.add(() -> {
                 BlockLock lock = blocks.lockOf(b.id);
-                lockLine.setVisibility(lock == null ? View.GONE : View.VISIBLE); if (lock != null) lockLine.setText("Locked until " + lock.untilText());
+                lockLine.setVisibility(lock == null ? View.GONE : View.VISIBLE); if (lock != null) lockLine.setText(lock.statusText(habits.today()));
                 Blocks.Status s = blocks.status(b.apps.get(0));
                 String how = b.style == Block.Style.TIMED ? b.minutes + " min per habit done" : b.ruleText();
                 String now = s == null ? "" : s.openForDay() ? " · open today" : s.unlockEndsAt() > 0 ? " · unlocked for now" : " · locked";
@@ -118,7 +118,7 @@ final class BlocksPage {
             stylePanel.addView(choice(a, ink, "A few minutes per habit", !day, timedOpen || !day ? "" : "Held", timedOpen || !day, () -> { style[0] = Block.Style.TIMED; render[0].run(); }));
             if (held) {
                 ruleNote.setText(snap.style == Block.Style.TIMED ? "Locked until " + lock.untilText() + ": it keeps opening a few minutes per habit, and new habits can’t bank more."
-                    : "Locked until " + lock.untilText() + ": it keeps needing " + needText(snap) + " of the habits it had.");
+                    : "Locked until " + lock.untilText() + ": it keeps needing " + (snap.rule == Block.Rule.ALL ? "all" : needText(snap)) + " of the habits it had.");
                 form.removeView(ruleNote); form.addView(ruleNote, form.indexOfChild(day ? rulePanel : stylePanel) + 1);
             }
             if (!day) {
@@ -137,6 +137,9 @@ final class BlocksPage {
             LinearLayout lockPanel = panel(a, ink); lockPanel.setPadding(ink.dp(18), ink.dp(12), ink.dp(18), ink.dp(4)); form.addView(lockPanel);
             if (held) {
                 lockPanel.addView(ink.text("Locked until " + lock.untilText(), 20, ink.ink, ink.casual));
+                if (habits.today().isAfter(lock.until)) { // Held by real time: the phone's date was moved forward in this boot.
+                    TextView moved = ink.text("The phone’s date moved forward, so it ends once that day has really passed.", 15, ink.soft, ink.sans); moved.setPadding(0, ink.dp(6), 0, 0); lockPanel.addView(moved);
+                }
                 for (String point : heldPoints(snap, lock.habits, habits, names)) {
                     TextView t = ink.text(point, 15, ink.soft, ink.sans); t.setPadding(0, ink.dp(6), 0, 0); lockPanel.addView(t);
                 }
@@ -196,7 +199,7 @@ final class BlocksPage {
         for (int i = 0; i < labels.length; i++) { labels[i] = offered.get(i).label(); on[i] = apps.contains(offered.get(i).packageName()); }
         Ink.show(new AlertDialog.Builder(a).setTitle("Which apps?").setMultiChoiceItems(labels, on, (d, i, checked) -> {
                 if (!checked && kept.contains(offered.get(i).packageName())) { // Held by the lock: it stays ticked.
-                    ((AlertDialog) d).getListView().setItemChecked(i, true);
+                    on[i] = true; ((AlertDialog) d).getListView().setItemChecked(i, true); // The dialog already wrote false into on[].
                     Toast.makeText(a, "Locked until " + until + ": " + labels[i] + " stays blocked.", Toast.LENGTH_SHORT).show(); return;
                 }
                 on[i] = checked;

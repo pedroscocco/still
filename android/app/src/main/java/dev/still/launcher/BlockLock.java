@@ -66,6 +66,14 @@ final class BlockLock {
         return ran >= 0 && ran < realLength;
     }
 
+    /**
+     * "Locked until Tue 25 Nov", or, when only real time still holds it (the phone's date was moved past that day in
+     * this boot), says so, so the date shown never looks wrong.
+     */
+    String statusText(LocalDate today) {
+        return today.isAfter(until) ? "Locked until " + untilText() + " ends in real time (the phone’s date moved)" : "Locked until " + untilText();
+    }
+
     /** "Tue 25 Nov". */
     String untilText() { return day(until); }
     static String day(LocalDate d) { return d.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)); }

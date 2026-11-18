@@ -129,6 +129,8 @@ public class BlockLockTest {
         wall[0] += 3 * 24 * HOUR; today[0] = DAY.plusDays(3); elapsed[0] += HOUR; // The date jumps three days; an hour really passed.
         assertTrue(blocks.heldByLock(b)); refused(() -> blocks.delete(b.id));
         assertTrue("a restart in the same boot agrees", open().heldByLock(b));
+        assertEquals("Locked until Wed 18 Nov ends in real time (the phone’s date moved)", blocks.lockOf(b.id).statusText(today[0]));
+        assertEquals("Locked until Wed 18 Nov", blocks.lockOf(b.id).statusText(DAY));
         elapsed[0] += 11 * HOUR; // Now the real end of that day has passed.
         assertFalse(blocks.heldByLock(b));
     }
