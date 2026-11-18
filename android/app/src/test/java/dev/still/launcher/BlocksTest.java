@@ -105,8 +105,18 @@ public class BlocksTest {
         habits.check(read.id, false); habits.check(read.id, true);
         assertEquals("re-ticking doesn't bank a new unlock", 0, restarted.status(SOCIAL).unlocksLeft());
         habits.check(walk.id, true);
-        assertFalse("meeting the rule opens it for the day", restarted.isLockedNow(SOCIAL));
-        assertEquals("nothing to spend while open", 0, restarted.useUnlock(SOCIAL));
+        assertTrue("a timed block never opens for the whole day", restarted.isLockedNow(SOCIAL));
+        assertEquals(1, restarted.status(SOCIAL).unlocksLeft());
+    }
+
+    @Test public void oneHabitTimedBlockBanksAndNeverOpensForTheDay() {
+        blocks.save(block(Block.Rule.ONE, 0, Block.Style.TIMED, read));
+        habits.check(read.id, true);
+        Blocks.Status s = blocks.status(SOCIAL);
+        assertTrue(s.locked()); assertFalse(s.openForDay()); assertEquals(1, s.unlocksLeft());
+        habits.delete(read.id);
+        assertEquals("what it banked stays", 1, blocks.status(SOCIAL).unlocksLeft());
+        assertFalse("with no habits left it doesn't stay locked", blocks.isLockedNow(SOCIAL));
     }
 
     @Test public void newDayClearsBankedUnlocks() {
@@ -147,11 +157,12 @@ public class BlocksTest {
     }
 
     @Test public void editingKeepsTodaysUnlocksAndMayLockAgain() {
-        Block b = block(Block.Rule.ONE, 0, Block.Style.TIMED, read, walk); blocks.save(b);
+        Block b = block(Block.Rule.ONE, 0, Block.Style.DAY, read, walk); blocks.save(b);
         habits.check(read.id, true); assertFalse(blocks.isLockedNow(SOCIAL));
+        blocks.save(b.edited(b.apps, b.habits, Block.Rule.ALL, 0, Block.Style.DAY, 15));
+        assertTrue("a harder rule locks it again", blocks.status(SOCIAL).locked());
         blocks.save(b.edited(b.apps, b.habits, Block.Rule.ALL, 0, Block.Style.TIMED, 15));
-        Blocks.Status s = blocks.status(SOCIAL);
-        assertTrue("a harder rule locks it again", s.locked());
+        assertEquals("switching to timed banks what's already done", 1, blocks.status(SOCIAL).unlocksLeft());
         blocks.delete(b.id);
         assertFalse(blocks.isLockedNow(SOCIAL)); assertTrue(open().all().isEmpty());
     }

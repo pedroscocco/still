@@ -63,12 +63,12 @@ final class BlockScreen extends Dialog {
         if (s == null || !s.locked()) { open(true); return; }
         Block b = s.block(); int n = s.needed(), m = s.counted().size();
         String needs = n >= m ? (m == 1 ? "this is done" : "these are done") : n == 1 ? "one of these is done" : n + " of these are done";
-        why.setText("Opens for the day once " + needs + "." + (b.style == Block.Style.TIMED ? " Each one done also gives you " + b.minutes + " min." : ""));
+        why.setText(b.style == Block.Style.TIMED ? "Each habit done gives you " + b.minutes + " min, once a day." : "Opens for the day once " + needs + ".");
         for (int i = 0; i < rows.getChildCount(); i++) if (rows.getChildAt(i).getTag() instanceof Row r) r.render(false);
         foot.removeAllViews();
         if (s.unlocksLeft() > 0) {
             LinearLayout row = new LinearLayout(activity); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(14), 0, 0); row.setClipChildren(false); row.setClipToPadding(false);
-            TextView banked = ink.text(s.unlocksLeft() == 1 ? "1 unlock" : s.unlocksLeft() + " unlocks", 14, ink.soft, ink.mono);
+            TextView banked = ink.text(s.unlocksLeft() == 1 ? "1 unlock banked" : s.unlocksLeft() + " unlocks banked", 14, ink.soft, ink.mono);
             row.addView(banked, new LinearLayout.LayoutParams(0, -2, 1));
             row.addView(ink.pill("Use 1 unlock (" + b.minutes + " min)", true, this::useUnlock), new LinearLayout.LayoutParams(-2, dp(52)));
             foot.addView(row);

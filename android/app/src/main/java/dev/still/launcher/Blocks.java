@@ -12,7 +12,7 @@ import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 
 /**
- * Apps that stay locked until today's habits are done: the blocks, and the one place that decides whether an app is
+ * Apps that stay locked until today's habits are done (DAY blocks) or open a few minutes per finished habit (TIMED): the blocks, and the one place that decides whether an app is
  * locked right now. The launcher asks through {@link #gate}; anything else that needs the answer (an accessibility
  * service covering an app opened from a notification or recents) asks {@link #isLockedNow} and {@link #unlockEndsAt}.
  *
@@ -202,9 +202,10 @@ final class Blocks implements Habits.Listener {
             DayState st = state(b.id);
             for (Habit h : counted) if (seen.done.contains(h.id)) {
                 done++;
-                if (b.style == Block.Style.TIMED && !st.open && st.banked.add(h.id)) changed = true; // Once per habit per day, never on flips.
+                if (b.style == Block.Style.TIMED && st.banked.add(h.id)) changed = true; // Once per habit per day, never on flips.
             }
-            if (!st.open && done >= b.needed(counted.size())) { st.open = true; changed = true; }
+            if (b.style == Block.Style.DAY && !st.open && done >= b.needed(counted.size())) { st.open = true; changed = true; }
+            if (b.style == Block.Style.TIMED && !st.open && counted.isEmpty()) { st.open = true; changed = true; } // Nothing left that could bank time: never stay locked on deleted habits.
         }
         if (changed) saveDay();
     }

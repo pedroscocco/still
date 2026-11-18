@@ -31,10 +31,10 @@ A launcher that is mostly empty on purpose, with a one-shot assistant that runs 
 
 ## Capabilities and Constraints
 
-- Screens: Home (with a habit line once habits exist), Habits (today's list, add/edit), Assistant composer (with app suggestions, talk/send button, "Not what you wanted?" retry row), Answer, Settings, All apps, Report dialog (screenshot markup, kind, note, dictation), What's new card, system dialogs and toasts.
+- Screens: Home (with a habit line once habits exist), Habits (today's list, add/edit), Blocked apps (list, add/edit), Block screen, Assistant composer (with app suggestions, talk/send button, "Not what you wanted?" retry row), Answer, Settings, All apps, Report dialog (screenshot markup, kind, note, dictation), What's new card, system dialogs and toasts.
 - On-device dictation (~670 MB model, downloaded once). App names launch offline without the model.
 - Fonts and images must ship in the APK; no network fonts. English-only UI.
-- Assistant replies are text, never device commands. Do not depict capabilities that do not exist (no app blocking, no device-owner enforcement yet).
+- Assistant replies are text, never device commands. Do not depict capabilities that do not exist: Blocks gate apps opened from Still only (not from notifications, recents or other launchers), and there is no device-owner enforcement yet.
 
 ## Brand Commitments
 

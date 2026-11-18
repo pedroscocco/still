@@ -34,7 +34,7 @@ final class BlocksPage {
             TextView meta = ink.text("", 14, ink.soft, ink.mono); meta.setPadding(0, ink.dp(2), 0, 0); row.addView(meta);
             renders.add(() -> {
                 Blocks.Status s = blocks.status(b.apps.get(0));
-                String how = b.ruleText() + (b.style == Block.Style.TIMED ? " · " + b.minutes + " min per habit" : "");
+                String how = b.style == Block.Style.TIMED ? b.minutes + " min per habit done" : b.ruleText();
                 String now = s == null ? "" : s.openForDay() ? " · open today" : s.unlockEndsAt() > 0 ? " · unlocked for now" : " · locked";
                 meta.setText(how + now); row.setContentDescription(title.getText() + ", " + how + now + ". Change block.");
             });
@@ -66,12 +66,12 @@ final class BlocksPage {
         form.addView(label(ink, "Habits", true));
         LinearLayout habitPanel = panel(a, ink); form.addView(habitPanel);
 
-        form.addView(label(ink, "Opens when", true));
+        form.addView(label(ink, "How it opens", true));
+        LinearLayout stylePanel = panel(a, ink); form.addView(stylePanel);
+        TextView ruleLabel = label(ink, "Opens when", true); form.addView(ruleLabel);
         LinearLayout rulePanel = panel(a, ink); form.addView(rulePanel);
         LinearLayout needRow = numberRow(a, ink, existing != null && existing.rule == Block.Rule.SOME ? existing.need : 2, "Need"); EditText need = (EditText) needRow.getChildAt(0); TextView needOf = (TextView) needRow.getChildAt(1);
 
-        form.addView(label(ink, "After that", true));
-        LinearLayout stylePanel = panel(a, ink); form.addView(stylePanel);
         LinearLayout minutesRow = numberRow(a, ink, existing == null ? Block.DEFAULT_MINUTES : existing.minutes, "Minutes per unlock"); EditText minutes = (EditText) minutesRow.getChildAt(0);
         ((TextView) minutesRow.getChildAt(1)).setText("min per habit done");
 
@@ -91,18 +91,19 @@ final class BlocksPage {
                     if (!chosen.remove(h.id)) chosen.add(h.id); render[0].run();
                 }));
             }
-            int m = Math.max(1, chosen.size());
+            int m = Math.max(1, chosen.size()); boolean day = style[0] == Block.Style.DAY;
+            ruleLabel.setVisibility(day ? View.VISIBLE : View.GONE); rulePanel.setVisibility(day ? View.VISIBLE : View.GONE);
             rulePanel.removeAllViews();
             rulePanel.addView(choice(a, ink, "All of them are done", rule[0] == Block.Rule.ALL, "", true, () -> { rule[0] = Block.Rule.ALL; render[0].run(); }));
             rulePanel.addView(choice(a, ink, "Any one is done", rule[0] == Block.Rule.ONE, "", true, () -> { rule[0] = Block.Rule.ONE; render[0].run(); }));
             rulePanel.addView(choice(a, ink, "Some are done", rule[0] == Block.Rule.SOME, "", true, () -> { rule[0] = Block.Rule.SOME; render[0].run(); }));
             if (rule[0] == Block.Rule.SOME) { needOf.setText("of " + m + " habits"); rulePanel.addView(needRow); }
             stylePanel.removeAllViews();
-            stylePanel.addView(choice(a, ink, "Open for the rest of the day", style[0] == Block.Style.DAY, "", true, () -> { style[0] = Block.Style.DAY; render[0].run(); }));
-            stylePanel.addView(choice(a, ink, "Also earn time as you go", style[0] == Block.Style.TIMED, "", true, () -> { style[0] = Block.Style.TIMED; render[0].run(); }));
-            if (style[0] == Block.Style.TIMED) {
+            stylePanel.addView(choice(a, ink, "For the rest of the day", day, "", true, () -> { style[0] = Block.Style.DAY; render[0].run(); }));
+            stylePanel.addView(choice(a, ink, "A few minutes per habit", !day, "", true, () -> { style[0] = Block.Style.TIMED; render[0].run(); }));
+            if (!day) {
                 stylePanel.addView(minutesRow);
-                TextView note = ink.text("Each habit done banks one unlock, once a day. Use it from the block screen when you want it.", 15, ink.soft, ink.sans);
+                TextView note = ink.text("Each habit done banks one unlock, once a day. It never opens for the whole day; use an unlock from the block screen when you want it.", 15, ink.soft, ink.sans);
                 note.setPadding(ink.dp(10), ink.dp(2), ink.dp(10), ink.dp(8)); stylePanel.addView(note);
             }
         };

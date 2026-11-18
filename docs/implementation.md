@@ -100,6 +100,32 @@ While a stub's `available` is false, the add page shows its kinds faint with its
 
 **Where it lives.** Home gets one line under the weather, in the data voice: "1 of 3 habits done", then "Habits done for today". It appears only once a habit exists, so home is unchanged for anyone without habits. Tapping it opens the Habits page; Settings › Home › Habits opens it too (the way in before the first habit). The page lists today's habits: an ink square fills like water as progress rises; tapping a manual habit fills it, presses a check in and sends out one ring, with a confirm haptic. Long-press a habit to edit or delete it. The add/edit page asks for a name, how it's counted, a daily target (automatic kinds) and the app (time in an app). Code: `HabitsPage`.
 
+## Blocks
+
+Apps that stay locked until today's habits are done (`Block`, `Blocks`, `BlockScreen`, `BlocksPage`; built on the Rules for Blocks above).
+
+**Model.** `Block` (immutable): `id`, `apps` (packages; an app belongs to at most one block), `habits` (ids), `rule` (`ONE`, `ALL`, or `SOME` with `need` = N of M), `style`, `minutes`. `Block.Style.DAY`: the block opens for the rest of the day once the rule is met (un-ticking a habit afterwards doesn't lock it again). `TIMED`: it never opens for the whole day and the rule isn't used; each finished habit banks one unlock of `minutes` (1–240), granted once per habit per day. `Block.create(...)` / `edited(...)` throw `IllegalArgumentException` with a showable reason. `Block.easier(before, after)`: an app or habit taken out, fewer needed, DAY to TIMED, or longer unlocks.
+
+**Counting.** A block's habits count unless deleted, or a "time in app X" habit for an app the block holds (saving such a block is refused; a habit edited into one afterwards stops counting). With nothing left that counts, the block is open.
+
+**Storage.** Private preferences `blocks`: `list` (JSON array of blocks), `day` (`{date, blocks: {id: {banked: [habit ids], used, open}}}` for `Habits.today()` only; a new day starts empty, so every block locks again), and `unlocks` (`{block id: end}` in wall-clock ms, so a running unlock survives a restart; expired ones are dropped on the next write).
+
+**API** (`Blocks.get(Context)`; any thread unless noted):
+
+- `static gate(Activity, String package, Runnable launch)` (main thread): runs `launch` at once unless `isLockedNow`. Otherwise `Habits.refresh(whenDone)`, then `launch` if no longer locked, else the block screen. MainActivity routes every app launch through it: the app list, assistant suggestions, an exact app name, and the assistant's actions (by the package the intent resolves to).
+- `boolean isLockedNow(String package)`, `long unlockEndsAt(String package)` (0 if no unlock is running), `Status status(String package)` (null if no block holds it): block, locked, openForDay, unlocksLeft, unlockEndsAt, the counted habits, which are done, how many are needed, `left()`.
+- `long useUnlock(String package)`: spends one banked unlock on the package's block; returns when it ends, or 0.
+- `all()`, `find(id)`, `blockFor(package)`, `save(Block)`, `delete(id)`, `reconcile()`.
+- Commitment locks: `heldByLock(Block)` is true while `HabitLocks.held` holds any of the block's habits (today a stub, so never). While held, `save` refuses an easier edit and `delete` refuses, both with `IllegalStateException(Blocks.LOCKED)`; the edit page says why and disables Delete. still-qzid decides the real rule there.
+
+**Reconciling.** `Blocks` listens to Habits and also reconciles before every answer: it reads `today()`, the habits it needs and `isDoneToday` from Habits *outside* its own lock, then applies them under its lock (banks unlocks for done habits not yet banked, opens DAY blocks whose rule is met). It never calls Habits or `HabitLocks` while holding its lock. A block saved between the read and the apply is skipped until the next look, so it can't open on habits nobody asked about.
+
+**Block screen.** `BlockScreen` is a full-screen paper dialog over MainActivity: the app's name, one sentence ("Opens for the day once these are done." or "Each habit done gives you 15 min, once a day."), the habits with their marks and what's left ("3,200 steps to go", "Tap when done"); tapping a manual one ticks it. Once nothing blocks the app it opens by itself (after 650 ms, so the ink lands). With a banked unlock: "Use 1 unlock (N min)" spends it, toasts when it ends, and opens the app. Back returns to where you were.
+
+**Settings.** Habits › Blocked apps (also Settings › Home › Blocked apps): the blocks, then the add/edit page: apps (a multi-choice of the launcher's apps, minus those in other blocks), habits, how it opens (for the day, or a few minutes per habit), and for DAY blocks when (all, any one, or N of M).
+
+**Not yet.** Only launches from Still are gated. An app opened from a notification, recents or another launcher isn't covered, and an app already open isn't closed when its unlock runs out; it counts as locked at its next launch from Still. The accessibility task will use `isLockedNow` and `unlockEndsAt` for that.
+
 ## What's new
 
 `WhatsNew` shows a bottom-sheet card on the home screen once per new entry. Entries ship inside the APK: `android/app/src/main/assets/whatsnew/entries.json` (newest first) with images beside it. Each entry has `id`, `version`, `date`, `title`, one to four `points`, and either an `image` (a cropped emulator screenshot, `scripts/whatsnew-shot.py`) or an `icon` (`still`, `wave`, `mic`, `report`, `update`), plus optional `reports` (ids of in-app reports the change fixes). `backend/test/whatsnew.test.mjs` checks the file.
@@ -148,6 +174,6 @@ A LaunchAgent (`dev.still.report-heartbeat`, installed from the deployed checkou
 
 The model can only use the tools above; new capabilities must be added as validated tools, never by interpreting free text. The assistant has no memory between prompts, no access to personal services, and no automatic send/purchase actions. Content recommendations ("something to read") currently rely on the model's general knowledge plus the "About you" text, not a library.
 
-Dictate anywhere is the only part of Still that runs over other apps, and it only types the words you dictated into the field you chose. Habits are tracked, but nothing is blocked yet. No push notifications, app blocking, work-profile apps, custom lock screen, or conversation history. UI strings are English-only.
+Dictate anywhere is the only part of Still that runs over other apps, and it only types the words you dictated into the field you chose. Habits are tracked, and Blocks hold chosen apps behind them, but only for launches from Still (see Blocks). No push notifications, app blocking, work-profile apps, custom lock screen, or conversation history. UI strings are English-only.
 
 Future device control must define authorization, user confirmation, execution receipts, and how to handle locked/offline phones. Device-owner enforcement remains separate from launcher visibility. A GUI Mac companion can later wrap the current service without replacing the protocol.

@@ -10,11 +10,11 @@ import java.util.*;
  * Whether it's locked right now, and any unlocks it has banked, live in {@link Blocks}. See docs/implementation.md#blocks.
  */
 final class Block {
-    /** How many of the block's habits must be done before it opens for the day. */
+    /** For DAY blocks: how many of the block's habits must be done before it opens for the day. */
     enum Rule { ONE, ALL, SOME }
     /**
-     * DAY: the block opens for the rest of the day once the rule is met. TIMED: the same, and on the way there each
-     * finished habit banks one unlock of {@link #minutes}, to spend when you choose.
+     * DAY: the block opens for the rest of the day once the rule is met. TIMED: it never opens for the day; each
+     * finished habit banks one unlock of {@link #minutes}, to spend when you choose (the rule isn't used).
      */
     enum Style { DAY, TIMED }
 
