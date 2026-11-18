@@ -21,6 +21,7 @@
       "points": [
         "Edit a block and add a website, like youtube.com. Its other addresses, like m.youtube.com, count too.",
         "Opened in Chrome, Brave, Firefox, Edge or Samsung Internet, the site is covered until its habits are done.",
+        "Back on the cover opens a blank page, so the browser stays usable.",
         "It needs Still’s accessibility switch. Still reads only the browser’s address bar, and never keeps it."
       ],
       "image": "block-sites.jpg"
