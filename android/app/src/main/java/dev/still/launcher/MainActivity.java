@@ -44,11 +44,12 @@ public class MainActivity extends Activity {
     private String retryPrompt, retryDescription; private View retryRow; // "Not what you wanted?" on the assistant page.
     // Motion (see Motion and DESIGN.md): the home water line, the listening rings, and the breaths while thinking or transcribing.
     private Ink.WaterLine water; private Motion.Listening rings; private android.animation.ValueAnimator thinking, transcribingBreath; private boolean shown;
+    private Habits.Listener habitWatch; // Keeps the page on screen in step with today's habits (see Habits).
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
         shake = new Shake(getSystemService(SensorManager.class), this::openReport);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (!page.equals("home")) home(); });
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (!page.equals("home")) home(); });
         if (!handle(getIntent())) home();
     }
 
@@ -60,10 +61,11 @@ public class MainActivity extends Activity {
     private EditText field(String hint) { return ink.field(hint, true); }
     private View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1)); return v; }
     /** How deep a page sits, for the direction it arrives from: home, then the assistant or settings, then an answer or all apps. */
-    private static int depth(String page) { return switch (page) { case "home" -> 0; case "assistant", "settings" -> 1; default -> 2; }; }
+    private static int depth(String page) { return switch (page) { case "home" -> 0; case "assistant", "settings", "habits" -> 1; default -> 2; }; }
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
         String from = page; boolean animate = shown && !from.equals(name); shown = true;
+        if (habitWatch != null) { Habits.get(this).removeListener(habitWatch); habitWatch = null; }
         if (rings != null) { rings.clear(); rings = null; } Motion.stop(thinking); Motion.stop(transcribingBreath); thinking = null; transcribingBreath = null; water = null;
         input = null; status = null; talk = null; downloadLine = null; scroller = null; retryRow = null; retryPrompt = null; retryDescription = null; page = name; currentPage = name; Diagnostics.screen(name);
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper);
@@ -125,6 +127,8 @@ public class MainActivity extends Activity {
         clock.setTypeface(ink.mono); clock.setFontFeatureSettings("'tnum'"); clock.setLetterSpacing(-0.03f); clock.setIncludeFontPadding(false); clock.setPadding(0, dp(36), 0, dp(10)); root.addView(clock);
         TextView date = ink.text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, ink.soft, ink.mono); root.addView(date);
         TextView weather = ink.text(Weather.cached(this), 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10)); weatherIcon(weather); root.addView(weather);
+        TextView habitLine = HabitsPage.homeLine(this, ink, Habits.get(this), this::habits);
+        if (habitLine != null) { root.addView(habitLine); watchHabits(() -> habitLine.setText(HabitsPage.summary(Habits.get(this), true))); }
         if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> { weather.setText(line); weatherIcon(weather); }));
         else if (!prefs.getBoolean("askedLocation", false)) { prefs.edit().putBoolean("askedLocation", true).apply(); requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION); }
         root.addView(space());
@@ -149,6 +153,19 @@ public class MainActivity extends Activity {
         if (d != null) { d.setTint(ink.accent); d.setBounds(0, 0, dp(22), dp(22)); }
         weather.setCompoundDrawablesRelative(d, null, null, null);
     }
+
+    // ---- Habits ----
+
+    private void habits() {
+        cancelAssistant(); screen("habits"); heading("Habits", this::home); Habits habits = Habits.get(this);
+        watchHabits(HabitsPage.today(this, ink, root, habits, this::habit, () -> habit(null))); habits.refresh();
+    }
+    /** Add ({@code existing} null) or change a habit. */
+    private void habit(Habit existing) {
+        screen("habit"); heading(existing == null ? "New habit" : "Edit habit", this::habits);
+        HabitsPage.edit(this, ink, root, Habits.get(this), existing, this::habits);
+    }
+    private void watchHabits(Habits.Listener listener) { habitWatch = () -> { if (!destroyed) listener.habitsChanged(); }; Habits.get(this).addListener(habitWatch); }
 
     // ---- Assistant ----
 
@@ -426,6 +443,7 @@ public class MainActivity extends Activity {
             if (manager.isRoleAvailable(RoleManager.ROLE_HOME)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 1);
             else startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         }));
+        homePanel.addView(button("Habits", this::habits));
         homePanel.addView(button("All apps", this::allApps));
         homePanel.addView(button("Android settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS))));
 
@@ -558,7 +576,7 @@ public class MainActivity extends Activity {
         if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
-        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon(); cameBack();
+        super.onResume(); shake.start(); refreshApps(); Diagnostics.flushSoon(); cameBack(); Habits.get(this).refresh();
         if (water != null && page.equals("home")) water.stir(); // Home comes into view: the water moves a little, then settles.
         ChatGpt.finishSignIn(this, error -> ui(() -> { toast(error == null ? "Signed in to ChatGPT." : error); if (page.equals("settings")) settings(); }));
         JSONObject ready = Updater.stagedRelease(this);

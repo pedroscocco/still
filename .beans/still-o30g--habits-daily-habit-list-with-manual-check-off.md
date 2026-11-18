@@ -1,12 +1,13 @@
 ---
 # still-o30g
 title: 'Habits: daily habit list with manual check-off'
-status: todo
+status: in-progress
 type: task
+priority: normal
 tags:
     - phase-1
 created_at: 2026-11-18T11:04:58Z
-updated_at: 2026-11-18T11:04:58Z
+updated_at: 2026-11-18T11:05:54Z
 parent: still-v7dn
 ---
 

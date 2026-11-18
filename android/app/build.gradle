@@ -45,4 +45,7 @@ if (!sherpaAar.exists()) {
 dependencies {
     implementation files(sherpaAar)
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21' // Required by sherpa-onnx's Kotlin API classes.
+    // Local JVM unit tests (app/src/test). Android's org.json is a stub off-device, so tests use the real one.
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }

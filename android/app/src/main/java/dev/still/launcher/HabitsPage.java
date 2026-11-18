@@ -1,0 +1,265 @@
+package dev.still.launcher;
+
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.*;
+import android.graphics.drawable.Drawable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.*;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+/**
+ * The habits surfaces: the one quiet line on home, the Habits page (today's habits; tap to tick one off, long-press
+ * to change it) and the add/edit page. Built into MainActivity's page root; all reads and writes go through
+ * {@link Habits}. See DESIGN.md, Habits.
+ */
+final class HabitsPage {
+    private HabitsPage() {}
+
+    /** Home's habit line ("1 of 3 habits done"), or null when there are no habits, so home stays as it was. */
+    static TextView homeLine(Activity a, Ink ink, Habits habits, Runnable open) {
+        if (habits.count() == 0) return null;
+        TextView line = ink.text(summary(habits, true), 16, ink.soft, ink.mono);
+        line.setMinHeight(ink.dp(48)); line.setGravity(Gravity.CENTER_VERTICAL); line.setOnClickListener(v -> open.run());
+        line.setContentDescription(summary(habits, true) + ". Open habits."); return line;
+    }
+    static String summary(Habits habits, boolean home) {
+        int done = habits.doneCount(), total = habits.count();
+        if (total > 0 && done == total) return home ? "Habits done for today" : "All done for today.";
+        return home ? done + " of " + total + " habit" + (total == 1 ? "" : "s") + " done" : done + " of " + total + " done today";
+    }
+
+    // ---- Today ----
+
+    /** Fills {@code root} (under its heading) with today's habits. Returns the listener that keeps it current; the caller registers it. */
+    static Habits.Listener today(Activity a, Ink ink, LinearLayout root, Habits habits, Consumer<Habit> edit, Runnable add) {
+        TextView summary = ink.text("", 16, ink.soft, ink.mono); summary.setPadding(0, 0, 0, ink.dp(14)); root.addView(summary);
+        ScrollView scroll = new ScrollView(a); LinearLayout rows = new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
+        scroll.addView(rows); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        List<Habit> all = habits.all();
+        if (all.isEmpty()) {
+            summary.setVisibility(View.GONE);
+            rows.addView(ink.text("Nothing yet.", 24, ink.ink, ink.casual));
+            rows.addView(ink.text("Add the few things you want done each day. Home shows how many are done.", 16, ink.soft, ink.sans));
+            LinearLayout row = new LinearLayout(a); row.setPadding(0, ink.dp(18), 0, ink.dp(6)); row.setClipChildren(false); row.setClipToPadding(false);
+            row.addView(ink.pill("Add a habit", true, add), new LinearLayout.LayoutParams(-2, ink.dp(52))); rows.addView(row);
+            return () -> {};
+        }
+        Row[] built = new Row[all.size()];
+        for (int i = 0; i < all.size(); i++) { built[i] = new Row(a, ink, habits, all.get(i), edit); rows.addView(built[i].view); }
+        LinearLayout foot = new LinearLayout(a); foot.setOrientation(LinearLayout.VERTICAL); foot.setPadding(0, ink.dp(18), 0, 0); foot.setClipChildren(false); foot.setClipToPadding(false);
+        LinearLayout pillRow = new LinearLayout(a); pillRow.setClipChildren(false); pillRow.setClipToPadding(false);
+        pillRow.addView(ink.pill("Add a habit", false, add), new LinearLayout.LayoutParams(-2, ink.dp(52))); foot.addView(pillRow);
+        TextView hint = ink.text("Long-press a habit to change it.", 15, ink.soft, ink.sans); hint.setPadding(0, ink.dp(12), 0, 0); foot.addView(hint);
+        rows.addView(foot);
+        Runnable render = () -> { summary.setText(summary(habits, false)); for (Row r : built) r.render(false); };
+        render.run(); return render::run;
+    }
+
+    /** One habit: its mark (an ink box that fills like water as the day's progress rises), name and progress. */
+    private static final class Row {
+        final LinearLayout view; final Mark mark; final TextView name, progress; final Habits habits; final Habit habit; final Ink ink; boolean shownDone; float shownLevel = -1;
+
+        Row(Activity a, Ink ink, Habits habits, Habit habit, Consumer<Habit> edit) {
+            this.habits = habits; this.habit = habit; this.ink = ink;
+            view = new LinearLayout(a); view.setGravity(Gravity.CENTER_VERTICAL); view.setMinimumHeight(ink.dp(76)); view.setPadding(0, ink.dp(4), 0, ink.dp(4));
+            view.setBackground(ink.pressable(ink.shape(ink.paper, 20, false)));
+            mark = new Mark(a, ink); view.addView(mark, new LinearLayout.LayoutParams(ink.dp(64), ink.dp(64)));
+            LinearLayout words = new LinearLayout(a); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(ink.dp(10), 0, 0, 0);
+            name = ink.text(habit.name, 22, ink.ink, ink.casual); name.setPadding(0, 0, 0, 0); words.addView(name);
+            progress = ink.text("", 14, ink.soft, ink.mono); progress.setPadding(0, ink.dp(2), 0, 0); words.addView(progress);
+            view.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+            view.setOnLongClickListener(v -> { edit.accept(habit); return true; });
+            if (habit.kind == Habit.Kind.MANUAL) view.setOnClickListener(v -> {
+                boolean now = !habits.isDoneToday(habit.id); habits.check(habit.id, now);
+                if (now) Motion.confirm(view); render(true); // Not waiting for the listener: the ink fills under the finger.
+            });
+            else view.setOnClickListener(v -> habits.refresh());
+            view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(host, info);
+                    if (habit.kind == Habit.Kind.MANUAL) { info.setCheckable(true); info.setChecked(habits.isDoneToday(habit.id)); }
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Change habit"));
+                }
+            });
+            render(false);
+        }
+
+        void render(boolean touched) {
+            boolean done = habits.isDoneToday(habit.id); int p = habits.progressToday(habit.id);
+            float level = habit.kind == Habit.Kind.MANUAL ? (done ? 1 : 0) : Math.min(1f, p / (float) habit.target);
+            if (touched || done != shownDone || level != shownLevel) mark.show(level, done, touched && done != shownDone); // A repeat (the listener after a tap) leaves the pour running.
+            shownDone = done; shownLevel = level;
+            String line = habit.kind == Habit.Kind.MANUAL ? (done ? "Done" : "Tap when done")
+                : String.format(Locale.getDefault(), "%,d of %s", Math.min(p, Habit.MAX_TARGET * 10), habit.targetText()) + (done ? " · done" : "");
+            progress.setText(line); view.setContentDescription(habit.name + ", " + line);
+        }
+    }
+
+    /**
+     * The mark beside a habit: a wash square that ink fills from the bottom like water as progress rises. Ticking a
+     * habit off pours the ink in, presses a check into it and sends one ring out, like a drop landing; then it is still.
+     */
+    @android.annotation.SuppressLint("ViewConstructor") // Built in code with its palette; never inflated from XML.
+    static final class Mark extends View {
+        private final Ink ink; private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box = new RectF(); private final Path clip = new Path(); private final Drawable check;
+        private float level, checkScale, ringAge = -1; private boolean done; private ValueAnimator pour, drop;
+
+        Mark(Activity a, Ink ink) {
+            super(a); this.ink = ink; setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            ring.setStyle(Paint.Style.STROKE); ring.setColor(ink.accent);
+            check = a.getDrawable(R.drawable.ic_check).mutate(); check.setTintList(ColorStateList.valueOf(ink.onAccent));
+        }
+
+        void show(float target, boolean isDone, boolean animate) {
+            if (pour != null) pour.cancel(); if (drop != null) drop.cancel();
+            done = isDone;
+            if (!animate || !Motion.on()) { level = target; checkScale = isDone ? 1 : 0; ringAge = -1; invalidate(); return; }
+            float from = level;
+            pour = ValueAnimator.ofFloat(0, 1); pour.setDuration(isDone ? 320 : 200); pour.setInterpolator(isDone ? Motion.SETTLE : new android.view.animation.AccelerateInterpolator(1.5f));
+            pour.addUpdateListener(v -> { float t = (float) v.getAnimatedValue(); level = from + (target - from) * t; if (!isDone) checkScale = 1 - t; invalidate(); });
+            pour.start();
+            if (isDone) { // The check presses in as the ink settles, and one ring spreads out.
+                drop = ValueAnimator.ofFloat(0, 1); drop.setStartDelay(160); drop.setDuration(700);
+                drop.addUpdateListener(v -> { float t = (float) v.getAnimatedValue(); checkScale = Motion.SPRING.getInterpolation(Math.min(1, t * 2.2f)); ringAge = t; invalidate(); });
+                drop.addListener(new android.animation.AnimatorListenerAdapter() { @Override public void onAnimationEnd(android.animation.Animator x) { ringAge = -1; checkScale = 1; invalidate(); } });
+                checkScale = 0; drop.start();
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float size = ink.dp(44), cx = getWidth() / 2f, cy = getHeight() / 2f, r = ink.dp(15);
+            box.set(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
+            fill.setColor(ink.wash); canvas.drawRoundRect(box, r, r, fill);
+            if (level > 0) { // The ink, filling from the bottom: a done habit is a full, solid square.
+                clip.reset(); clip.addRoundRect(box, r, r, Path.Direction.CW); canvas.save(); canvas.clipPath(clip);
+                fill.setColor(done ? ink.accent : Ink.alpha(ink.accent, 0.38f)); canvas.drawRect(box.left, box.bottom - box.height() * level, box.right, box.bottom, fill); canvas.restore();
+            }
+            if (checkScale > 0) {
+                int s = Math.round(ink.dp(26) * checkScale); check.setBounds(Math.round(cx - s / 2f), Math.round(cy - s / 2f), Math.round(cx + s / 2f), Math.round(cy + s / 2f)); check.draw(canvas);
+            }
+            if (ringAge >= 0) {
+                float eased = 1 - (1 - ringAge) * (1 - ringAge) * (1 - ringAge), grow = ink.dp(2) + ink.dp(8) * eased;
+                ring.setStrokeWidth(ink.dp(2) * (1 - 0.5f * ringAge)); ring.setAlpha(Math.round(255 * 0.5f * (1 - ringAge) * (1 - ringAge)));
+                canvas.drawRoundRect(box.left - grow, box.top - grow, box.right + grow, box.bottom + grow, r + grow, r + grow, ring);
+            }
+        }
+        @Override protected void onDetachedFromWindow() { if (pour != null) pour.cancel(); if (drop != null) drop.cancel(); super.onDetachedFromWindow(); }
+    }
+
+    // ---- Add and edit ----
+
+    /** Fills {@code root} (under its heading) with the add or edit form; {@code existing} null adds. {@code done} returns to the list. */
+    static void edit(Activity a, Ink ink, LinearLayout root, Habits habits, Habit existing, Runnable done) {
+        ScrollView scroll = new ScrollView(a); LinearLayout form = new LinearLayout(a); form.setOrientation(LinearLayout.VERTICAL); form.setClipChildren(false); form.setClipToPadding(false);
+        scroll.addView(form); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        boolean locked = existing != null && habits.inUseByBlock(existing.id);
+
+        EditText name = ink.field("Read, stretch, call Mum…", false); name.setSingleLine(true); name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); name.setTypeface(ink.sans);
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Habit.MAX_NAME)}); if (existing != null) name.setText(existing.name);
+        name.setContentDescription("Habit name"); form.addView(label(ink, "Name", false)); form.addView(name);
+
+        form.addView(label(ink, "How it’s counted", true));
+        LinearLayout kinds = new LinearLayout(a); kinds.setOrientation(LinearLayout.VERTICAL); kinds.setPadding(ink.dp(6), ink.dp(6), ink.dp(6), ink.dp(6));
+        kinds.setBackground(ink.shape(ink.wash, 24, false)); form.addView(kinds);
+
+        LinearLayout targetRow = new LinearLayout(a); targetRow.setGravity(Gravity.CENTER_VERTICAL);
+        EditText target = ink.field("", false); target.setInputType(InputType.TYPE_CLASS_NUMBER); target.setTypeface(ink.mono); target.setSingleLine(true); target.setMinWidth(ink.dp(120));
+        target.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)}); target.setContentDescription("Daily target");
+        TextView unit = ink.text("", 16, ink.soft, ink.mono); unit.setPadding(ink.dp(12), 0, 0, 0);
+        targetRow.addView(target, new LinearLayout.LayoutParams(-2, -2)); targetRow.addView(unit);
+        TextView targetLabel = label(ink, "Each day", true); form.addView(targetLabel); form.addView(targetRow);
+
+        String[] app = {existing == null ? null : existing.app};
+        TextView appLabel = label(ink, "App", true); form.addView(appLabel);
+        Button appButton = ink.link("", () -> {}); form.addView(appButton);
+
+        Habit.Kind[] chosen = {existing == null ? Habit.Kind.MANUAL : existing.kind};
+        Runnable[] refresh = new Runnable[1];
+        Runnable showKind = () -> {
+            boolean counted = chosen[0].automatic();
+            targetLabel.setVisibility(counted ? View.VISIBLE : View.GONE); targetRow.setVisibility(counted ? View.VISIBLE : View.GONE); unit.setText(chosen[0].unit);
+            if (counted && (target.getText().length() == 0 || existing == null || existing.kind != chosen[0])) target.setText(String.valueOf(existing != null && existing.kind == chosen[0] ? existing.target : chosen[0].defaultTarget));
+            boolean needsApp = chosen[0] == Habit.Kind.APP_MINUTES;
+            appLabel.setVisibility(needsApp ? View.VISIBLE : View.GONE); appButton.setVisibility(needsApp ? View.VISIBLE : View.GONE);
+            appButton.setText(app[0] == null ? "Choose the app" : appName(a, app[0]));
+            refresh[0].run();
+        };
+        refresh[0] = () -> {
+            kinds.removeAllViews();
+            for (Habit.Kind k : Habit.Kind.values()) {
+                boolean open = k == chosen[0] || habits.available(k);
+                kinds.addView(kindRow(a, ink, k, k == chosen[0], open, open ? "" : habits.unavailableNote(k), () -> { chosen[0] = k; showKind.run(); }));
+            }
+        };
+        appButton.setOnClickListener(v -> pickApp(a, ink, p -> { app[0] = p; showKind.run(); }));
+        target.setText(existing != null && existing.kind.automatic() ? String.valueOf(existing.target) : "");
+        showKind.run();
+
+        if (locked) { TextView why = ink.text(HabitLocks.REASON, 15, ink.soft, ink.sans); why.setPadding(0, ink.dp(18), 0, 0); form.addView(why); }
+
+        LinearLayout actions = new LinearLayout(a); actions.setGravity(Gravity.CENTER_VERTICAL); actions.setPadding(0, ink.dp(26), 0, ink.dp(10)); actions.setClipChildren(false); actions.setClipToPadding(false);
+        if (existing != null) {
+            Button delete = ink.link("Delete habit", () -> Ink.show(new AlertDialog.Builder(a).setTitle("Delete “" + existing.name + "”?")
+                .setMessage("It leaves today’s list. Days you’ve already done stay in your history.")
+                .setNegativeButton("Keep", null).setPositiveButton("Delete", (d, w) -> {
+                    try { habits.delete(existing.id); done.run(); } catch (IllegalStateException e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
+                }), ink));
+            delete.setEnabled(!locked); if (locked) delete.setTextColor(ink.hint);
+            actions.addView(delete, new LinearLayout.LayoutParams(0, -2, 1));
+        } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+        actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
+            int t; try { t = chosen[0].automatic() ? Integer.parseInt(target.getText().toString().trim()) : 1; } catch (NumberFormatException e) { t = 0; }
+            try {
+                Habit h = existing == null ? Habit.create(name.getText().toString(), chosen[0], t, app[0]) : existing.edited(name.getText().toString(), chosen[0], t, app[0]);
+                if (existing == null) habits.add(h); else habits.update(h);
+                Diagnostics.action(existing == null ? "habit_add" : "habit_edit", h.kind.name());
+                done.run();
+            } catch (IllegalArgumentException | IllegalStateException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
+        }), new LinearLayout.LayoutParams(-2, ink.dp(52)));
+        form.addView(actions);
+        if (existing == null) name.requestFocus();
+    }
+
+    private static TextView label(Ink ink, String title, boolean spaced) {
+        TextView t = ink.text(title, 20, ink.ink, ink.casual); t.setPadding(0, ink.dp(spaced ? 22 : 4), 0, ink.dp(8)); t.setAccessibilityHeading(true); return t;
+    }
+
+    /** One choice of how a habit is counted. The chosen one is an ink pill; kinds whose source isn't ready yet are faint and say so. */
+    private static View kindRow(Activity a, Ink ink, Habit.Kind kind, boolean selected, boolean open, String note, Runnable choose) {
+        LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(ink.dp(52)); row.setPadding(ink.dp(16), 0, ink.dp(14), 0);
+        TextView label = ink.text(kind.label, 16, selected ? ink.onAccent : open ? ink.accent : ink.soft, ink.medium);
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        if (selected) {
+            row.setBackground(ink.shape(ink.accent, 20, false)); ink.lift(row, 2);
+            ImageView tick = new ImageView(a); tick.setImageResource(R.drawable.ic_check); tick.setImageTintList(ColorStateList.valueOf(ink.onAccent));
+            row.addView(tick, new LinearLayout.LayoutParams(ink.dp(20), ink.dp(20)));
+        } else if (!open) {
+            row.addView(ink.text(note, 13, ink.soft, ink.mono));
+        }
+        if (open && !selected) { row.setBackground(ink.pressable(ink.shape(ink.wash, 20, false))); row.setOnClickListener(v -> choose.run()); }
+        row.setEnabled(open);
+        row.setContentDescription(kind.label + (selected ? ", selected" : open ? "" : ", " + note));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = ink.dp(2); lp.bottomMargin = ink.dp(2); row.setLayoutParams(lp);
+        return row;
+    }
+
+    private static String appName(Activity a, String pkg) {
+        for (Actions.App app : Actions.installed(a)) if (app.packageName().equals(pkg)) return app.label();
+        return pkg;
+    }
+    private static void pickApp(Activity a, Ink ink, Consumer<String> picked) {
+        List<Actions.App> apps = Actions.installed(a); String[] labels = new String[apps.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = apps.get(i).label();
+        Ink.show(new AlertDialog.Builder(a).setTitle("Which app?").setItems(labels, (d, i) -> picked.accept(apps.get(i).packageName())).setNegativeButton("Cancel", null), ink);
+    }
+}
