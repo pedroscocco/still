@@ -20,8 +20,19 @@ final class BlocksPage {
 
     /** Fills {@code root} (under its heading) with the blocks. Returns the listener that keeps their state current. */
     static Habits.Listener list(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, Consumer<Block> edit, Runnable addHabit) {
-        TextView intro = ink.text("Apps that wait until today’s habits are done. They open from Still once the habits are; anything you open another way isn’t blocked yet.", 16, ink.soft, ink.sans);
+        TextView intro = ink.text("Apps that wait until today’s habits are done.", 16, ink.soft, ink.sans);
         intro.setPadding(0, 0, 0, ink.dp(14)); root.addView(intro);
+        // Opened from a notification, recents or anywhere else, a blocked app is covered only while the accessibility service is on.
+        LinearLayout outside = new LinearLayout(a); outside.setOrientation(LinearLayout.VERTICAL); outside.setPadding(0, 0, 0, ink.dp(10)); root.addView(outside);
+        Runnable outsideRender = () -> {
+            outside.removeAllViews(); boolean on = DictateService.enabled(a);
+            outside.setVisibility(on || blocks.all().isEmpty() ? View.GONE : View.VISIBLE);
+            if (on) return;
+            outside.addView(ink.text("Opened from a notification or recents, they aren’t caught.", 15, ink.soft, ink.sans));
+            outside.addView(ink.link("Catch them everywhere", () -> DictateService.turnOnForBlocks(a)));
+        };
+        outsideRender.run();
+        outside.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> { if (focused && outside.isAttachedToWindow()) outsideRender.run(); }); // Back from Android's settings.
         ScrollView scroll = new ScrollView(a); LinearLayout rows = new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
         scroll.addView(rows); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         Map<String, String> names = names(a);
@@ -143,6 +154,7 @@ final class BlocksPage {
         List<Actions.App> offered = new ArrayList<>(); Set<String> seen = new HashSet<>();
         for (Actions.App app : Actions.installed(a)) {
             Block other = blocks.blockFor(app.packageName());
+            if (BlockWatch.never(a, app.packageName())) continue; // Phone, emergency, Settings, Still: never blocked.
             if ((other == null || (existing != null && other.id.equals(existing.id))) && seen.add(app.packageName())) offered.add(app);
         }
         String[] labels = new String[offered.size()]; boolean[] on = new boolean[offered.size()];

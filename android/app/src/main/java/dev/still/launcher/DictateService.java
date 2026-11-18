@@ -47,6 +47,10 @@ import java.util.concurrent.Executors;
  * acts without that tap, and reads nothing on screen beyond the focused field's own text (needed to insert without
  * losing it) and which windows are showing (only their type and bounds, to know whether a keyboard is up and where).
  * Diagnostics hold app packages, lengths and timings, never text. See docs/implementation.md#dictate-anywhere.
+ *
+ * The same service also covers blocked apps opened outside Still ({@link BlockWatch}); that reads only package names.
+ * The two are independent: the pebble has its own switch ({@link #pebbleOn}), so turning the service on for blocks
+ * doesn't bring the pebble.
  */
 @android.annotation.SuppressLint("RtlHardcoded") // The pebble sits on a physical screen edge, positioned in screen pixels: left and right, not start and end.
 public final class DictateService extends AccessibilityService {
@@ -64,6 +68,7 @@ public final class DictateService extends AccessibilityService {
     private boolean added, dragging, left; private State state = State.HIDDEN; private AccessibilityNodeInfo field; private Dictation.Recorder recorder; private long startedAt;
     private float[] debugAudio; private Runnable debugLevels; // Debug builds: the test WAV stands in for the microphone, levels included.
     private Runnable cancelTidy;
+    private BlockWatch blockWatch; // Blocked apps opened outside Still; independent of the pebble.
     private final Runnable release = () -> worker.execute(Dictation::release), autoStop = this::confirm;
 
     @Override protected void onServiceConnected() {
@@ -72,12 +77,14 @@ public final class DictateService extends AccessibilityService {
         Configuration day = new Configuration(getResources().getConfiguration()); day.uiMode = (day.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | Configuration.UI_MODE_NIGHT_NO;
         ink = new Ink(createConfigurationContext(day)); margin = ink.dp(12);
         removeStray();
-        Diagnostics.action("dictate_anywhere_on", ""); check();
+        blockWatch = new BlockWatch(this, handler);
+        Diagnostics.action("dictate_anywhere_on", pebbleOn(this) ? "pebble" : "blocks only"); check();
     }
     @Override public boolean onUnbind(Intent intent) { teardown(); Diagnostics.action("dictate_anywhere_off", ""); return super.onUnbind(intent); }
     @Override public void onDestroy() { teardown(); worker.shutdown(); super.onDestroy(); }
     @Override public void onInterrupt() {}
     private void teardown() {
+        if (blockWatch != null) { blockWatch.stop(); blockWatch = null; }
         handler.removeCallbacksAndMessages(null); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; }
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
         detach(); frame = null; pebble = null; state = State.HIDDEN; field = null; debugAudio = null;
@@ -94,9 +101,13 @@ public final class DictateService extends AccessibilityService {
      * Focus moved, a window changed, or the keyboard came or went. Event content isn't read; each event just re-asks
      * whether you're typing into an eligible field. Fields in Still itself are skipped; the composer has its own mic.
      */
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) { check(); }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (blockWatch != null) try { blockWatch.onEvent(event); } catch (RuntimeException e) { Diagnostics.error("block_watch", e); }
+        check();
+    }
     private void check() {
         if (windows == null) return;
+        if ((state == State.HIDDEN || state == State.READY) && !pebbleOn(this)) { field = null; hide(); return; } // On only for blocks: no pebble, nothing read.
         Rect keyboard = keyboard();
         if (state == State.LISTENING || state == State.WORKING) { place(keyboard); return; } // The field was captured at the tap; finish that first.
         AccessibilityNodeInfo focus = keyboard == null ? null : findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
@@ -402,6 +413,17 @@ public final class DictateService extends AccessibilityService {
 
     // ---- Settings (in Still's Dictation panel) ----
 
+    /** Whether the pebble shows while you type. On by default (as before blocks used this service); off when the service was first turned on from Blocked apps. */
+    static boolean pebbleOn(Context c) { return c.getSharedPreferences("still", 0).getBoolean("dictatePebble", true); }
+    static void setPebble(Context c, boolean on) { c.getSharedPreferences("still", 0).edit().putBoolean("dictatePebble", on).apply(); }
+
+    /** From Blocked apps: Android's switch, without bringing the pebble unless it was already chosen. */
+    static void turnOnForBlocks(Activity activity) {
+        SharedPreferences p = activity.getSharedPreferences("still", 0);
+        if (!enabled(activity) && !p.contains("dictatePebble")) setPebble(activity, false);
+        Diagnostics.action("block_watch_enable", ""); openSettings(activity);
+    }
+
     static boolean enabled(Context c) {
         ComponentName me = new ComponentName(c, DictateService.class);
         for (var info : c.getSystemService(AccessibilityManager.class).getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK))
@@ -414,24 +436,29 @@ public final class DictateService extends AccessibilityService {
         TextView title = ink.text("Dictate in any app", 17, ink.ink, ink.medium); title.setPadding(0, ink.dp(14), 0, 0); panel.addView(title);
         TextView about = ink.text("", 15, ink.soft, ink.sans); panel.addView(about);
         LinearLayout rows = new LinearLayout(activity); rows.setOrientation(LinearLayout.VERTICAL); panel.addView(rows);
+        Runnable[] again = new Runnable[1];
         Runnable refresh = () -> {
-            boolean on = enabled(activity), mic = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            boolean service = enabled(activity), on = service && pebbleOn(activity), mic = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
             about.setText(on ? "On. While you’re typing, a small wave appears at the edge of the screen (never in password fields). Tap it and speak, then tap the tick; the words go in at the cursor. The X throws the recording away. Drag it to either side."
-                : "While you’re typing in any app, a small wave appears at the edge of the screen. Tap it, speak, and the words are typed in. Still uses Android’s accessibility permission only to see whether a keyboard is up, find the text box you’re typing in, and type into it. It doesn’t read anything else on screen, and listens only after you tap.");
+                : "While you’re typing in any app, a small wave appears at the edge of the screen. Tap it, speak, and the words are typed in. Still uses Android’s accessibility permission only to see whether a keyboard is up, find the text box you’re typing in, and type into it. It doesn’t read anything else on screen, and listens only after you tap. (Blocked apps use the same switch, and see only which app is in front.)");
             rows.removeAllViews();
             if (!mic) rows.addView(ink.link("Allow the microphone", () -> activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7)));
-            rows.addView(ink.link(on ? "Turn off in Android settings" : "Turn on in Android settings", () -> openSettings(activity)));
-            if (!on) {
+            boolean blocking = !Blocks.get(activity).all().isEmpty();
+            if (on && blocking) rows.addView(ink.link("Turn off", () -> { setPebble(activity, false); again[0].run(); })); // Android's switch stays on for blocked apps.
+            else if (on) rows.addView(ink.link("Turn off in Android settings", () -> openSettings(activity)));
+            else if (service) rows.addView(ink.link("Turn on", () -> { setPebble(activity, true); again[0].run(); })); // Already on for blocked apps.
+            else rows.addView(ink.link("Turn on in Android settings", () -> { setPebble(activity, true); openSettings(activity); }));
+            if (!service) {
                 rows.addView(ink.text("If Android says it’s a restricted setting: open App info, tap the three-dot menu, choose Allow restricted settings, then turn it on again.", 14, ink.soft, ink.sans));
                 rows.addView(ink.link("Open App info", () -> activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.getPackageName())))));
             }
         };
-        refresh.run();
+        again[0] = refresh; refresh.run();
         // Coming back from Android's settings refreshes the state in place.
         panel.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> { if (focused && panel.isAttachedToWindow()) refresh.run(); });
     }
     /** Accessibility settings, scrolled to and highlighting Still's entry (the details page itself is a system-only action). */
-    private static void openSettings(Activity activity) {
+    static void openSettings(Activity activity) {
         String key = new ComponentName(activity, DictateService.class).flattenToString(); Bundle args = new Bundle(); args.putString(":settings:fragment_args_key", key);
         activity.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", key).putExtra(":settings:show_fragment_args", args));
     }

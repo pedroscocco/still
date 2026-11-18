@@ -23,7 +23,7 @@ import java.util.Locale;
 final class BlockScreen extends Dialog {
     private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
     private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
-    private TextView why; private LinearLayout rows, foot; private boolean opened;
+    private TextView why, checkingLine; private LinearLayout rows, foot; private boolean opened, checking; private android.animation.ValueAnimator breath;
 
     BlockScreen(Activity activity, String pkg, Runnable launch) {
         super(activity, R.style.AppTheme); this.activity = activity; this.pkg = pkg; this.launch = launch;
@@ -41,20 +41,37 @@ final class BlockScreen extends Dialog {
         });
         LinearLayout head = new LinearLayout(activity); head.setGravity(Gravity.CENTER_VERTICAL); head.setPadding(0, dp(8), 0, dp(8));
         TextView title = ink.text(label(activity, pkg), 32, ink.ink, ink.casual); title.setAccessibilityHeading(true); title.setMaxLines(2);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1)); head.addView(ink.link("Back", this::dismiss)); root.addView(head);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1)); head.addView(ink.link("Back", this::cancel)); root.addView(head);
         why = ink.text("", 17, ink.soft, ink.sans); why.setPadding(0, 0, 0, dp(18)); root.addView(why);
+        checkingLine = ink.text("Checking today’s habits…", 14, ink.soft, ink.mono); checkingLine.setPadding(0, 0, 0, dp(12)); checkingLine.setVisibility(View.GONE); root.addView(checkingLine);
 
         ScrollView scroll = new ScrollView(activity); rows = new LinearLayout(activity); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
         LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, 0, 1); wide.leftMargin = wide.rightMargin = -dp(12); // Room for each mark's ring, as on the Habits page.
         rows.setPadding(dp(12), 0, dp(12), 0); scroll.addView(rows); root.addView(scroll, wide);
         foot = new LinearLayout(activity); foot.setOrientation(LinearLayout.VERTICAL); foot.setClipChildren(false); foot.setClipToPadding(false); root.addView(foot);
         setContentView(root); root.requestApplyInsets();
+        if (checking) root.post(() -> checking(checking));
         Blocks.Status s = blocks.status(pkg);
         if (s != null) for (Habit h : s.counted()) rows.addView(new Row(h).view);
         render();
     }
     @Override protected void onStart() { super.onStart(); habits.addListener(watch); Diagnostics.screen("block"); }
-    @Override protected void onStop() { habits.removeListener(watch); super.onStop(); }
+    @Override protected void onStop() { habits.removeListener(watch); Motion.stop(breath); breath = null; super.onStop(); }
+
+    /**
+     * While habit sources refresh (up to a few seconds), a quiet breathing "Checking today’s habits…" under the
+     * sentence, only when a habit here is counted automatically (manual ones need no asking). The screen itself shows
+     * at once; if the refresh finds the habits done, it opens the app from here as usual.
+     */
+    void checking(boolean on) {
+        checking = on; if (checkingLine == null) return;
+        Blocks.Status s = blocks.status(pkg); boolean asks = false;
+        if (s != null) for (Habit h : s.counted()) if (h.kind != Habit.Kind.MANUAL && !s.done().contains(h.id) && habits.available(h.kind)) asks = true;
+        boolean show = on && asks && !opened;
+        checkingLine.setVisibility(show ? View.VISIBLE : View.GONE);
+        Motion.stop(breath); breath = null; checkingLine.setAlpha(1);
+        if (show && Motion.on()) breath = Motion.breathe(checkingLine, 0.5f, 1f);
+    }
 
     /** Brings the words, rows and unlock up to date; opens the app once nothing blocks it any more. */
     private void render() {

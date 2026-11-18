@@ -13,8 +13,8 @@ import java.util.function.LongSupplier;
 
 /**
  * Apps that stay locked until today's habits are done (DAY blocks) or open a few minutes per finished habit (TIMED): the blocks, and the one place that decides whether an app is
- * locked right now. The launcher asks through {@link #gate}; anything else that needs the answer (an accessibility
- * service covering an app opened from a notification or recents) asks {@link #isLockedNow} and {@link #unlockEndsAt}.
+ * locked right now. The launcher asks through {@link #gate}; the accessibility watch ({@link BlockWatch}), covering an
+ * app opened from a notification, recents or anywhere else, asks {@link #blockedPackages}, {@link #isLockedNow} and {@link #unlockEndsAt}.
  *
  * State: today's lifts and banked unlocks are keyed by {@link Habits#today()}, block id and habit id, and only ever
  * grow during a day: a habit banks its unlock once, whatever its done flag does afterwards (un-ticked and re-ticked,
@@ -51,16 +51,16 @@ final class Blocks implements Habits.Listener {
      */
     static void gate(Activity activity, String pkg, Runnable launch) {
         Blocks blocks = get(activity);
-        if (pkg == null || !blocks.isLockedNow(pkg)) { launch.run(); return; } // Unblocked apps open at once, with no refresh in the way.
-        Habits.get(activity).refresh(() -> {
-            if (activity.isFinishing() || activity.isDestroyed()) return;
-            if (!blocks.isLockedNow(pkg)) launch.run();
-            else { Diagnostics.action("block_shown", pkg); new BlockScreen(activity, pkg, launch).show(); }
-        });
+        if (pkg == null || BlockWatch.never(activity, pkg) || !blocks.isLockedNow(pkg)) { launch.run(); return; } // Unblocked apps open at once, with no refresh in the way.
+        Diagnostics.action("block_shown", pkg);
+        BlockScreen screen = new BlockScreen(activity, pkg, launch); screen.show(); // At once: a finished walk found by the refresh opens it from there.
+        screen.checking(true); Habits.get(activity).refresh(() -> screen.checking(false));
     }
 
     private final Habits.Store store; private final Habits habits; private final LongSupplier now; private final BiConsumer<String, Throwable> errors;
     private final List<Block> blocks = new ArrayList<>();
+    /** Every package some block holds, locked or not: a cheap first check for the accessibility watch ({@link BlockWatch}). */
+    private volatile Set<String> packages = Set.of();
     private LocalDate day; private final Map<String, DayState> today = new HashMap<>(); private final Map<String, Long> unlocks = new HashMap<>();
 
     /** One block's day: habits that banked an unlock, unlocks spent, and whether the rule was met (open until midnight). */
@@ -84,6 +84,7 @@ final class Blocks implements Habits.Listener {
             String u = store.get("unlocks");
             if (u != null) { JSONObject o = new JSONObject(u); for (Iterator<String> it = o.keys(); it.hasNext(); ) { String id = it.next(); unlocks.put(id, o.getLong(id)); } }
         } catch (JSONException | RuntimeException e) { errors.accept("blocks_load", e); }
+        packages = held(blocks);
     }
 
     // ---- Reads ----
@@ -92,6 +93,10 @@ final class Blocks implements Habits.Listener {
     synchronized Block find(String id) { for (Block b : blocks) if (b.id.equals(id)) return b; return null; }
     /** The block holding this app, or null. */
     synchronized Block blockFor(String pkg) { for (Block b : blocks) if (b.apps.contains(pkg)) return b; return null; }
+
+    /** Every package some block holds (an immutable snapshot, updated on save and delete). Lock-free; any thread. */
+    Set<String> blockedPackages() { return packages; }
+    private static Set<String> held(List<Block> blocks) { Set<String> out = new HashSet<>(); for (Block b : blocks) out.addAll(b.apps); return Set.copyOf(out); }
 
     /** Whether opening {@code pkg} now should show the block screen. Cheap; any thread. False for apps no block holds. */
     boolean isLockedNow(String pkg) { Status s = status(pkg); return s != null && s.locked; }
@@ -227,7 +232,7 @@ final class Blocks implements Habits.Listener {
     private DayState state(String id) { return today.computeIfAbsent(id, x -> new DayState()); }
     private int indexOf(String id) { for (int i = 0; i < blocks.size(); i++) if (blocks.get(i).id.equals(id)) return i; return -1; }
 
-    private void saveList() { JSONArray a = new JSONArray(); for (Block b : blocks) a.put(b.toJson()); store.put("list", a.toString()); }
+    private void saveList() { JSONArray a = new JSONArray(); for (Block b : blocks) a.put(b.toJson()); store.put("list", a.toString()); packages = held(blocks); }
     private void saveDay() {
         if (day == null) return;
         try {

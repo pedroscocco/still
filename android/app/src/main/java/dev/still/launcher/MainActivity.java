@@ -222,8 +222,10 @@ public class MainActivity extends Activity {
     }
     private void hideKeyboard() { getWindow().getInsetsController().hide(WindowInsets.Type.ime()); }
 
-    private void launch(Actions.App app) { Blocks.gate(this, app.packageName(), () -> { // A blocked app shows the block screen instead.
-        Diagnostics.action("launch_app", app.packageName()); forget();
+    private void launch(Actions.App app) { launch(app, null); }
+    /** {@code opened} runs only if the app really opens (not while its block screen shows instead). */
+    private void launch(Actions.App app, Runnable opened) { Blocks.gate(this, app.packageName(), () -> { // A blocked app shows the block screen instead.
+        Diagnostics.action("launch_app", app.packageName()); if (opened != null) opened.run(); forget();
         try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); home(); }
         catch (Exception e) { actedAt = 0; Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
     }); }
@@ -268,7 +270,7 @@ public class MainActivity extends Activity {
         // An app's exact name (or "open <name>") opens it instantly, offline, without the model.
         if (apps.isEmpty()) apps = Actions.installed(this); // Only if you send before the background load finished.
         String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
-        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { acted(prompt, "open_app → " + app.packageName(), app.label()); Motion.confirm(root); launch(app); return; }
+        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { Motion.confirm(root); launch(app, () -> acted(prompt, "open_app → " + app.packageName(), app.label())); return; } // Remembered only once it opens: Back from its block screen isn't "Opened X".
         ask(prompt, null);
     }
     /** Sends a prompt to the model. {@code previous} describes the action it took last time, when retrying. */

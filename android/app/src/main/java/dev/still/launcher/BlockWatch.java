@@ -1,0 +1,128 @@
+package dev.still.launcher;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ResolveInfo;
+import android.os.Handler;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.telecom.TelecomManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Toast;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * Blocks outside Still: the accessibility service ({@link DictateService}) hands every event here, and when a blocked
+ * app comes to the front however it was opened (a notification, recents, another launcher, a link), it is covered
+ * with the block screen ({@link BlockActivity}). A running timed unlock is watched too: when it ends while the app is
+ * still in front, the block screen covers it again.
+ *
+ * What it reads: the package name of the event and of the window you're using, nothing else. What it does: starts
+ * Still's own block screen. It never taps, types, scrolls or closes anything in another app. Decisions are
+ * {@link Blocks}'. See docs/implementation.md#blocks.
+ */
+final class BlockWatch {
+    /** One minute left of a timed unlock: a quiet toast, once per unlock. */
+    private static final long NUDGE_MS = 60_000, DEBOUNCE_MS = 600;
+
+    private final AccessibilityService service; private final Handler handler; private final Blocks blocks;
+    private String covered; private long coveredAt; // The last cover started, to skip the burst of events one opening sends.
+    private String timing; private long timingEnd; private boolean nudged; // The app whose running unlock is being watched.
+    private final Runnable expire = this::expired, nudge = this::nudge;
+    private final BroadcastReceiver screenOn = new BroadcastReceiver() { // The handler's clock stops while the phone sleeps.
+        @Override public void onReceive(Context c, Intent i) { if (timing != null && System.currentTimeMillis() >= timingEnd) expired(); else schedule(); }
+    };
+
+    BlockWatch(AccessibilityService service, Handler handler) {
+        this.service = service; this.handler = handler; blocks = Blocks.get(service);
+        service.registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+    }
+    void stop() { handler.removeCallbacks(expire); handler.removeCallbacks(nudge); timing = null; try { service.unregisterReceiver(screenOn); } catch (IllegalArgumentException ignored) {} }
+
+    /** Cheap for every event: a set lookup on the event's package; only a blocked app's own event asks anything more. */
+    void onEvent(AccessibilityEvent event) {
+        if (timing != null && System.currentTimeMillis() >= timingEnd) expired();
+        int type = event.getEventType();
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && type != AccessibilityEvent.TYPE_VIEW_FOCUSED) return;
+        CharSequence p = event.getPackageName(); if (p == null) return;
+        String pkg = p.toString();
+        if (!blocks.blockedPackages().contains(pkg) || never(service, pkg)) return;
+        if (!pkg.equals(front())) return; // A background window or a stray event: only the app you're using is covered.
+        if (blocks.isLockedNow(pkg)) cover(pkg, "opened");
+        else watchUnlock(pkg);
+    }
+
+    /** Covers {@code pkg} with the block screen, in its own task over the app. */
+    private void cover(String pkg, String why) {
+        long now = SystemClock.elapsedRealtime();
+        if (pkg.equals(covered) && now - coveredAt < DEBOUNCE_MS) return;
+        covered = pkg; coveredAt = now;
+        Diagnostics.action("block_cover", pkg + " " + why);
+        try { service.startActivity(BlockActivity.intent(service, pkg)); } catch (RuntimeException e) { Diagnostics.error("block_cover", e); }
+    }
+
+    /** The app is open on a timed unlock: cover it again when the unlock ends, if it's still in front then. */
+    private void watchUnlock(String pkg) {
+        long end = blocks.unlockEndsAt(pkg); if (end == 0) return; // Open for the day.
+        if (pkg.equals(timing) && end == timingEnd) return;
+        timing = pkg; timingEnd = end; nudged = false; schedule();
+    }
+    private void schedule() {
+        handler.removeCallbacks(expire); handler.removeCallbacks(nudge);
+        if (timing == null) return;
+        long left = timingEnd - System.currentTimeMillis();
+        handler.postDelayed(expire, Math.max(0, left) + 250); // A beat past the end, so Blocks agrees it's over.
+        if (!nudged && left > NUDGE_MS + 5_000) handler.postDelayed(nudge, left - NUDGE_MS);
+    }
+    private void nudge() {
+        if (timing == null || nudged || !timing.equals(front())) return;
+        nudged = true; Toast.makeText(service, "A minute left.", Toast.LENGTH_SHORT).show();
+    }
+    private void expired() {
+        String pkg = timing; if (pkg == null) return;
+        if (System.currentTimeMillis() < timingEnd) { schedule(); return; }
+        timing = null; handler.removeCallbacks(expire); handler.removeCallbacks(nudge);
+        if (!pkg.equals(front())) return; // Not in use: its next opening is covered like any other.
+        if (blocks.isLockedNow(pkg)) cover(pkg, "unlock_ended");
+        else watchUnlock(pkg); // Another unlock was used meanwhile, or its habits were done.
+    }
+
+    /** The package of the window you're using: the app in front (its root node's package name, nothing more), or null. */
+    private String front() {
+        AccessibilityNodeInfo root;
+        try { root = service.getRootInActiveWindow(); } catch (RuntimeException e) { return null; }
+        if (root == null || root.getPackageName() == null) return null;
+        return root.getPackageName().toString();
+    }
+
+    // ---- Never blocked ----
+
+    private static Set<String> neverCache; private static long neverAt;
+
+    /**
+     * Apps no block may hold, whatever is saved: Still, the phone and dialer, emergency apps, Settings, system UI and
+     * keyboards. Block settings don't offer them; the gate and the watch ignore them if an older block holds one.
+     */
+    static boolean never(Context c, String pkg) { return pkg == null || neverSet(c).contains(pkg); }
+    static synchronized Set<String> neverSet(Context context) {
+        long now = SystemClock.elapsedRealtime();
+        if (neverCache != null && now - neverAt < 60_000) return neverCache;
+        Context c = context.getApplicationContext(); Set<String> out = new HashSet<>(Set.of(c.getPackageName(),
+            "com.android.systemui", "com.android.settings", "com.android.phone", "com.android.server.telecom", "com.android.dialer",
+            "com.google.android.dialer", "com.android.emergency", "com.google.android.apps.safetyhub", "com.android.cellbroadcastreceiver",
+            "com.google.android.cellbroadcastreceiver"));
+        try { String dialer = c.getSystemService(TelecomManager.class).getDefaultDialerPackage(); if (dialer != null) out.add(dialer); } catch (RuntimeException ignored) {}
+        for (String action : new String[]{Settings.ACTION_SETTINGS, Intent.ACTION_DIAL}) {
+            try { for (ResolveInfo r : c.getPackageManager().queryIntentActivities(new Intent(action), 0)) out.add(r.activityInfo.packageName); } catch (RuntimeException ignored) {}
+        }
+        try { for (InputMethodInfo ime : c.getSystemService(InputMethodManager.class).getInputMethodList()) out.add(ime.getPackageName()); } catch (RuntimeException ignored) {}
+        neverCache = Set.copyOf(out); neverAt = now; return neverCache;
+    }
+}
