@@ -31,19 +31,23 @@ final class Block {
     final Style style;
     /** For TIMED: how long one unlock lasts. */
     final int minutes;
+    /** When it applies (hours, places, devices); {@link BlockWhen#ALWAYS} all day, everywhere. Outside them its apps open freely. */
+    final BlockWhen when;
 
-    private Block(String id, List<String> apps, List<String> habits, Rule rule, int need, Style style, int minutes) {
-        this.id = id; this.apps = apps; this.habits = habits; this.rule = rule; this.need = need; this.style = style; this.minutes = minutes;
+    private Block(String id, List<String> apps, List<String> habits, Rule rule, int need, Style style, int minutes, BlockWhen when) {
+        this.id = id; this.apps = apps; this.habits = habits; this.rule = rule; this.need = need; this.style = style; this.minutes = minutes; this.when = when;
     }
 
     /** A new block. Throws IllegalArgumentException with a short, showable reason when invalid. */
     static Block create(Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes) {
         return valid(UUID.randomUUID().toString(), apps, habits, rule, need, style, minutes);
     }
-    /** The same block (same id, so today's unlocks stay with it) with new settings. */
+    /** The same block (same id, so today's unlocks stay with it) with new settings, keeping when it applies. */
     Block edited(Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes) {
-        return valid(id, apps, habits, rule, need, style, minutes);
+        return valid(id, apps, habits, rule, need, style, minutes).withWhen(when);
     }
+    /** The same block applying at other times, places or devices (null: always). */
+    Block withWhen(BlockWhen w) { return new Block(id, apps, habits, rule, need, style, minutes, w == null ? BlockWhen.ALWAYS : w); }
 
     private static Block valid(String id, Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes) {
         List<String> a = clean(apps), h = clean(habits);
@@ -53,7 +57,7 @@ final class Block {
         if (rule == Rule.SOME && (need < 1 || need > h.size())) throw new IllegalArgumentException("Choose how many: 1 to " + h.size() + ".");
         int n = switch (rule) { case ONE -> 1; case ALL -> h.size(); case SOME -> need; };
         if (style == Style.TIMED && (minutes < 1 || minutes > MAX_MINUTES)) throw new IllegalArgumentException("Set an unlock between 1 and " + MAX_MINUTES + " minutes.");
-        return new Block(id, a, h, rule, n, style, style == Style.TIMED ? minutes : DEFAULT_MINUTES);
+        return new Block(id, a, h, rule, n, style, style == Style.TIMED ? minutes : DEFAULT_MINUTES, BlockWhen.ALWAYS);
     }
     private static List<String> clean(Collection<String> in) {
         LinkedHashSet<String> out = new LinkedHashSet<>(); if (in != null) for (String s : in) if (s != null && !s.isBlank()) out.add(s.trim());
@@ -79,9 +83,11 @@ final class Block {
      * an app or habit taken out; another way of opening (each is looser in its own way: a whole day for a few habits,
      * or minutes before the rule is met); for DAY, fewer habits needed among the ones it had (a habit added under
      * "any one" or "some" could stand in for one it needed); for TIMED, a habit added (it banks another unlock) or
-     * longer unlocks.
+     * longer unlocks; and applying less often ({@link BlockWhen#loosens}: fewer hours, a place or device condition
+     * added or narrowed).
      */
     static String loosens(Block before, Block after) {
+        String w = BlockWhen.loosens(before.when, after.when); if (w != null) return w;
         if (!after.apps.containsAll(before.apps)) return "Apps it locks can’t be taken out until the lock ends.";
         if (!after.habits.containsAll(before.habits)) return "Habits it needs can’t be taken out until the lock ends.";
         if (after.style != before.style) return "How it opens can’t change until the lock ends.";
@@ -110,20 +116,20 @@ final class Block {
     JSONObject toJson() {
         try {
             return new JSONObject().put("id", id).put("apps", new JSONArray(apps)).put("habits", new JSONArray(habits)).put("rule", rule.name())
-                .put("need", need).put("style", style.name()).put("minutes", minutes);
+                .put("need", need).put("style", style.name()).put("minutes", minutes).put("when", when.always() ? null : when.toJson());
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
     /** A stored block, or null if it can't be read (so one bad entry never loses the rest). */
     static Block fromJson(JSONObject o) {
         try {
             return valid(o.getString("id"), strings(o.getJSONArray("apps")), strings(o.getJSONArray("habits")), Rule.valueOf(o.getString("rule")),
-                o.optInt("need", 1), Style.valueOf(o.getString("style")), o.optInt("minutes", DEFAULT_MINUTES));
+                o.optInt("need", 1), Style.valueOf(o.getString("style")), o.optInt("minutes", DEFAULT_MINUTES)).withWhen(BlockWhen.fromJson(o.optJSONObject("when")));
         } catch (JSONException | IllegalArgumentException e) { return null; }
     }
     private static List<String> strings(JSONArray a) throws JSONException { List<String> out = new ArrayList<>(); for (int i = 0; i < a.length(); i++) out.add(a.getString(i)); return out; }
 
     @Override public boolean equals(Object other) {
-        return other instanceof Block b && b.id.equals(id) && b.apps.equals(apps) && b.habits.equals(habits) && b.rule == rule && b.need == need && b.style == style && b.minutes == minutes;
+        return other instanceof Block b && b.id.equals(id) && b.apps.equals(apps) && b.habits.equals(habits) && b.rule == rule && b.need == need && b.style == style && b.minutes == minutes && b.when.equals(when);
     }
     @Override public int hashCode() { return id.hashCode(); }
 }

@@ -28,8 +28,12 @@ import java.util.function.LongSupplier;
  * needs from Habits first, then takes its lock to apply it. See docs/implementation.md#blocks.
  */
 final class Blocks implements Habits.Listener {
-    /** Where a package stands: its block, whether it's locked now, and what's left. Null from {@link #status} for apps no block holds. */
-    record Status(Block block, boolean locked, boolean openForDay, int unlocksLeft, long unlockEndsAt, List<Habit> counted, Set<String> done, int needed) {
+    /**
+     * Where a package stands: its block, whether it's locked now, and what's left. Null from {@link #status} for apps no
+     * block holds. {@code applies}: the block's hours, places and devices hold now (or can't be told: {@code unsure},
+     * which counts as applying); when it doesn't apply, the app isn't locked.
+     */
+    record Status(Block block, boolean locked, boolean openForDay, int unlocksLeft, long unlockEndsAt, List<Habit> counted, Set<String> done, int needed, boolean applies, boolean unsure) {
         /** Habits still to do (counted and not done), in the block's order. */
         List<Habit> left() { List<Habit> out = new ArrayList<>(); for (Habit h : counted) if (!done.contains(h.id)) out.add(h); return out; }
     }
@@ -45,7 +49,7 @@ final class Blocks implements Habits.Listener {
             BlockLock.Clock clock = new BlockLock.Clock() {
                 public long elapsed() { return SystemClock.elapsedRealtime(); } public int boot() { return boot; } public ZoneId zone() { return ZoneId.systemDefault(); }
             };
-            shared = new Blocks(prefs(context.getApplicationContext()), habits, System::currentTimeMillis, clock, Diagnostics::error);
+            shared = new Blocks(prefs(context.getApplicationContext()), habits, System::currentTimeMillis, clock, Surroundings.get(context), Diagnostics::error);
             habits.addListener(shared);
         }
         return shared;
@@ -66,7 +70,7 @@ final class Blocks implements Habits.Listener {
         return screen;
     }
 
-    private final Habits.Store store; private final Habits habits; private final LongSupplier now; private final BlockLock.Clock lockClock; private final BiConsumer<String, Throwable> errors;
+    private final Habits.Store store; private final Habits habits; private final LongSupplier now; private final BlockLock.Clock lockClock; private final BlockWhen.Sense sense; private final BiConsumer<String, Throwable> errors;
     private final List<Block> blocks = new ArrayList<>();
     /** Every package some block holds, locked or not: a cheap first check for the accessibility watch ({@link BlockWatch}). */
     private volatile Set<String> packages = Set.of();
@@ -77,13 +81,16 @@ final class Blocks implements Habits.Listener {
     private static final class DayState { final Set<String> banked = new LinkedHashSet<>(); int used; boolean open; }
 
     /** With commitment locks that end by the date alone (no uptime or boot count). */
-    Blocks(Habits.Store store, Habits habits, LongSupplier now, BiConsumer<String, Throwable> errors) { this(store, habits, now, BlockLock.Clock.DATE_ONLY, errors); }
+    Blocks(Habits.Store store, Habits habits, LongSupplier now, BiConsumer<String, Throwable> errors) { this(store, habits, now, BlockLock.Clock.DATE_ONLY, BlockWhen.Sense.NONE, errors); }
+    Blocks(Habits.Store store, Habits habits, LongSupplier now, BlockLock.Clock lockClock, BiConsumer<String, Throwable> errors) { this(store, habits, now, lockClock, BlockWhen.Sense.NONE, errors); }
     /**
      * @param now wall-clock milliseconds ({@code System::currentTimeMillis})
-     * @param lockClock uptime, boot count and zone, so a commitment lock survives the date being moved forward
+     * @param lockClock uptime, boot count and zone (the zone also places a block's hours on the wall clock), so a
+     *     commitment lock survives the date being moved forward
+     * @param sense where the phone is and what's connected, for blocks that apply only at places or with devices
      */
-    Blocks(Habits.Store store, Habits habits, LongSupplier now, BlockLock.Clock lockClock, BiConsumer<String, Throwable> errors) {
-        this.store = store; this.habits = habits; this.now = now; this.lockClock = lockClock; this.errors = errors;
+    Blocks(Habits.Store store, Habits habits, LongSupplier now, BlockLock.Clock lockClock, BlockWhen.Sense sense, BiConsumer<String, Throwable> errors) {
+        this.store = store; this.habits = habits; this.now = now; this.lockClock = lockClock; this.sense = sense; this.errors = errors;
         try {
             String saved = store.get("list");
             if (saved != null) { JSONArray a = new JSONArray(saved); for (int i = 0; i < a.length(); i++) { Block b = Block.fromJson(a.getJSONObject(i)); if (b != null) blocks.add(b); } }
@@ -129,14 +136,35 @@ final class Blocks implements Habits.Listener {
         return 0;
     }
 
-    /** Where {@code pkg} stands after reconciling with today's habits, or null if no block holds it. */
+    /**
+     * Where {@code pkg} stands after reconciling with today's habits, or null if no block holds it. Asks whether its
+     * block applies now (hours, then devices, then places: the location is only looked at when the rest holds).
+     */
     Status status(String pkg) {
         Seen seen = look(); // Outside our lock: Habits may be asked from inside its own callers.
+        Block b = blockFor(pkg); BlockWhen.Answer applies = b == null ? BlockWhen.Answer.YES : appliesNow(b); // Outside our lock too: the sense may ask the system.
         synchronized (this) {
             apply(seen);
-            for (Block b : blocks) if (b.apps.contains(pkg)) return statusOf(b, seen);
+            for (Block x : blocks) if (x.apps.contains(pkg)) return statusOf(x, seen, b != null && x.when.equals(b.when) ? applies : BlockWhen.Answer.UNSURE); // Changed between: applies until the next look.
             return null;
         }
+    }
+
+    /** Whether {@code b}'s hours, places and devices hold right now (UNSURE counts as applying). No lock needed. */
+    BlockWhen.Answer appliesNow(Block b) {
+        if (b.when.always()) return BlockWhen.Answer.YES;
+        return b.when.evaluate(java.time.Instant.ofEpochMilli(now.getAsLong()).atZone(lockClock.zone()).toLocalDateTime(), sense);
+    }
+
+    /**
+     * When {@code pkg}'s block next starts or stops applying by its hours (wall-clock ms), or 0 if it has none (or
+     * no block holds it). The accessibility watch checks the app in front again then.
+     */
+    long nextChange(String pkg) {
+        Block b = blockFor(pkg); if (b == null) return 0;
+        java.time.ZoneId zone = lockClock.zone();
+        java.time.LocalDateTime edge = b.when.nextEdge(java.time.Instant.ofEpochMilli(now.getAsLong()).atZone(zone).toLocalDateTime());
+        return edge == null ? 0 : edge.atZone(zone).toInstant().toEpochMilli(); // A wall time in a DST gap moves forward, as the clock does.
     }
 
     // ---- Changes ----
@@ -155,7 +183,7 @@ final class Blocks implements Habits.Listener {
             apply(seen);
             Block b = null; for (Block x : blocks) if (x.apps.contains(pkg)) b = x;
             if (b == null) return 0;
-            Status s = statusOf(b, seen); if (!s.locked || s.unlocksLeft < 1) return 0;
+            Status s = statusOf(b, seen, BlockWhen.Answer.YES); if (!s.locked || s.unlocksLeft < 1) return 0; // Spent only from the block screen, which shows only while it applies.
             long end = now.getAsLong() + b.minutes * 60_000L;
             state(b.id).used++; unlocks.put(b.id, end); saveDay(); saveUnlocks();
             return end;
@@ -294,12 +322,13 @@ final class Blocks implements Habits.Listener {
         }
         if (changed) saveDay();
     }
-    private Status statusOf(Block b, Seen seen) {
+    private Status statusOf(Block b, Seen seen, BlockWhen.Answer applies) {
         DayState st = state(b.id); List<Habit> counted = counted(b, seen); Set<String> done = new HashSet<>();
         for (Habit h : counted) if (seen.done.contains(h.id)) done.add(h.id);
         Long end = unlocks.get(b.id); long ends = end != null && end > now.getAsLong() ? end : 0;
         int left = b.style == Block.Style.TIMED ? Math.max(0, st.banked.size() - st.used) : 0;
-        return new Status(b, !st.open && ends == 0, st.open, left, ends, counted, done, b.needed(counted.size()));
+        boolean on = applies != BlockWhen.Answer.NO;
+        return new Status(b, on && !st.open && ends == 0, st.open, left, ends, counted, done, b.needed(counted.size()), on, applies == BlockWhen.Answer.UNSURE);
     }
     /** The block's habits that still count: not deleted, and not a "time in app X" habit for an app the block locks. */
     private static List<Habit> counted(Block b, Seen seen) {

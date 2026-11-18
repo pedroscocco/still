@@ -46,14 +46,16 @@ final class BlocksPage {
             List<String> labels = new ArrayList<>(); for (String p : b.apps) labels.add(names.getOrDefault(p, p));
             TextView title = ink.text(String.join(", ", labels), 22, ink.ink, ink.casual); title.setPadding(0, 0, 0, 0); title.setMaxLines(2); row.addView(title);
             TextView meta = ink.text("", 14, ink.soft, ink.mono); meta.setPadding(0, ink.dp(2), 0, 0); row.addView(meta);
+            String whenText = b.when.text();
+            if (!whenText.isEmpty()) { TextView whenLine = ink.text(whenText, 14, ink.soft, ink.mono); whenLine.setPadding(0, ink.dp(2), 0, 0); row.addView(whenLine); }
             TextView lockLine = ink.text("", 14, ink.soft, ink.mono); lockLine.setPadding(0, ink.dp(2), 0, 0); row.addView(lockLine);
             renders.add(() -> {
                 BlockLock lock = blocks.lockOf(b.id);
                 lockLine.setVisibility(lock == null ? View.GONE : View.VISIBLE); if (lock != null) lockLine.setText(lock.statusText(habits.today()));
                 Blocks.Status s = blocks.status(b.apps.get(0));
                 String how = b.style == Block.Style.TIMED ? b.minutes + " min per habit done" : b.ruleText();
-                String now = s == null ? "" : s.openForDay() ? " · open today" : s.unlockEndsAt() > 0 ? " · unlocked for now" : " · locked";
-                meta.setText(how + now); row.setContentDescription(title.getText() + ", " + how + now + (lock == null ? "" : ", locked until " + lock.untilText()) + ". Change block.");
+                String now = s == null ? "" : !s.applies() ? " · not now" : s.openForDay() ? " · open today" : s.unlockEndsAt() > 0 ? " · unlocked for now" : " · locked";
+                meta.setText(how + now); row.setContentDescription(title.getText() + ", " + how + now + (whenText.isEmpty() ? "" : ", " + whenText) + (lock == null ? "" : ", locked until " + lock.untilText()) + ". Change block.");
             });
             rows.addView(row);
         }
@@ -76,6 +78,7 @@ final class BlocksPage {
         Map<String, String> names = names(a, installed);
         LinkedHashSet<String> apps = new LinkedHashSet<>(existing == null ? List.of() : existing.apps), chosen = new LinkedHashSet<>(existing == null ? List.of() : existing.habits);
         Block.Rule[] rule = {existing == null ? Block.Rule.ALL : existing.rule}; Block.Style[] style = {existing == null ? Block.Style.DAY : existing.style};
+        BlockWhen[] when = {existing == null ? BlockWhen.ALWAYS : existing.when};
 
         form.addView(label(ink, "Apps", false));
         TextView appList = ink.text("", 17, ink.ink, ink.casual); form.addView(appList);
@@ -141,6 +144,10 @@ final class BlocksPage {
         pick.setOnClickListener(v -> pickApps(a, ink, blocks, installed, existing, apps, held ? snap.apps : List.of(), held ? lock.untilText() : "", render[0]));
         render[0].run();
 
+        // When it applies: hours, places, a device (all optional, combined with AND).
+        form.addView(label(ink, "When it applies", true));
+        BlockWhenForm.section(a, ink, form, when, held ? snap.when : null, held ? lock.untilText() : "");
+
         // Commitment lock: an existing block can be locked until a day; while locked it can only get stricter.
         Runnable[] lockFlow = new Runnable[1];
         if (existing != null) {
@@ -172,7 +179,7 @@ final class BlocksPage {
         } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         lockFlow[0] = () -> {
             Block b;
-            try { b = existing.edited(apps, chosen, rule[0], number(need), style[0], number(minutes)); }
+            try { b = existing.edited(apps, chosen, rule[0], number(need), style[0], number(minutes)).withWhen(when[0]); }
             catch (IllegalArgumentException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return; }
             chooseLockDay(a, ink, habits.today(), held ? lock.until : null, until -> confirmLock(a, ink, b, until, habits, names, () -> {
                 try {
@@ -185,7 +192,7 @@ final class BlocksPage {
         actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
             try {
                 int n = number(need), mins = number(minutes);
-                Block b = existing == null ? Block.create(apps, chosen, rule[0], n, style[0], mins) : existing.edited(apps, chosen, rule[0], n, style[0], mins);
+                Block b = (existing == null ? Block.create(apps, chosen, rule[0], n, style[0], mins) : existing.edited(apps, chosen, rule[0], n, style[0], mins)).withWhen(when[0]);
                 blocks.save(b); Diagnostics.action(existing == null ? "block_add" : "block_edit", b.rule.name() + " " + b.style.name());
                 done.run();
             } catch (IllegalArgumentException | IllegalStateException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
@@ -225,7 +232,7 @@ final class BlocksPage {
 
     /** Whether this rule would make the form looser than the lock's snapshot (its reason), or null. */
     private static String looser(Block snap, Collection<String> apps, Collection<String> habits, Block.Rule rule, int need, Block.Style style, int minutes) {
-        try { return Block.loosens(snap, snap.edited(apps, habits, rule, rule == Block.Rule.SOME ? need : 1, style, minutes)); }
+        try { return Block.loosens(snap, snap.edited(apps, habits, rule, rule == Block.Rule.SOME ? need : 1, style, minutes)); } // Keeps snap's when: only the rule is compared.
         catch (IllegalArgumentException e) { return null; } // Not a valid block yet; Save says why.
     }
 
@@ -247,6 +254,7 @@ final class BlocksPage {
         out.add(b.style == Block.Style.TIMED ? "It keeps giving at most " + b.minutes + " min per habit done, from " + join(hs) + "."
             : "It keeps needing " + (b.rule == Block.Rule.ALL ? (hs.size() == 1 ? "" : "all of ") : needText(b) + " of ") + join(hs) + ", and opens for the rest of the day.");
         out.addAll(floors);
+        if (!b.when.always()) out.add("It keeps applying at least as often as now: " + b.when.text() + ".");
         out.add("Its habits can’t be deleted or counted another way. You can still add apps and raise targets.");
         return out;
     }
