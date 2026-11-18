@@ -12,8 +12,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -272,7 +275,9 @@ final class HabitsPage {
         return pkg;
     }
     private static void pickApp(Activity a, Ink ink, Consumer<String> picked) {
-        List<Actions.App> apps = Actions.installed(a); String[] labels = new String[apps.size()];
+        List<Actions.App> apps = new ArrayList<>(); Set<String> seen = new HashSet<>(); // The launcher's list (never Still), one row per app even with several launcher icons.
+        for (Actions.App app : Actions.installed(a)) if (seen.add(app.packageName())) apps.add(app);
+        String[] labels = new String[apps.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = apps.get(i).label();
         Ink.show(new AlertDialog.Builder(a).setTitle("Which app?").setItems(labels, (d, i) -> picked.accept(apps.get(i).packageName())).setNegativeButton("Cancel", null), ink);
     }
