@@ -187,4 +187,66 @@ public class BlockLockTest {
         Blocks again = open();
         assertFalse(again.heldByLock(b)); assertTrue(errors.contains("block_lock_load"));
     }
+
+    // ---- When a block applies (BlockWhenTest has the rules) ----
+
+    /** Blocks on this test's clocks, with a sense that reports {@code fix} and {@code links}. */
+    Blocks sensing(BlockWhen.Fix[] fix, Map<String, Boolean> links) {
+        return new Blocks(blockStore, habits, () -> wall[0], clock, new BlockWhen.Sense() {
+            public BlockWhen.Fix location() { return fix[0]; } public Boolean connected(String a) { return links.get(a); }
+        }, (n, e) -> errors.add(n));
+    }
+
+    @Test public void outsideItsHoursTheAppOpensAndStatusSaysSo() {
+        // DAY is Wednesday 18 Nov; the clock starts at noon UTC (the zone).
+        BlockWhen morning = BlockWhen.ALWAYS.withWindows(List.of(new BlockWhen.Window(BlockWhen.EVERY_DAY, 0, 12 * 60)));
+        Block b = Block.create(List.of(SOCIAL), List.of(read.id), Block.Rule.ALL, 0, Block.Style.DAY, 15).withWhen(morning); blocks.save(b);
+        assertFalse("12:00 is past “until 12:00”", blocks.isLockedNow(SOCIAL));
+        Blocks.Status s = blocks.status(SOCIAL); assertFalse(s.applies()); assertFalse(s.unsure()); assertFalse(s.locked()); assertFalse(s.openForDay());
+        assertEquals("next midnight", DAY.plusDays(1).atStartOfDay(ZONE).toInstant().toEpochMilli(), blocks.nextChange(SOCIAL));
+        wall[0] -= HOUR; // 11:00
+        assertTrue(blocks.isLockedNow(SOCIAL)); assertTrue(blocks.status(SOCIAL).applies());
+        assertEquals(NOON, blocks.nextChange(SOCIAL));
+        habits.check(read.id, true); assertFalse("habits still open it", blocks.isLockedNow(SOCIAL));
+        assertEquals("no hours: nothing to watch", 0, blocks.nextChange(VIDEO));
+        assertTrue("survives a restart", open().find(b.id).when.equals(morning));
+    }
+
+    @Test public void placesAndDevicesGateThroughBlocksAndUnsureLocks() {
+        BlockWhen.Fix[] fix = {null}; Map<String, Boolean> links = new HashMap<>(); Blocks blocks = sensing(fix, links);
+        BlockWhen.Place work = new BlockWhen.Place("w", "Work", 51.5, -0.1, 150); BlockWhen.Device car = new BlockWhen.Device("AA:BB:CC:DD:EE:01", "Car");
+        BlockWhen when = BlockWhen.ALWAYS.withPlaces(List.of(work), BlockWhen.Mode.IN).withDevices(List.of(car), BlockWhen.Mode.OUT);
+        blocks.save(Block.create(List.of(SOCIAL), List.of(read.id), Block.Rule.ALL, 0, Block.Style.DAY, 15).withWhen(when));
+        Blocks.Status s = blocks.status(SOCIAL);
+        assertTrue("nothing known: it applies", s.locked()); assertTrue(s.unsure());
+        links.put(car.address(), false); fix[0] = new BlockWhen.Fix(51.5, -0.1, 20);
+        s = blocks.status(SOCIAL); assertTrue(s.locked()); assertFalse(s.unsure());
+        fix[0] = new BlockWhen.Fix(51.6, -0.1, 20); assertFalse("away from work", blocks.isLockedNow(SOCIAL));
+        fix[0] = new BlockWhen.Fix(51.5, -0.1, 20); links.put(car.address(), true); assertFalse("in the car", blocks.isLockedNow(SOCIAL));
+    }
+
+    @Test public void aLockedBlockCanOnlyApplyMoreOften() {
+        BlockWhen work = BlockWhen.ALWAYS.withWindows(List.of(new BlockWhen.Window(BlockWhen.WEEKDAYS, 9 * 60, 18 * 60)));
+        Block b = Block.create(List.of(SOCIAL), List.of(read.id), Block.Rule.ALL, 0, Block.Style.DAY, 15).withWhen(work); blocks.save(b);
+        blocks.lockUntil(b.id, DAY.plusDays(7));
+        assertEquals("the snapshot keeps its hours", work, blocks.lockOf(b.id).snapshot.when);
+        refused(() -> blocks.save(b.withWhen(BlockWhen.ALWAYS.withWindows(List.of(new BlockWhen.Window(BlockWhen.WEEKDAYS, 10 * 60, 18 * 60))))));
+        refused(() -> blocks.save(b.withWhen(work.withPlaces(List.of(new BlockWhen.Place("h", "Home", 51.5, -0.1, 150)), BlockWhen.Mode.IN))));
+        refused(() -> blocks.save(b.withWhen(work.withDevices(List.of(new BlockWhen.Device("AA:BB:CC:DD:EE:01", "Car")), BlockWhen.Mode.IN))));
+        BlockWhen wider = BlockWhen.ALWAYS.withWindows(List.of(new BlockWhen.Window(BlockWhen.EVERY_DAY, 8 * 60, 20 * 60)));
+        blocks.save(b.withWhen(wider)); assertEquals(wider, blocks.find(b.id).when);
+        blocks.save(b.withWhen(work)); // Back to the snapshot: allowed, it's compared with the lock's start, not the last edit.
+        blocks.save(b.withWhen(BlockWhen.ALWAYS)); assertTrue("all day: applies most", blocks.find(b.id).when.always());
+        Blocks again = open();
+        assertEquals("the lock's snapshot survives a restart", work, again.lockOf(b.id).snapshot.when);
+        assertThrows(IllegalStateException.class, () -> again.save(b.withWhen(BlockWhen.ALWAYS.withWindows(List.of(new BlockWhen.Window(BlockWhen.WEEKDAYS, 9 * 60, 17 * 60))))));
+        assertNotNull(Block.loosens(b, b.withWhen(BlockWhen.ALWAYS.withWindows(List.of(new BlockWhen.Window(BlockWhen.WEEKEND, 0, 1440))))));
+    }
+
+    @Test public void conditionsOnAnUnlockedBlockCanBeAnything() {
+        Block b = Block.create(List.of(SOCIAL), List.of(read.id), Block.Rule.ALL, 0, Block.Style.DAY, 15); blocks.save(b);
+        BlockWhen narrow = BlockWhen.ALWAYS.withWindows(List.of(new BlockWhen.Window(1, 9 * 60, 10 * 60)));
+        blocks.save(b.withWhen(narrow)); assertEquals(narrow, blocks.find(b.id).when);
+        assertEquals("edits keep when it applies", narrow, blocks.find(b.id).edited(List.of(SOCIAL, VIDEO), List.of(read.id), Block.Rule.ALL, 0, Block.Style.DAY, 15).when);
+    }
 }

@@ -23,11 +23,12 @@ import java.util.Locale;
 final class BlockScreen extends Dialog {
     private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
     private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
-    private TextView why, checkingLine; private LinearLayout rows, foot; private boolean opened, checking, asking; private android.animation.ValueAnimator breath;
+    private final Surroundings surroundings; private final Runnable around = this::render;
+    private TextView why, whenLine, whereLine, checkingLine; private LinearLayout rows, foot; private boolean opened, checking, asking; private android.animation.ValueAnimator breath;
 
     BlockScreen(Activity activity, String pkg, Runnable launch) {
         super(activity, R.style.AppTheme); this.activity = activity; this.pkg = pkg; this.launch = launch;
-        ink = new Ink(activity); habits = Habits.get(activity); blocks = Blocks.get(activity);
+        ink = new Ink(activity); habits = Habits.get(activity); blocks = Blocks.get(activity); surroundings = Surroundings.get(activity);
     }
     private int dp(int n) { return ink.dp(n); }
 
@@ -43,6 +44,9 @@ final class BlockScreen extends Dialog {
         TextView title = ink.text(label(activity, pkg), 32, ink.ink, ink.casual); title.setAccessibilityHeading(true); title.setMaxLines(2);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1)); head.addView(ink.link("Back", this::cancel)); root.addView(head);
         why = ink.text("", 17, ink.soft, ink.sans); why.setPadding(0, 0, 0, dp(18)); root.addView(why);
+        // When the block applies ("Weekdays 9–18 · At Home"), and, if where the phone is can't be told yet, that it's checking.
+        whenLine = ink.text("", 14, ink.soft, ink.mono); whenLine.setPadding(0, 0, 0, dp(6)); whenLine.setVisibility(View.GONE); root.addView(whenLine, 2);
+        whereLine = ink.text("", 14, ink.soft, ink.mono); whereLine.setPadding(0, 0, 0, dp(12)); whereLine.setVisibility(View.GONE); root.addView(whereLine);
         checkingLine = ink.text("Checking today’s habits…", 14, ink.soft, ink.mono); checkingLine.setPadding(0, 0, 0, dp(12)); checkingLine.setVisibility(View.GONE); root.addView(checkingLine);
 
         ScrollView scroll = new ScrollView(activity); rows = new LinearLayout(activity); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
@@ -55,8 +59,11 @@ final class BlockScreen extends Dialog {
         if (s != null) for (Habit h : s.counted()) rows.addView(new Row(h).view);
         render();
     }
-    @Override protected void onStart() { super.onStart(); habits.addListener(watch); Diagnostics.screen("block"); }
-    @Override protected void onStop() { habits.removeListener(watch); Motion.stop(breath); breath = null; super.onStop(); }
+    @Override protected void onStart() {
+        super.onStart(); habits.addListener(watch); surroundings.addListener(around); Diagnostics.screen("block");
+        Blocks.Status s = blocks.status(pkg); if (s != null && s.unsure() && !s.block().when.places.isEmpty()) surroundings.locate(true); // In view now, so a fix can be had.
+    }
+    @Override protected void onStop() { habits.removeListener(watch); surroundings.removeListener(around); Motion.stop(breath); breath = null; super.onStop(); }
 
     /**
      * While habit sources refresh (up to a few seconds), a quiet breathing "Checking today’s habits…" under the
@@ -81,6 +88,10 @@ final class BlockScreen extends Dialog {
         Block b = s.block(); int n = s.needed(), m = s.counted().size();
         String needs = n >= m ? (m == 1 ? "this is done" : "these are done") : n == 1 ? "one of these is done" : n + " of these are done";
         why.setText(b.style == Block.Style.TIMED ? "Each habit done gives you " + b.minutes + " min, once a day." : "Opens for the day once " + needs + ".");
+        String when = b.when.text(); whenLine.setText(when); whenLine.setVisibility(when.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean places = !b.when.places.isEmpty();
+        whereLine.setVisibility(s.unsure() ? View.VISIBLE : View.GONE);
+        whereLine.setText(places && surroundings.locating() ? "Checking where you are…" : places && !surroundings.locationOn() ? "Location is off, so it applies." : "Can’t tell right now, so it applies.");
         for (int i = 0; i < rows.getChildCount(); i++) if (rows.getChildAt(i).getTag() instanceof Row r) r.render(false);
         foot.removeAllViews();
         if (s.unlocksLeft() > 0) {

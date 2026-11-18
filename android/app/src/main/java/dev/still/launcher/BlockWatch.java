@@ -43,9 +43,15 @@ final class BlockWatch implements Habits.Listener {
     private final AccessibilityService service; private final Handler handler; private final Blocks blocks; private final Habits habits; private LocalDate day;
     private String covered; private long coveredAt; // The last cover started, to skip the burst of events one opening sends.
     private String timing; private long timingEnd; private boolean nudged; // The app whose running unlock is being watched.
-    private final Runnable expire = this::expired, nudge = this::nudge;
+    private String edging; private long edgeAt; // The app in front whose block's hours start or stop next, and when.
+    private final Runnable expire = this::expired, nudge = this::nudge, edge = this::edge;
+    /** A Bluetooth device connected or disconnected, or a location fix landed: the app in front may now be blocked. */
+    private final Runnable around = () -> recheck("surroundings");
     private final BroadcastReceiver screenOn = new BroadcastReceiver() { // The handler's clock stops while the phone sleeps.
-        @Override public void onReceive(Context c, Intent i) { habits.checkDay(); if (timing != null && System.currentTimeMillis() >= timingEnd) expired(); else schedule(); }
+        @Override public void onReceive(Context c, Intent i) {
+            habits.checkDay(); if (timing != null && System.currentTimeMillis() >= timingEnd) expired(); else schedule();
+            if (edging != null && System.currentTimeMillis() >= edgeAt) edge();
+        }
     };
     /** A call ending (ringing or in call, back to normal): the app in front is checked again. */
     private final AudioManager.OnModeChangedListener callEnded = mode -> { if (!callMode(mode)) recheck("call_ended"); };
@@ -53,11 +59,11 @@ final class BlockWatch implements Habits.Listener {
     BlockWatch(AccessibilityService service, Handler handler) {
         this.service = service; this.handler = handler; blocks = Blocks.get(service); habits = Habits.get(service); day = habits.today();
         service.registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
-        habits.addListener(this);
+        habits.addListener(this); Surroundings.get(service).addListener(around);
         try { service.getSystemService(AudioManager.class).addOnModeChangedListener(handler::post, callEnded); } catch (RuntimeException e) { Diagnostics.error("block_watch_calls", e); }
     }
     void stop() {
-        handler.removeCallbacks(expire); handler.removeCallbacks(nudge); timing = null; habits.removeListener(this);
+        handler.removeCallbacks(expire); handler.removeCallbacks(nudge); handler.removeCallbacks(edge); timing = null; edging = null; habits.removeListener(this); Surroundings.get(service).removeListener(around);
         try { service.unregisterReceiver(screenOn); } catch (IllegalArgumentException ignored) {}
         try { service.getSystemService(AudioManager.class).removeOnModeChangedListener(callEnded); } catch (RuntimeException ignored) {}
     }
@@ -81,11 +87,27 @@ final class BlockWatch implements Habits.Listener {
         act(pkg, "opened");
     }
     private void act(String pkg, String why) {
-        switch (decide(pkg, blocks.blockedPackages(), p -> never(service, p), blocks::isLockedNow, inCall(service))) {
+        Act act = decide(pkg, blocks.blockedPackages(), p -> never(service, p), blocks::isLockedNow, inCall(service));
+        switch (act) {
             case COVER -> cover(pkg, why);
             case WATCH_UNLOCK -> watchUnlock(pkg);
             case NONE -> {}
         }
+        watchHours(act == Act.COVER ? null : pkg);
+    }
+
+    /** The app stays in front: check it again when its block's hours start (or end, which changes nothing but is cheap). */
+    private void watchHours(String pkg) {
+        handler.removeCallbacks(edge); edging = null;
+        if (pkg == null || !blocks.blockedPackages().contains(pkg)) return;
+        long at = blocks.nextChange(pkg); if (at == 0) return;
+        edging = pkg; edgeAt = at; handler.postDelayed(edge, Math.max(0, at - System.currentTimeMillis()) + 1_000);
+    }
+    private void edge() {
+        String pkg = edging; edging = null; handler.removeCallbacks(edge);
+        if (pkg == null) return;
+        if (System.currentTimeMillis() < edgeAt) { edging = pkg; handler.postDelayed(edge, edgeAt - System.currentTimeMillis() + 1_000); return; }
+        if (pkg.equals(front())) act(pkg, "hours");
     }
 
     /**
