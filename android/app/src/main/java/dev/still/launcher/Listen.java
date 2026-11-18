@@ -64,9 +64,9 @@ final class Listen {
         if (failure == null) {
             try {
                 scan(); int length = recorder.length();
-                // The last phrase. If nothing ever sounded like speech (a quiet microphone), try the whole recording once.
+                // The last phrase. If nothing ever sounded like speech but something was there (a quiet microphone), try the whole recording once.
                 if (cutter.voiced || length - cutter.start > Dictation.RATE / 2) phrase(length);
-                if (heard.length() == 0 && cutter.start > 0) heard.append(Dictation.transcribe(context, recorder.samples(0, length), false).trim());
+                if (heard.length() == 0 && cutter.start > 0 && cutter.loudest >= Cutter.VOICE / 4) heard.append(Dictation.transcribe(context, recorder.samples(0, length), false).trim());
                 raw = heard.toString().trim();
             } catch (Exception | OutOfMemoryError e) { Diagnostics.error("home_listen", e); }
         }
@@ -105,11 +105,11 @@ final class Listen {
         static final int CHUNK = Dictation.RATE / 10, PAUSE = Dictation.RATE * 7 / 10, TAIL = Dictation.RATE / 4, PREROLL = Dictation.RATE * 3 / 10,
             QUIET_KEPT = Dictation.RATE, LONGEST = Dictation.RATE * 14;
         static final float VOICE = 0.035f; // About -45 dBFS: speech at arm's length, well above a quiet room.
-        int start, lastVoice = -1, scanned; boolean voiced;
+        int start, lastVoice = -1, scanned; boolean voiced; float loudest;
 
         /** One 100 ms chunk's level, ending at sample {@code end}. */
         void chunk(float level, int end) {
-            scanned = end;
+            scanned = end; loudest = Math.max(loudest, level);
             if (level >= VOICE) { voiced = true; lastVoice = end; }
             else if (!voiced && end - start > QUIET_KEPT) start = end - PREROLL; // Quiet before speech: keep only a little of it.
         }

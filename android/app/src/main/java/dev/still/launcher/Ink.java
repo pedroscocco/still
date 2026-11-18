@@ -238,6 +238,7 @@ final class Ink {
          * Touching the water sends a ripple from your finger. It never takes the touch (a long-press still opens Settings),
          * except while home listens, when the water is a target of its own: tapping it sends the words.
          */
+        @android.annotation.SuppressLint("ClickableViewAccessibility") // super.onTouchEvent performs the click when it's clickable.
         @Override public boolean onTouchEvent(MotionEvent e) {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN && getWidth() > 0) ripple(e.getX() / getWidth(), 0.8f);
             return isClickable() && super.onTouchEvent(e);

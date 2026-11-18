@@ -155,7 +155,8 @@ public class MainActivity extends Activity {
         homeTalk.setOnLongClickListener(v -> { if (listen == null && !listenSending) assistant(); return true; }); // Hold to type straight away.
         homeTalk.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(v, info); if (listen == null) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, "Type instead")); } });
-        bottom.addView(homeTalk, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        LinearLayout.LayoutParams talkSpot = new LinearLayout.LayoutParams(dp(64), dp(64)); talkSpot.gravity = Gravity.BOTTOM; // Beside the greeting; at the foot of a long paragraph of words.
+        bottom.addView(homeTalk, talkSpot);
         root.addView(bottom);
     }
     /** A small ink doodle of the weather beside the weather line. */
@@ -214,6 +215,7 @@ public class MainActivity extends Activity {
         }
         int same = 0; while (same < old.length() && same < text.length() && old.charAt(same) == text.charAt(same)) same++;
         String shown = tail(text); int from = Math.max(0, same - (text.length() - shown.length()));
+        if (!fading) size(shown);
         if (fading || !Motion.on() || from >= shown.length()) { helloText = shown; if (!fading) hello.setText(shown); return; }
         if (inking != null) inking.cancel();
         android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0.25f, 1f); a.setDuration(420); a.setInterpolator(Motion.SETTLE); inking = a;
@@ -221,6 +223,8 @@ public class MainActivity extends Activity {
             styled.setSpan(new android.text.style.ForegroundColorSpan(Ink.alpha(ink.ink, (float) v.getAnimatedValue())), from, shown.length(), 0); hello.setText(styled); });
         helloText = shown; a.start();
     }
+    /** The greeting's 28sp for a phrase; a paragraph steps down to 22sp so home keeps its paper. */
+    private void size(CharSequence text) { if (hello != null) hello.setTextSize(text.length() > 64 ? 22 : 28); }
     /** At most ~140 characters, cut at a word: the latest words matter most. */
     private static String tail(String text) {
         if (text.length() <= 140) return text; int cut = text.indexOf(' ', text.length() - 140); return "…" + text.substring(cut < 0 ? text.length() - 140 : cut + 1);
@@ -237,7 +241,7 @@ public class MainActivity extends Activity {
             view.animate().alpha(1).setDuration(280).setInterpolator(Motion.SETTLE).withEndAction(() -> { if (hello == view && helloBreathing && !fading) helloBreath = Motion.breathe(view, 0.45f, 1f); }).start();
         }).start();
     }
-    private void landHello() { hello.setText(helloText); hello.setTextColor(helloColor); hello.setAlpha(1); hello.setTranslationY(0); if (!Motion.on() && helloBreathing) helloBreath = Motion.breathe(hello, 0.45f, 1f); }
+    private void landHello() { size(helloText); hello.setText(helloText); hello.setTextColor(helloColor); hello.setAlpha(1); hello.setTranslationY(0); if (!Motion.on() && helloBreathing) helloBreath = Motion.breathe(hello, 0.45f, 1f); }
     /** The small line under the words: how to send, then what's happening. Null hides it. */
     private void hint(String text, boolean breathing) {
         if (homeHint == null) return; Motion.stop(hintBreath); hintBreath = null; Motion.stop(thinking); thinking = null; homeHint.setAlpha(1);
@@ -283,15 +287,21 @@ public class MainActivity extends Activity {
         if (!ChatGpt.signedIn(this)) { draft = prompt; assistant(false); ask(prompt, null); return; } // The composer explains signing in, with the words kept.
         status = homeHint; targets(false); ask(prompt, null);
     }
-    /** T: stop listening and open the composer with the keyboard, the words heard so far going in once the last phrase is transcribed. */
+    /**
+     * T: stop listening and open the composer with the keyboard and the words heard so far. Once the last phrase is
+     * transcribed, the rest goes in and the clean-up pass runs as after any dictation (if you've edited the words by then, only the rest is added).
+     */
     private void typeInstead() {
         Listen l = listen; listen = null; endListening(); Diagnostics.action("home_listen_type", "");
-        boolean anything = !heardText.isEmpty(); draft = ""; assistant(true);
-        transcribing = true; status.setText(anything ? "Transcribing…" : ""); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
+        String soFar = heardText; draft = soFar; assistant(true);
+        transcribing = true; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
         l.finish(raw -> {
             if (!page.equals("assistant") || input == null) return;
-            transcribing = false; insertDictation(raw);
-            if (raw != null && raw.isEmpty() && !anything && status != null) status.setText(""); // Typed straight away: nothing to say about it.
+            transcribing = false; String now = input.getText().toString();
+            String rest = raw == null ? null : now.equals(soFar) ? raw : raw.startsWith(soFar) ? raw.substring(soFar.length()).trim() : ""; // Edited meanwhile: only what's new.
+            if (rest != null && rest.isEmpty()) { Motion.stop(transcribingBreath); transcribingBreath = null; Motion.settle(talk); updateTalk(); status.setText(""); return; } // Nothing more to add.
+            if (rest == raw) input.setText(""); // Untouched: the whole transcript goes in, then tidies.
+            insertDictation(rest);
         });
     }
     /** Back, a tap elsewhere, a call, or leaving: let go of everything heard, and home settles back to the greeting. */
