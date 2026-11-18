@@ -28,7 +28,7 @@ final class HabitsPage {
     static TextView homeLine(Activity a, Ink ink, Habits habits, Runnable open) {
         if (habits.count() == 0) return null;
         TextView line = ink.text(summary(habits, true), 16, ink.soft, ink.mono);
-        line.setMinHeight(ink.dp(48)); line.setGravity(Gravity.CENTER_VERTICAL); line.setOnClickListener(v -> open.run());
+        line.setPadding(0, 0, 0, 0); line.setMinHeight(ink.dp(48)); line.setGravity(Gravity.CENTER_VERTICAL); line.setOnClickListener(v -> open.run());
         line.setContentDescription(summary(habits, true) + ". Open habits."); return line;
     }
     static String summary(Habits habits, boolean home) {
@@ -43,7 +43,9 @@ final class HabitsPage {
     static Habits.Listener today(Activity a, Ink ink, LinearLayout root, Habits habits, Consumer<Habit> edit, Runnable add) {
         TextView summary = ink.text("", 16, ink.soft, ink.mono); summary.setPadding(0, 0, 0, ink.dp(14)); root.addView(summary);
         ScrollView scroll = new ScrollView(a); LinearLayout rows = new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
-        scroll.addView(rows); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        // The list reaches 12dp past the gutters so each mark's ring has room, while the marks themselves line up with the text above.
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(-1, 0, 1); wide.leftMargin = wide.rightMargin = -ink.dp(12);
+        rows.setPadding(ink.dp(12), 0, ink.dp(12), 0); scroll.addView(rows); root.addView(scroll, wide);
         List<Habit> all = habits.all();
         if (all.isEmpty()) {
             summary.setVisibility(View.GONE);
@@ -72,7 +74,8 @@ final class HabitsPage {
             this.habits = habits; this.habit = habit; this.ink = ink;
             view = new LinearLayout(a); view.setGravity(Gravity.CENTER_VERTICAL); view.setMinimumHeight(ink.dp(76)); view.setPadding(0, ink.dp(4), 0, ink.dp(4));
             view.setBackground(ink.pressable(ink.shape(ink.paper, 20, false)));
-            mark = new Mark(a, ink); view.addView(mark, new LinearLayout.LayoutParams(ink.dp(64), ink.dp(64)));
+            mark = new Mark(a, ink); LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ink.dp(64), ink.dp(64)); at.leftMargin = -ink.dp(10); // The square, not its ring room, sits on the gutter.
+            view.addView(mark, at);
             LinearLayout words = new LinearLayout(a); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(ink.dp(10), 0, 0, 0);
             name = ink.text(habit.name, 22, ink.ink, ink.casual); name.setPadding(0, 0, 0, 0); words.addView(name);
             progress = ink.text("", 14, ink.soft, ink.mono); progress.setPadding(0, ink.dp(2), 0, 0); words.addView(progress);
@@ -237,7 +240,7 @@ final class HabitsPage {
     /** One choice of how a habit is counted. The chosen one is an ink pill; kinds whose source isn't ready yet are faint and say so. */
     private static View kindRow(Activity a, Ink ink, Habit.Kind kind, boolean selected, boolean open, String note, Runnable choose) {
         LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(ink.dp(52)); row.setPadding(ink.dp(16), 0, ink.dp(14), 0);
-        TextView label = ink.text(kind.label, 16, selected ? ink.onAccent : open ? ink.accent : ink.soft, ink.medium);
+        TextView label = ink.text(kind.label, 16, selected ? ink.onAccent : open ? ink.accent : ink.soft, open ? ink.medium : ink.sans); // Not pressable yet: body weight.
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         if (selected) {
             row.setBackground(ink.shape(ink.accent, 20, false)); ink.lift(row, 2);

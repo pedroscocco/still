@@ -52,6 +52,35 @@ The round button under the composer dictates while it's empty and becomes a send
 
 `Weather` uses the freshest last-known coarse location (or requests one), rounds it to two decimals, and calls Open-Meteo. The result is cached for 30 minutes and shown for up to three hours. Location is requested once on first launch; Settings can request it later. Greetings come in three variants per part of the day, chosen by day and two-hour block.
 
+## Habits
+
+Daily habits are the base of "Habits first" (apps that stay locked until today's habits are done). This part is the list and manual check-off; automatic sources and blocks build on the API below.
+
+**Model.** `Habit` (immutable): `id` (UUID), `name` (1–60 chars), `kind`, `target` (daily, in the kind's unit), `app` (package, APP_MINUTES only). `Habit.Kind`: `MANUAL` (ticked by hand, target always 1), `STEPS` (steps), `WORKOUT_MINUTES`, `MEDITATION_MINUTES`, `APP_MINUTES` (min). `Habit.create(name, kind, target, app)` and `habit.edited(...)` validate and throw `IllegalArgumentException` with a showable reason.
+
+**Storage.** On the phone only, in private preferences. The `habits` file holds `list`, a JSON array of habits in the owner's order. The `habit_days` file holds one key per local date (`yyyy-MM-dd`), each a JSON object `{ "<habit id>": { "p": progress, "t": target that day, "d": done } }`. The day resets at local midnight because "today" is a new key; nothing is erased, so the history can drive heatmaps later. Deleting a habit keeps its past days. History older than 800 days is dropped when a new day is first written. An unreadable habit (say, a kind from a newer build) is skipped, not fatal.
+
+**Query API** (`Habits`, one shared instance; reads are synchronous from memory, writes persist immediately):
+
+- `Habits.get(Context)`
+- reads: `List<Habit> all()`, `Habit find(String id)`, `boolean isDoneToday(String id)`, `int progressToday(String id)`, `int doneCount()`, `int count()`, `boolean allDone()`
+- history: `Map<String, Habits.Entry> day(LocalDate)`, `SortedMap<LocalDate, Map<String, Habits.Entry>> history(LocalDate from, LocalDate to)`; `Entry(progress, target, done)`
+- changes: `add(Habit)`, `update(Habit)`, `delete(String id)`, `move(String id, int to)`, `check(String id, boolean done)` (MANUAL only), `report(String id, int progress)` (automatic kinds only, any thread)
+- sources: `refresh()` asks each available source for today's values (MainActivity calls it on resume and when the habits page opens); `available(Kind)`, `unavailableNote(Kind)`
+- `addListener(Habits.Listener)` / `removeListener`: `habitsChanged()` on the main thread after any change, and at local midnight while a listener is registered
+- `boolean inUseByBlock(String id)`: whether a locked block holds the habit. While true, `update` refuses an easier edit (lower target, other kind or app) and `delete` refuses, both with `IllegalStateException(HabitLocks.REASON)`.
+
+**Plug-in points** (each in its own file, so parallel tasks don't collide):
+
+- `HabitSource`: `available(Context)`, `unavailableNote(Context)`, `refresh(Context, List<Habit>, Reporter)`; the reporter passes `(habitId, value)` to `Habits.report`. `HabitSources.forKind` maps kinds to sources; `MANUAL` is the only real one so far.
+- `HealthSource` (STUB): STEPS, WORKOUT_MINUTES, MEDITATION_MINUTES from Health Connect.
+- `AppTimeSource` (STUB): APP_MINUTES from UsageStatsManager, for `habit.app`.
+- `HabitLocks.locked(Context, habitId)` (STUB, false): the Blocks task answers it once commitment locks exist.
+
+While a stub's `available` is false, the add page shows its kinds faint with its note ("Coming soon"); once it returns true they can be chosen, and APP_MINUTES asks for the app.
+
+**Where it lives.** Home gets one line under the weather, in the data voice: "1 of 3 habits done", then "Habits done for today". It appears only once a habit exists, so home is unchanged for anyone without habits. Tapping it opens the Habits page; Settings › Home › Habits opens it too (the way in before the first habit). The page lists today's habits: an ink square fills like water as progress rises; tapping a manual habit fills it, presses a check in and sends out one ring, with a confirm haptic. Long-press a habit to edit or delete it. The add/edit page asks for a name, how it's counted, a daily target (automatic kinds) and the app (time in an app). Code: `HabitsPage`.
+
 ## What's new
 
 `WhatsNew` shows a bottom-sheet card on the home screen once per new entry. Entries ship inside the APK: `android/app/src/main/assets/whatsnew/entries.json` (newest first) with images beside it. Each entry has `id`, `version`, `date`, `title`, one to four `points`, and either an `image` (a cropped emulator screenshot, `scripts/whatsnew-shot.py`) or an `icon` (`still`, `wave`, `mic`, `report`, `update`), plus optional `reports` (ids of in-app reports the change fixes). `backend/test/whatsnew.test.mjs` checks the file.
@@ -100,6 +129,6 @@ A LaunchAgent (`dev.still.report-heartbeat`, installed from the deployed checkou
 
 The model can only use the tools above; new capabilities must be added as validated tools, never by interpreting free text. The assistant has no memory between prompts, no access to personal services, and no automatic send/purchase actions. Content recommendations ("something to read") currently rely on the model's general knowledge plus the "About you" text, not a library.
 
-Dictate anywhere is the only part of Still that runs over other apps, and it only types the words you dictated into the field you chose. No push notifications, app blocking, work-profile apps, custom lock screen, or conversation history. UI strings are English-only.
+Dictate anywhere is the only part of Still that runs over other apps, and it only types the words you dictated into the field you chose. Habits are tracked, but nothing is blocked yet. No push notifications, app blocking, work-profile apps, custom lock screen, or conversation history. UI strings are English-only.
 
 Future device control must define authorization, user confirmation, execution receipts, and how to handle locked/offline phones. Device-owner enforcement remains separate from launcher visibility. A GUI Mac companion can later wrap the current service without replacing the protocol.
