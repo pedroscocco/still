@@ -13,6 +13,18 @@
       "image": "app-time-habits.jpg"
     },
     {
+      "id": "0.8.0-health-habits",
+      "version": "0.8.0",
+      "date": "2026-11-18",
+      "title": "Steps, workouts and meditation tick themselves",
+      "points": [
+        "A habit can count steps, workout minutes or meditation minutes from Health Connect.",
+        "It ticks itself off once today's total reaches your target.",
+        "Still only reads these numbers, and they stay on your phone."
+      ],
+      "image": "health-habits.jpg"
+    },
+    {
       "id": "0.8.0-habits",
       "version": "0.8.0",
       "date": "2026-11-18",

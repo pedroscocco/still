@@ -197,8 +197,7 @@ final class Habits {
      */
     void refresh(Runnable whenDone) {
         Map<HabitSource, List<Habit>> bySource = new LinkedHashMap<>();
-        for (Habit h : all()) if (h.kind.automatic()) bySource.computeIfAbsent(sources.apply(h.kind), s -> new ArrayList<>()).add(h);
-        bySource.keySet().removeIf(s -> !available(s));
+        for (Habit h : all()) if (h.kind.automatic() && available(h.kind)) bySource.computeIfAbsent(sources.apply(h.kind), s -> new ArrayList<>()).add(h);
         AtomicBoolean finished = new AtomicBoolean();
         Runnable finish = () -> { if (finished.compareAndSet(false, true) && whenDone != null) main.execute(whenDone); };
         if (bySource.isEmpty()) { finish.run(); return; }
@@ -213,9 +212,11 @@ final class Habits {
     }
 
     /** Whether a kind can be counted on this phone now (cheap; the source caches). The add flow offers only these; rows of other kinds show {@link #unavailableNote}. */
-    boolean available(Habit.Kind kind) { return available(sources.apply(kind)); }
+    boolean available(Habit.Kind kind) {
+        try { return sources.apply(kind).available(context, kind); } catch (RuntimeException e) { errors.accept("habit_source", e); return false; }
+    }
     String unavailableNote(Habit.Kind kind) {
-        try { return sources.apply(kind).unavailableNote(context); } catch (RuntimeException e) { errors.accept("habit_source", e); return ""; }
+        try { return sources.apply(kind).unavailableNote(context, kind); } catch (RuntimeException e) { errors.accept("habit_source", e); return ""; }
     }
     /**
      * Asks the kind's source for what it needs ({@link HabitSource#requestAccess}). When the request is over,
@@ -244,9 +245,6 @@ final class Habits {
 
     // ---- Internals ----
 
-    private boolean available(HabitSource s) {
-        try { return s.available(context); } catch (RuntimeException e) { errors.accept("habit_source", e); return false; }
-    }
     private int indexOf(String id) { for (int i = 0; i < habits.size(); i++) if (habits.get(i).id.equals(id)) return i; return -1; }
     private void saveList() { JSONArray a = new JSONArray(); for (Habit h : habits) a.put(h.toJson()); list.put("list", a.toString()); }
     private void changed() { for (Listener l : listeners) main.execute(l::habitsChanged); }
