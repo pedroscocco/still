@@ -13,6 +13,19 @@
       "image": "block-sites.jpg"
     },
     {
+      "id": "0.9.0-nfc-unlock",
+      "version": "0.9.0",
+      "date": "2026-11-18",
+      "title": "Unlock a block with an NFC tag",
+      "points": [
+        "Edit a block and choose Add a tag, then hold any NFC sticker or key fob to the phone.",
+        "Tapping it counts as one habit done that day: with “Any one” it opens the block alone; with “All of them” it’s needed too.",
+        "On the block screen, hold the phone to the tag. Stick it on your gym bag or desk, so you have to go there.",
+        "A locked block can add a tag it needs, never one that opens it sooner."
+      ],
+      "image": "nfc-unlock.jpg"
+    },
+    {
       "id": "0.9.0-focus",
       "version": "0.9.0",
       "date": "2026-11-18",
