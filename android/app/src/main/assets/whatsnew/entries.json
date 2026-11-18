@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "0.8.0-habits",
+      "version": "0.8.0",
+      "date": "2026-11-18",
+      "title": "Habits, ticked off from home",
+      "points": [
+        "Add the few things you want done each day; home shows how many are done.",
+        "Tap a habit to tick it off.",
+        "Long-press one to change or delete it."
+      ],
+      "image": "habits.jpg"
+    },
+    {
       "id": "0.7.3-pebble-settles",
       "version": "0.7.3",
       "date": "2026-11-15",

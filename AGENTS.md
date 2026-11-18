@@ -26,6 +26,6 @@ Several agents often work on Still at once, each in its own git worktree, coordi
 - Your brief names your bean. Set it `in-progress`, tick its checklist as you go, and finish with `## Summary of Changes` and `completed`. Put anything you deferred in a new bean (same parent), not in chat.
 - Stay inside your bean's scope. If you need a change in shared code another task owns (e.g. the habit model), make the smallest additive change and say so in your summary.
 - Commit early and often on your branch (network errors can kill a session). Don't push to main, merge, bump the version, or release; the coordinator does that.
-- Don't edit `whatsnew/entries.json`. Instead, add a `## What's new` section to your bean with a title and 1–4 points. If there's something to see, save a screenshot with `scripts/whatsnew-shot.py` under a unique name.
+- What's new: add your entry at the top of `whatsnew/entries.json` with the version your brief gives (don't bump the app version), and a screenshot via `scripts/whatsnew-shot.py` under a unique name if there's something to see. The coordinator resolves ordering conflicts when merging.
 - Emulator: never use emulator-5554 when others might be running. Create your own AVD (`Still_<bean>_Pixel_9a_API_36`) on the next free port (5556, 5558, …), run the fake ChatGPT server on your own `FAKE_PORT`, and never `pkill` processes you didn't start. Delete your AVD when done.
 - Before reporting done, run the AGENTS.md validation commands and report the results honestly, including anything you couldn't test.
