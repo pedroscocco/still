@@ -67,9 +67,10 @@ final class Tags {
         try { nfc.enableReaderMode(a, (Tag tag) -> { byte[] uid = tag.getId(); new Handler(Looper.getMainLooper()).post(() -> deliver(uid)); }, flags, null); }
         catch (RuntimeException e) { Diagnostics.error("tag_listen", e); } // NFC unsupported or the service gone: the screen says how NFC stands.
     }
-    /** Stops reading for {@code a} (if it was the one listening). Main thread. */
-    static void stop(Activity a) {
-        if (listening != null && listening.get() == a) { listener = null; listening = null; }
+    /** Stops reading, if {@code heard} is still the one listening (another screen may have asked since). Main thread. */
+    static void stop(Activity a, Consumer<byte[]> heard) {
+        if (listener != heard) return;
+        listener = null; listening = null;
         NfcAdapter nfc = NfcAdapter.getDefaultAdapter(a); if (nfc == null) return;
         try { nfc.disableReaderMode(a); } catch (RuntimeException e) { Diagnostics.error("tag_stop", e); }
     }

@@ -23,7 +23,7 @@ import java.util.Locale;
 final class BlockScreen extends Dialog {
     private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
     private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
-    private final Surroundings surroundings; private final Runnable around = this::render;
+    private final Surroundings surroundings; private final Runnable around = this::render; private final java.util.function.Consumer<byte[]> heard = this::tapped;
     private TextView why, whenLine, whereLine, checkingLine; private LinearLayout rows, foot; private TagRow tagRow; private boolean opened, checking, asking; private android.animation.ValueAnimator breath;
 
     BlockScreen(Activity activity, String pkg, Runnable launch) {
@@ -63,9 +63,9 @@ final class BlockScreen extends Dialog {
     @Override protected void onStart() {
         super.onStart(); habits.addListener(watch); surroundings.addListener(around); Diagnostics.screen("block");
         Blocks.Status s = blocks.status(pkg); if (s != null && s.unsure() && !s.block().when.places.isEmpty()) surroundings.locate(true); // In view now, so a fix can be had.
-        if (s != null && s.block().tag != null) Tags.listen(activity, this::tapped); // Reader mode: only while this screen is up.
+        if (s != null && s.block().tag != null) Tags.listen(activity, heard); // Reader mode: only while this screen is up.
     }
-    @Override protected void onStop() { habits.removeListener(watch); surroundings.removeListener(around); Tags.stop(activity); Motion.stop(breath); breath = null; super.onStop(); }
+    @Override protected void onStop() { habits.removeListener(watch); surroundings.removeListener(around); Tags.stop(activity, heard); Motion.stop(breath); breath = null; super.onStop(); }
     /** Back from NFC settings (or anywhere): NFC may be on now. */
     @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); if (focused) render(); }
 
@@ -180,7 +180,7 @@ final class BlockScreen extends Dialog {
             view.setBackground(ink.pressable(ink.shape(ink.paper, 20, false)));
             mark = new HabitsPage.Mark(activity, ink); LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(64), dp(64)); at.leftMargin = -dp(10); view.addView(mark, at);
             LinearLayout words = new LinearLayout(activity); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(dp(10), 0, 0, 0);
-            words.addView(ink.text("Tap your tag", 22, ink.ink, ink.casual));
+            TextView name = ink.text("Tap your tag", 22, ink.ink, ink.casual); name.setPadding(0, 0, 0, 0); words.addView(name);
             left = ink.text("", 14, ink.soft, ink.mono); left.setPadding(0, dp(2), 0, 0); words.addView(left);
             view.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
             view.setOnClickListener(v -> { if (Tags.state(activity) == Tags.State.OFF) Tags.openSettings(activity); });

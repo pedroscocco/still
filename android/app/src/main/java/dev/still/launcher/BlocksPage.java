@@ -338,16 +338,17 @@ final class BlocksPage {
 
     /** Asks for a tag to be held to the phone, reading it with reader mode until one is read or the dialog closes. */
     private static void registerTag(Activity a, Ink ink, Consumer<String> chosen) {
-        AlertDialog[] dialog = new AlertDialog[1];
-        dialog[0] = Ink.show(new AlertDialog.Builder(a).setTitle("Hold your tag to the phone")
-            .setMessage("Any NFC tag works: a sticker or a key fob. Still keeps only a scrambled copy of its ID, and writes nothing to it.")
-            .setNegativeButton("Cancel", null).setOnDismissListener(d -> Tags.stop(a)), ink);
-        Tags.listen(a, uid -> {
+        AlertDialog[] dialog = new AlertDialog[1]; List<Consumer<byte[]>> heard = new ArrayList<>(1);
+        heard.add(uid -> {
             if (Tags.random(uid)) { Toast.makeText(a, "This card shows a new ID each time. Use a sticker or a key fob.", Toast.LENGTH_LONG).show(); return; }
             Diagnostics.action("block_tag_added", "");
             if (dialog[0] != null) dialog[0].dismiss();
             Motion.confirm(a.getWindow().getDecorView()); chosen.accept(Tags.hash(uid));
         });
+        dialog[0] = Ink.show(new AlertDialog.Builder(a).setTitle("Hold your tag to the phone")
+            .setMessage("Any NFC tag works: a sticker or a key fob. Still keeps only a scrambled copy of its ID, and writes nothing to it.")
+            .setNegativeButton("Cancel", null).setOnDismissListener(d -> Tags.stop(a, heard.get(0))), ink);
+        Tags.listen(a, heard.get(0));
     }
 
     private static TextView heldNote(Ink ink, String text) {
