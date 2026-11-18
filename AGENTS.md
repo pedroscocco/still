@@ -18,3 +18,14 @@ Read README.md and docs/implementation.md before changing the app/service protoc
 - What's new: every change Pedro can see, and every fixed phone report, gets an entry in `android/app/src/main/assets/whatsnew/entries.json` (newest first: `id`, `version`, `date`, `title`, 1–4 short `points`, `image` or `icon`, and `reports` with the ids of reports it fixes). For the image, show the change on the emulator and run `python3 scripts/whatsnew-shot.py <name> <top> <bottom>` to save a cropped JPEG beside it; use an `icon` when there's nothing to see. Never use report screenshots (private) or put report text in the entry; the phone quotes Pedro's words itself. `node --test backend/test/*.test.mjs` checks the file. See docs/implementation.md#whats-new.
 - Keep docs aligned with what is delivered; the original roadmap includes future work.
 - Work is tracked with [beans](https://github.com/hmans/beans) in `.beans/` (`beans prime` explains usage). If your task names a bean, keep its checklist current and add a `## Summary of Changes` when done.
+
+## Working alongside other agents
+
+Several agents often work on Still at once, each in its own git worktree, coordinated through beans.
+
+- Your brief names your bean. Set it `in-progress`, tick its checklist as you go, and finish with `## Summary of Changes` and `completed`. Put anything you deferred in a new bean (same parent), not in chat.
+- Stay inside your bean's scope. If you need a change in shared code another task owns (e.g. the habit model), make the smallest additive change and say so in your summary.
+- Commit early and often on your branch (network errors can kill a session). Don't push to main, merge, bump the version, or release; the coordinator does that.
+- Don't edit `whatsnew/entries.json`. Instead, add a `## What's new` section to your bean with a title and 1–4 points. If there's something to see, save a screenshot with `scripts/whatsnew-shot.py` under a unique name.
+- Emulator: never use emulator-5554 when others might be running. Create your own AVD (`Still_<bean>_Pixel_9a_API_36`) on the next free port (5556, 5558, …), run the fake ChatGPT server on your own `FAKE_PORT`, and never `pkill` processes you didn't start. Delete your AVD when done.
+- Before reporting done, run the AGENTS.md validation commands and report the results honestly, including anything you couldn't test.
