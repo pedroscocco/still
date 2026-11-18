@@ -185,7 +185,7 @@ final class BlockWhenForm {
             .setNegativeButton("Cancel", null).setPositiveButton("Next", (d, x) -> {
                 List<BlockWhen.Device> ds = new ArrayList<>(); for (int i = 0; i < on.length; i++) if (on[i]) ds.add(offered.get(i));
                 if (ds.isEmpty() || !w.devices.isEmpty()) { set.accept(w.withDevices(ds, w.deviceMode)); return; }
-                String names = BlockWhen.join(ds.stream().map(BlockWhen.Device::name).toList(), "or");
+                String names = BlockWhen.join(ds.stream().map(BlockWhen.Device::name).collect(java.util.stream.Collectors.toList()), "or");
                 Ink.show(new AlertDialog.Builder(a).setTitle(names).setItems(new String[]{"Apply only while connected", "Apply only while not connected"},
                     (d2, j) -> set.accept(w.withDevices(ds, j == 0 ? BlockWhen.Mode.IN : BlockWhen.Mode.OUT))).setNegativeButton("Cancel", null), ink);
             }), ink);

@@ -85,15 +85,13 @@ final class Surroundings implements BlockWhen.Sense {
         main.post(() -> {
             if (locating() && !again) return;
             if (locating != null) locating.cancel();
-            String provider = provider(); if (provider == null) { locatingSince = 0; changed(); return; }
+            if (providers().isEmpty()) { locatingSince = 0; changed(); return; }
             CancellationSignal cancel = new CancellationSignal(); locating = cancel; locatingSince = SystemClock.elapsedRealtime();
             main.postDelayed(() -> { if (locating == cancel) { cancel.cancel(); locating = null; locatingSince = 0; changed(); } }, FIX_TIMEOUT_MS);
-            try {
-                app.getSystemService(LocationManager.class).getCurrentLocation(provider, cancel, main::post, l -> {
-                    if (locating != cancel) return; locating = null; locatingSince = 0;
-                    if (l != null) remember(l); changed();
-                });
-            } catch (RuntimeException e) { locating = null; locatingSince = 0; Diagnostics.error("surroundings_locate", e); }
+            current(cancel, l -> {
+                if (locating != cancel) return; locating = null; locatingSince = 0;
+                if (l != null) remember(l); changed();
+            });
         });
     }
 
@@ -103,26 +101,40 @@ final class Surroundings implements BlockWhen.Sense {
         if (!locationAllowed(app)) { got.accept(null); return; }
         Location last = lastKnown();
         if (last != null && SystemClock.elapsedRealtime() - last.getElapsedRealtimeMillis() < 30_000) { remember(last); got.accept(last); return; }
-        String provider = provider(); if (provider == null) { got.accept(null); return; }
+        if (providers().isEmpty()) { got.accept(null); return; }
         CancellationSignal cancel = new CancellationSignal(); boolean[] done = {false};
         main.postDelayed(() -> { if (!done[0]) { done[0] = true; cancel.cancel(); got.accept(null); } }, FIX_TIMEOUT_MS);
-        try {
-            app.getSystemService(LocationManager.class).getCurrentLocation(provider, cancel, main::post, l -> {
-                if (done[0]) return; done[0] = true; if (l != null) remember(l); got.accept(l);
-            });
-        } catch (RuntimeException e) { done[0] = true; Diagnostics.error("surroundings_here", e); got.accept(null); }
+        current(cancel, l -> { if (done[0]) return; done[0] = true; if (l != null) remember(l); got.accept(l); });
+    }
+
+    /**
+     * One current fix from every enabled provider at once (fused, GPS with precise location, network); the first
+     * that answers wins and cancels the rest, and null comes only once all have answered with nothing. On the main thread.
+     */
+    @SuppressLint("MissingPermission") // Callers check locationAllowed.
+    private void current(CancellationSignal cancel, Consumer<Location> got) {
+        List<String> ps = providers(); int[] left = {ps.size()}; boolean[] done = {false};
+        Consumer<Location> one = l -> {
+            if (done[0]) return; left[0]--;
+            if (l == null && left[0] > 0) return;
+            done[0] = true; cancel.cancel(); got.accept(l);
+        };
+        for (String p : ps) {
+            try { app.getSystemService(LocationManager.class).getCurrentLocation(p, cancel, main::post, one); }
+            catch (RuntimeException e) { Diagnostics.error("surroundings_locate", e); main.post(() -> one.accept(null)); }
+        }
     }
 
     /** Whether any location provider is on (Settings › Location). */
     boolean locationOn() { try { return app.getSystemService(LocationManager.class).isLocationEnabled(); } catch (RuntimeException e) { return false; } }
 
-    private String provider() {
-        LocationManager lm = app.getSystemService(LocationManager.class);
+    private List<String> providers() {
+        LocationManager lm = app.getSystemService(LocationManager.class); List<String> out = new ArrayList<>();
         for (String p : precise(app) ? new String[]{LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}
                 : new String[]{LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
-            try { if (lm.isProviderEnabled(p)) return p; } catch (RuntimeException ignored) {}
+            try { if (lm.isProviderEnabled(p)) out.add(p); } catch (RuntimeException ignored) {}
         }
-        return null;
+        return out;
     }
     @SuppressLint("MissingPermission") // Callers check locationAllowed.
     private Location lastKnown() {
