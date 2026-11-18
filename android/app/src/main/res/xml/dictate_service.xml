@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Dictate anywhere and blocked apps (DictateService, BlockWatch). Minimal on purpose: only focus and window changes, no key filtering, no gestures,
-  no view ids. The interactive-window list is read only for window types and bounds, to know whether a keyboard is
+  Dictate anywhere and blocked apps (DictateService, BlockWatch). Minimal on purpose: only focus and window changes, no key filtering, no gestures. The interactive-window list is read only for window types and bounds, to know whether a keyboard is
   showing and where (input focus alone stays on a field after its keyboard is dismissed). Window content is needed only
   to find the focused field and insert into it. Blocks read only package names (the event's, and the active window's
-  root node), to tell when a blocked app is in front.
+  root node), to tell when a blocked app is in front. Blocked websites: only while some block lists sites, BlockWatch
+  also asks for content changes (at run time, not here) and reads the text of one node, a supported browser's address
+  bar, found by its view id (hence flagReportViewIds), while that browser is in front.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeViewFocused|typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="100"
     android:isAccessibilityTool="false"

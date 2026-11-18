@@ -1,6 +1,7 @@
 package dev.still.launcher;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -17,6 +18,7 @@ import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Toast;
 import java.util.HashSet;
+import java.util.List;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -29,8 +31,13 @@ import java.util.function.Predicate;
  * it stays in front. While the phone rings or a call is on (a WhatsApp or Signal call screen), nothing is covered; the
  * app in front is checked again when the call ends.
  *
- * What it reads: the package name of the event and of the window you're using, nothing else. What it does: starts
- * Still's own block screen. It never taps, types, scrolls or closes anything in another app. Decisions are
+ * Websites: when some block lists sites and a supported browser ({@link Sites#URL_BARS}) is in front, it also reads
+ * the text of that browser's address bar (that one node, found by its view id) to tell whether a listed site is open;
+ * a blocked site is covered the same way, under its key ({@link Sites#key}). The address is never stored or logged:
+ * only the listed domain it matched is.
+ *
+ * What it reads: the package name of the event and of the window you're using, and a supported browser's address
+ * bar as above; nothing else. What it does: starts Still's own block screen. It never taps, types, scrolls or closes anything in another app. Decisions are
  * {@link Blocks}'. See docs/implementation.md#blocks.
  */
 final class BlockWatch implements Habits.Listener {
@@ -38,13 +45,15 @@ final class BlockWatch implements Habits.Listener {
     enum Act { NONE, COVER, WATCH_UNLOCK }
 
     /** One minute left of a timed unlock: a quiet toast, once per unlock. */
-    private static final long NUDGE_MS = 60_000, DEBOUNCE_MS = 600;
+    private static final long NUDGE_MS = 60_000, DEBOUNCE_MS = 600, SITE_CHECK_MS = 300;
 
     private final AccessibilityService service; private final Handler handler; private final Blocks blocks; private final Habits habits; private LocalDate day;
     private String covered; private long coveredAt; // The last cover started, to skip the burst of events one opening sends.
     private String timing; private long timingEnd; private boolean nudged; // The app whose running unlock is being watched.
     private String edging; private long edgeAt; // The app in front whose block's hours start or stop next, and when.
     private final Runnable expire = this::expired, nudge = this::nudge, edge = this::edge;
+    /** A browser's page may have changed: look at its address bar once events settle (at most every {@link #SITE_CHECK_MS}). */
+    private final Runnable siteCheck = this::siteCheck; private boolean sitePending, contentEvents;
     /** A Bluetooth device connected or disconnected, or a location fix landed: the app in front may now be blocked. */
     private final Runnable around = () -> recheck("surroundings");
     private final BroadcastReceiver screenOn = new BroadcastReceiver() { // The handler's clock stops while the phone sleeps.
@@ -61,9 +70,10 @@ final class BlockWatch implements Habits.Listener {
         service.registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
         habits.addListener(this); Surroundings.get(service).addListener(around);
         try { service.getSystemService(AudioManager.class).addOnModeChangedListener(handler::post, callEnded); } catch (RuntimeException e) { Diagnostics.error("block_watch_calls", e); }
+        syncEvents();
     }
     void stop() {
-        handler.removeCallbacks(expire); handler.removeCallbacks(nudge); handler.removeCallbacks(edge); timing = null; edging = null; habits.removeListener(this); Surroundings.get(service).removeListener(around);
+        handler.removeCallbacks(expire); handler.removeCallbacks(nudge); handler.removeCallbacks(edge); handler.removeCallbacks(siteCheck); sitePending = false; timing = null; edging = null; habits.removeListener(this); Surroundings.get(service).removeListener(around);
         try { service.unregisterReceiver(screenOn); } catch (IllegalArgumentException ignored) {}
         try { service.getSystemService(AudioManager.class).removeOnModeChangedListener(callEnded); } catch (RuntimeException ignored) {}
     }
@@ -73,19 +83,40 @@ final class BlockWatch implements Habits.Listener {
         LocalDate now = habits.today(); if (now.equals(day)) return; // Only the day change can lock the app in front; other changes only open things.
         day = now; recheck("new_day");
     }
-    private void recheck(String why) { String pkg = front(); if (pkg != null) act(pkg, why); }
+    private void recheck(String why) { String key = frontKey(); if (key != null) act(key, why); }
 
     /** Cheap for every event: a set lookup on the event's package; only a blocked app's own event asks anything more. */
     void onEvent(AccessibilityEvent event) {
         if (timing != null && System.currentTimeMillis() >= timingEnd) expired();
+        syncEvents();
         int type = event.getEventType();
-        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && type != AccessibilityEvent.TYPE_VIEW_FOCUSED) return;
         CharSequence p = event.getPackageName(); if (p == null) return;
         String pkg = p.toString();
+        if (Sites.browser(pkg) && !blocks.blockedSites().isEmpty() && !sitePending) { sitePending = true; handler.postDelayed(siteCheck, SITE_CHECK_MS); }
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && type != AccessibilityEvent.TYPE_VIEW_FOCUSED) return;
         if (!blocks.blockedPackages().contains(pkg) || never(service, pkg)) return;
         if (!pkg.equals(front())) return; // A background window or a stray event: only the app you're using is covered.
         act(pkg, "opened");
     }
+    /** A browser is (or was) in front: if its address bar shows a listed site, act on that site. */
+    private void siteCheck() {
+        sitePending = false;
+        String key = frontSite(); if (key != null) act(key, "opened");
+    }
+
+    /**
+     * Content changes are asked for only while some block lists sites (a browser's address bar changes without a new
+     * window), so nobody without site blocks pays for them. Cheap to call on every event.
+     */
+    private void syncEvents() {
+        boolean want = !blocks.blockedSites().isEmpty(); if (want == contentEvents) return;
+        try {
+            AccessibilityServiceInfo info = service.getServiceInfo(); if (info == null) return;
+            if (want) info.eventTypes |= AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED; else info.eventTypes &= ~AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
+            service.setServiceInfo(info); contentEvents = want;
+        } catch (RuntimeException e) { Diagnostics.error("block_watch_sites", e); }
+    }
+
     private void act(String pkg, String why) {
         Act act = decide(pkg, blocks.blockedPackages(), p -> never(service, p), blocks::isLockedNow, inCall(service));
         switch (act) {
@@ -107,7 +138,7 @@ final class BlockWatch implements Habits.Listener {
         String pkg = edging; edging = null; handler.removeCallbacks(edge);
         if (pkg == null) return;
         if (System.currentTimeMillis() < edgeAt) { edging = pkg; handler.postDelayed(edge, edgeAt - System.currentTimeMillis() + 1_000); return; }
-        if (pkg.equals(front())) act(pkg, "hours");
+        if (pkg.equals(frontKey())) act(pkg, "hours");
     }
 
     /**
@@ -150,14 +181,14 @@ final class BlockWatch implements Habits.Listener {
         if (!nudged && left > NUDGE_MS + 5_000) handler.postDelayed(nudge, left - NUDGE_MS);
     }
     private void nudge() {
-        if (timing == null || nudged || !timing.equals(front())) return;
+        if (timing == null || nudged || !timing.equals(frontKey())) return;
         nudged = true; Diagnostics.action("block_nudge", timing); Toast.makeText(service, "A minute left.", Toast.LENGTH_SHORT).show();
     }
     private void expired() {
         String pkg = timing; if (pkg == null) return;
         if (System.currentTimeMillis() < timingEnd) { schedule(); return; }
         timing = null; handler.removeCallbacks(expire); handler.removeCallbacks(nudge);
-        if (!pkg.equals(front())) return; // Not in use: its next opening is covered like any other.
+        if (!pkg.equals(frontKey())) return; // Not in use: its next opening is covered like any other.
         act(pkg, "unlock_ended"); // Covered again, or watched again if another unlock was used meanwhile or its habits were done.
     }
 
@@ -167,6 +198,33 @@ final class BlockWatch implements Habits.Listener {
         try { root = service.getRootInActiveWindow(); } catch (RuntimeException e) { return null; }
         if (root == null || root.getPackageName() == null) return null;
         return root.getPackageName().toString();
+    }
+    /** What's in front, as Blocks knows it: a listed site's key if a supported browser shows one, else the app's package. */
+    private String frontKey() { String site = frontSite(); return site != null ? site : front(); }
+
+    /**
+     * The key of the listed site a supported browser in front shows in its address bar, or null. Reads only that
+     * node's text, and only while some block lists sites; skipped while the address is being edited (what's typed
+     * there isn't a page yet). The text is matched and dropped, never kept.
+     */
+    private String frontSite() {
+        Set<String> sites = blocks.blockedSites(); if (sites.isEmpty()) return null;
+        AccessibilityNodeInfo root;
+        try { root = service.getRootInActiveWindow(); } catch (RuntimeException e) { return null; }
+        if (root == null || root.getPackageName() == null) return null;
+        String[] ids = Sites.URL_BARS.get(root.getPackageName().toString()); if (ids == null) return null;
+        for (String id : ids) {
+            List<AccessibilityNodeInfo> found;
+            try { found = root.findAccessibilityNodeInfosByViewId(id); } catch (RuntimeException e) { continue; }
+            if (found == null) continue;
+            for (AccessibilityNodeInfo bar : found) {
+                if (bar.isFocused()) return null; // Being typed into.
+                CharSequence text = bar.getText(); if (text == null) continue;
+                String domain = Sites.match(Sites.normalise(text.toString()), sites);
+                return domain == null ? null : Sites.key(domain);
+            }
+        }
+        return null;
     }
 
     // ---- Never blocked ----
