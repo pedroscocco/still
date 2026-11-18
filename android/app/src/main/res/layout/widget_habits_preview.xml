@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the widget picker shows: a picture of the widget (launchers don't draw an app's fonts in a preview layout), clipped to the widget's corners. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_paper" android:clipToOutline="true">
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_habits_preview" android:scaleType="centerCrop"
+        android:contentDescription="@string/habit_widget_description" />
+</FrameLayout>

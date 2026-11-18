@@ -86,7 +86,8 @@ final class AppTimeSource implements HabitSource {
         });
     }
 
-    private static List<Event> read(UsageEvents events) {
+    /** The usage events {@link #foreground} pairs, from a query. Also used by {@link ScreenTime}. */
+    static List<Event> read(UsageEvents events) {
         List<Event> out = new ArrayList<>(); if (events == null) return out; UsageEvents.Event e = new UsageEvents.Event();
         while (events.hasNextEvent()) {
             events.getNextEvent(e); int t = e.getEventType();

@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.0-habit-history",
+      "version": "0.9.0",
+      "date": "2026-11-18",
+      "title": "Your last five weeks",
+      "points": [
+        "Under today’s habits, each one shows its last five weeks as small ink squares, and how many of the last 30 days it was done.",
+        "Days before you added a habit stay blank, not missed.",
+        "Screen time this week lists the apps you used most, in minutes a day, with blocked apps marked.",
+        "Hold a habit and drag it to change the order, or add the Still habits widget to another launcher."
+      ],
+      "image": "habit-history.jpg"
+    },
+    {
       "id": "0.9.0-block-sites",
       "version": "0.9.0",
       "date": "2026-11-18",

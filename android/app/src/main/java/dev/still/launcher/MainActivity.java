@@ -562,6 +562,7 @@ public class MainActivity extends Activity {
     private boolean handle(Intent intent) {
         if (intent == null) return false;
         if (intent.getData() != null && "still".equals(intent.getData().getScheme())) { settings(); return true; }
+        if (HabitWidget.OPEN_HABITS.equals(intent.getAction())) { habits(); return true; } // The habit widget.
         if (BuildConfig.DEBUG) {
             String endpoint = intent.getStringExtra("debugResponses"); if (endpoint != null) ChatGpt.debugEndpoint = endpoint;
             String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
