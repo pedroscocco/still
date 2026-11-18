@@ -15,11 +15,14 @@ import java.util.List;
 final class HabitSources {
     private HabitSources() {}
 
+    /** Activity request codes for {@link HabitSource#requestAccess}, one per source so results reach the right one. */
+    static final int HEALTH_REQUEST = 7101, APP_TIME_REQUEST = 7102;
+
     /** Manual habits: always available; progress comes from {@link Habits#check}, so there is nothing to refresh. */
     static final HabitSource MANUAL = new HabitSource() {
         @Override public boolean available(Context context) { return true; }
         @Override public String unavailableNote(Context context) { return ""; }
-        @Override public void refresh(Context context, List<Habit> habits, Reporter report) {}
+        @Override public void refresh(Context context, List<Habit> habits, Reporter report, Runnable done) { done.run(); }
     };
 
     static HabitSource forKind(Habit.Kind kind) {
@@ -29,4 +32,7 @@ final class HabitSources {
             case APP_MINUTES -> AppTimeSource.INSTANCE;
         };
     }
+
+    /** Every source, for handing out activity results ({@link HabitSource#accessResult}). */
+    static List<HabitSource> all() { return List.of(MANUAL, HealthSource.INSTANCE, AppTimeSource.INSTANCE); }
 }
