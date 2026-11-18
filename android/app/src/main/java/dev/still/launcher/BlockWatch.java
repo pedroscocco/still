@@ -83,7 +83,7 @@ final class BlockWatch {
     }
     private void nudge() {
         if (timing == null || nudged || !timing.equals(front())) return;
-        nudged = true; Toast.makeText(service, "A minute left.", Toast.LENGTH_SHORT).show();
+        nudged = true; Diagnostics.action("block_nudge", timing); Toast.makeText(service, "A minute left.", Toast.LENGTH_SHORT).show();
     }
     private void expired() {
         String pkg = timing; if (pkg == null) return;

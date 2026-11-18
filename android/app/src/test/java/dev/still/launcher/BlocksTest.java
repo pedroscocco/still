@@ -39,6 +39,18 @@ public class BlocksTest {
         assertFalse(blocks.isLockedNow(MAPS)); assertNull(blocks.status(MAPS)); assertEquals(0, blocks.unlockEndsAt(MAPS));
     }
 
+    @Test public void blockedPackagesFollowSavesAndDeletesAndSurviveRestart() {
+        assertTrue(blocks.blockedPackages().isEmpty());
+        Block b = block(Block.Rule.ONE, 0, Block.Style.DAY, read);
+        blocks.save(b);
+        assertTrue(blocks.blockedPackages().contains(SOCIAL)); assertTrue(blocks.blockedPackages().contains(VIDEO)); assertFalse(blocks.blockedPackages().contains(MAPS));
+        habits.check(read.id, true);
+        assertFalse(blocks.isLockedNow(SOCIAL)); assertTrue("open for the day is still held (the watch asks isLockedNow next)", blocks.blockedPackages().contains(SOCIAL));
+        assertTrue("a restarted process agrees", open().blockedPackages().contains(SOCIAL));
+        blocks.delete(b.id);
+        assertTrue(blocks.blockedPackages().isEmpty());
+    }
+
     @Test public void ruleOneAllAndSome() {
         Block one = block(Block.Rule.ONE, 0, Block.Style.DAY, read, walk, stretch);
         assertEquals(1, one.needed(3)); assertEquals(0, one.needed(0));
