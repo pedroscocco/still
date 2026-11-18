@@ -79,6 +79,7 @@ final class BlocksPage {
         LinkedHashSet<String> apps = new LinkedHashSet<>(existing == null ? List.of() : existing.apps), chosen = new LinkedHashSet<>(existing == null ? List.of() : existing.habits);
         Block.Rule[] rule = {existing == null ? Block.Rule.ALL : existing.rule}; Block.Style[] style = {existing == null ? Block.Style.DAY : existing.style};
         BlockWhen[] when = {existing == null ? BlockWhen.ALWAYS : existing.when};
+        String[] tag = {existing == null ? null : existing.tag};
 
         form.addView(label(ink, "Apps", false));
         TextView appList = ink.text("", 17, ink.ink, ink.casual); form.addView(appList);
@@ -87,6 +88,10 @@ final class BlocksPage {
 
         form.addView(label(ink, "Habits", true));
         LinearLayout habitPanel = panel(a, ink); form.addView(habitPanel);
+
+        // Tag to unlock: an NFC tag that counts as one more habit, done once tapped that day.
+        form.addView(label(ink, "Tag to unlock", true));
+        LinearLayout tagPanel = panel(a, ink); tagPanel.setPadding(ink.dp(18), ink.dp(12), ink.dp(18), ink.dp(4)); form.addView(tagPanel);
 
         form.addView(label(ink, "How it opens", true));
         LinearLayout stylePanel = panel(a, ink); form.addView(stylePanel);
@@ -117,15 +122,17 @@ final class BlocksPage {
                     if (!chosen.remove(h.id)) chosen.add(h.id); render[0].run();
                 }));
             }
-            int m = Math.max(1, chosen.size()); boolean day = style[0] == Block.Style.DAY;
+            int m = Math.max(1, chosen.size() + (tag[0] == null ? 0 : 1)); boolean day = style[0] == Block.Style.DAY;
+            tagPanel(a, ink, tagPanel, tag, rule[0], style[0], held ? snap.tag : null, held ? lock.untilText() : "",
+                candidate -> held ? looser(snap, apps, chosen, rule[0], number(need), style[0], number(minutes), candidate) : null, render[0]);
             ruleLabel.setVisibility(day ? View.VISIBLE : View.GONE); rulePanel.setVisibility(day ? View.VISIBLE : View.GONE);
             rulePanel.removeAllViews();
             String[] ruleTitles = {"All of them are done", "Any one is done", "Some are done"}; Block.Rule[] rules = {Block.Rule.ALL, Block.Rule.ONE, Block.Rule.SOME};
             for (int i = 0; i < rules.length; i++) {
-                Block.Rule r = rules[i]; boolean open = !held || r == rule[0] || looser(snap, apps, chosen, r, number(need), style[0], number(minutes)) == null;
+                Block.Rule r = rules[i]; boolean open = !held || r == rule[0] || looser(snap, apps, chosen, r, number(need), style[0], number(minutes), tag[0]) == null;
                 rulePanel.addView(choice(a, ink, ruleTitles[i], rule[0] == r, open ? "" : "Held", open, () -> { rule[0] = r; render[0].run(); }));
             }
-            if (rule[0] == Block.Rule.SOME) { needOf.setText("of " + m + " habits"); rulePanel.addView(needRow); }
+            if (rule[0] == Block.Rule.SOME) { needOf.setText("of " + m + (tag[0] == null ? " habits" : ", with the tag")); rulePanel.addView(needRow); }
             stylePanel.removeAllViews();
             boolean dayOpen = !held || snap.style == Block.Style.DAY, timedOpen = !held || snap.style == Block.Style.TIMED; // A held block keeps how it opens.
             stylePanel.addView(choice(a, ink, "For the rest of the day", day, dayOpen || day ? "" : "Held", dayOpen || day, () -> { style[0] = Block.Style.DAY; render[0].run(); }));
@@ -143,6 +150,7 @@ final class BlocksPage {
         };
         pick.setOnClickListener(v -> pickApps(a, ink, blocks, installed, existing, apps, held ? snap.apps : List.of(), held ? lock.untilText() : "", render[0]));
         render[0].run();
+        form.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> { if (focused && form.isAttachedToWindow()) render[0].run(); }); // Back from NFC settings.
 
         // When it applies: hours, places, a device (all optional, combined with AND).
         form.addView(label(ink, "When it applies", true));
@@ -179,7 +187,7 @@ final class BlocksPage {
         } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         lockFlow[0] = () -> {
             Block b;
-            try { b = existing.edited(apps, chosen, rule[0], number(need), style[0], number(minutes)).withWhen(when[0]); }
+            try { b = existing.edited(apps, chosen, rule[0], number(need), style[0], number(minutes), tag[0]).withWhen(when[0]); }
             catch (IllegalArgumentException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return; }
             chooseLockDay(a, ink, habits.today(), held ? lock.until : null, until -> confirmLock(a, ink, b, until, habits, names, () -> {
                 try {
@@ -192,7 +200,7 @@ final class BlocksPage {
         actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
             try {
                 int n = number(need), mins = number(minutes);
-                Block b = (existing == null ? Block.create(apps, chosen, rule[0], n, style[0], mins) : existing.edited(apps, chosen, rule[0], n, style[0], mins)).withWhen(when[0]);
+                Block b = (existing == null ? Block.create(apps, chosen, rule[0], n, style[0], mins, tag[0]) : existing.edited(apps, chosen, rule[0], n, style[0], mins, tag[0])).withWhen(when[0]);
                 blocks.save(b); Diagnostics.action(existing == null ? "block_add" : "block_edit", b.rule.name() + " " + b.style.name());
                 done.run();
             } catch (IllegalArgumentException | IllegalStateException e) { Motion.reject(actions); Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
@@ -230,9 +238,9 @@ final class BlocksPage {
             }), ink);
     }
 
-    /** Whether this rule would make the form looser than the lock's snapshot (its reason), or null. */
-    private static String looser(Block snap, Collection<String> apps, Collection<String> habits, Block.Rule rule, int need, Block.Style style, int minutes) {
-        try { return Block.loosens(snap, snap.edited(apps, habits, rule, rule == Block.Rule.SOME ? need : 1, style, minutes)); } // Keeps snap's when: only the rule is compared.
+    /** Whether this rule (or tag) would make the form looser than the lock's snapshot (its reason), or null. */
+    private static String looser(Block snap, Collection<String> apps, Collection<String> habits, Block.Rule rule, int need, Block.Style style, int minutes, String tag) {
+        try { return Block.loosens(snap, snap.edited(apps, habits, rule, rule == Block.Rule.SOME ? need : 1, style, minutes, tag)); } // Keeps snap's when: only the rule and tag are compared.
         catch (IllegalArgumentException e) { return null; } // Not a valid block yet; Save says why.
     }
 
@@ -254,6 +262,7 @@ final class BlocksPage {
         out.add(b.style == Block.Style.TIMED ? "It keeps giving at most " + b.minutes + " min per habit done, from " + join(hs) + "."
             : "It keeps needing " + (b.rule == Block.Rule.ALL ? (hs.size() == 1 ? "" : "all of ") : needText(b) + " of ") + join(hs) + ", and opens for the rest of the day.");
         out.addAll(floors);
+        if (b.tag != null) out.add("Its tag stays, and can’t be swapped for another.");
         if (!b.when.always()) out.add("It keeps applying at least as often as now: " + b.when.text() + ".");
         out.add("Its habits can’t be deleted or counted another way. You can still add apps and raise targets.");
         return out;
@@ -291,6 +300,54 @@ final class BlocksPage {
         if (!DictateService.switchedOn(a) && !DictateService.enabled(a)) message.append("\n\nStill’s accessibility switch is off now, so these apps are held only when opened from Still, not from notifications or recents.");
         Ink.show(new AlertDialog.Builder(a).setTitle("Lock until " + BlockLock.day(until) + "?").setMessage(message)
             .setNegativeButton("Not now", null).setPositiveButton("Lock", (d, w) -> lock.run()), ink);
+    }
+
+    /**
+     * The "Tag to unlock" panel: how NFC stands, the tag if there is one (what it does under the chosen rule), and Add,
+     * Change or Remove. {@code kept} is the lock's tag (it stays); {@code refuse} gives a lock's reason against a new tag.
+     */
+    private static void tagPanel(Activity a, Ink ink, LinearLayout panel, String[] tag, Block.Rule rule, Block.Style style, String kept, String until,
+                                 java.util.function.Function<String, String> refuse, Runnable render) {
+        panel.removeAllViews();
+        Tags.State nfc = Tags.state(a);
+        if (tag[0] == null) {
+            panel.addView(ink.text("Hold any NFC tag to the phone, like a sticker on your gym bag. Tapping it then counts as one habit done that day.", 15, ink.soft, ink.sans));
+            if (nfc == Tags.State.NONE) { TextView t = ink.text("This phone has no NFC.", 15, ink.soft, ink.sans); t.setPadding(0, ink.dp(6), 0, ink.dp(8)); panel.addView(t); }
+            else if (nfc == Tags.State.OFF) panel.addView(ink.link("Turn on NFC", () -> Tags.openSettings(a)));
+            else panel.addView(ink.link("Add a tag", () -> registerTag(a, ink, hash -> {
+                String why = refuse.apply(hash);
+                if (why != null) { Motion.reject(panel); Toast.makeText(a, "Locked until " + until + ". " + why, Toast.LENGTH_LONG).show(); return; }
+                tag[0] = hash; render.run();
+            })));
+            return;
+        }
+        panel.addView(ink.text("Tag added", 20, ink.ink, ink.casual));
+        String what = style == Block.Style.TIMED ? "Tapping it banks one unlock, once a day."
+            : rule == Block.Rule.ALL ? "It’s needed too: the block opens once its habits are done and the tag is tapped."
+            : rule == Block.Rule.ONE ? "Tapping it opens the block for the day on its own, like any one habit."
+            : "It counts as one of the habits.";
+        TextView t = ink.text(what, 15, ink.soft, ink.sans); t.setPadding(0, ink.dp(6), 0, 0); panel.addView(t);
+        if (kept != null && kept.equals(tag[0])) { TextView h = ink.text("Locked until " + until + ": the tag stays.", 15, ink.soft, ink.sans); h.setPadding(0, ink.dp(6), 0, ink.dp(8)); panel.addView(h); return; }
+        if (nfc == Tags.State.OFF) { TextView o = ink.text("NFC is off, so the tag can’t be read.", 15, ink.soft, ink.sans); o.setPadding(0, ink.dp(6), 0, 0); panel.addView(o); }
+        LinearLayout links = new LinearLayout(a);
+        if (nfc == Tags.State.ON) links.addView(ink.link("Change tag", () -> registerTag(a, ink, hash -> { tag[0] = hash; render.run(); })));
+        else if (nfc == Tags.State.OFF) links.addView(ink.link("Turn on NFC", () -> Tags.openSettings(a)));
+        links.addView(ink.link("Remove", () -> { tag[0] = null; render.run(); }));
+        panel.addView(links);
+    }
+
+    /** Asks for a tag to be held to the phone, reading it with reader mode until one is read or the dialog closes. */
+    private static void registerTag(Activity a, Ink ink, Consumer<String> chosen) {
+        AlertDialog[] dialog = new AlertDialog[1];
+        dialog[0] = Ink.show(new AlertDialog.Builder(a).setTitle("Hold your tag to the phone")
+            .setMessage("Any NFC tag works: a sticker or a key fob. Still keeps only a scrambled copy of its ID, and writes nothing to it.")
+            .setNegativeButton("Cancel", null).setOnDismissListener(d -> Tags.stop(a)), ink);
+        Tags.listen(a, uid -> {
+            if (Tags.random(uid)) { Toast.makeText(a, "This card shows a new ID each time. Use a sticker or a key fob.", Toast.LENGTH_LONG).show(); return; }
+            Diagnostics.action("block_tag_added", "");
+            if (dialog[0] != null) dialog[0].dismiss();
+            Motion.confirm(a.getWindow().getDecorView()); chosen.accept(Tags.hash(uid));
+        });
     }
 
     private static TextView heldNote(Ink ink, String text) {

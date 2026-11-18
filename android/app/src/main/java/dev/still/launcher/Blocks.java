@@ -31,9 +31,10 @@ final class Blocks implements Habits.Listener {
     /**
      * Where a package stands: its block, whether it's locked now, and what's left. Null from {@link #status} for apps no
      * block holds. {@code applies}: the block's hours, places and devices hold now (or can't be told: {@code unsure},
-     * which counts as applying); when it doesn't apply, the app isn't locked.
+     * which counts as applying); when it doesn't apply, the app isn't locked. {@code tagged}: its tag was tapped
+     * today (it counts as one habit done; {@code needed} counts the tag as one of the block's habits).
      */
-    record Status(Block block, boolean locked, boolean openForDay, int unlocksLeft, long unlockEndsAt, List<Habit> counted, Set<String> done, int needed, boolean applies, boolean unsure) {
+    record Status(Block block, boolean locked, boolean openForDay, int unlocksLeft, long unlockEndsAt, List<Habit> counted, Set<String> done, int needed, boolean applies, boolean unsure, boolean tagged) {
         /** Habits still to do (counted and not done), in the block's order. */
         List<Habit> left() { List<Habit> out = new ArrayList<>(); for (Habit h : counted) if (!done.contains(h.id)) out.add(h); return out; }
     }
@@ -77,8 +78,13 @@ final class Blocks implements Habits.Listener {
     private LocalDate day; private final Map<String, DayState> today = new HashMap<>(); private final Map<String, Long> unlocks = new HashMap<>();
     private final Map<String, BlockLock> locks = new HashMap<>();
 
-    /** One block's day: habits that banked an unlock, unlocks spent, and whether the rule was met (open until midnight). */
-    private static final class DayState { final Set<String> banked = new LinkedHashSet<>(); int used; boolean open; }
+    /**
+     * One block's day: habits that banked an unlock (a tag banks as {@link #TAG} + its hash), unlocks spent, whether the
+     * rule was met (open until midnight), and the tags tapped for it.
+     */
+    private static final class DayState { final Set<String> banked = new LinkedHashSet<>(); int used; boolean open; final Set<String> tags = new LinkedHashSet<>(); }
+    /** The prefix of a tag's entry among a TIMED block's banked unlocks. */
+    static final String TAG = "tag:";
 
     /** With commitment locks that end by the date alone (no uptime or boot count). */
     Blocks(Habits.Store store, Habits habits, LongSupplier now, BiConsumer<String, Throwable> errors) { this(store, habits, now, BlockLock.Clock.DATE_ONLY, BlockWhen.Sense.NONE, errors); }
@@ -100,6 +106,7 @@ final class Blocks implements Habits.Listener {
                 for (Iterator<String> it = per.keys(); it.hasNext(); ) {
                     String id = it.next(); JSONObject s = per.getJSONObject(id); DayState st = new DayState();
                     JSONArray banked = s.optJSONArray("banked"); if (banked != null) for (int i = 0; i < banked.length(); i++) st.banked.add(banked.getString(i));
+                    JSONArray tags = s.optJSONArray("tags"); if (tags != null) for (int i = 0; i < tags.length(); i++) st.tags.add(tags.getString(i));
                     st.used = s.optInt("used"); st.open = s.optBoolean("open"); today.put(id, st);
                 }
             }
@@ -224,6 +231,23 @@ final class Blocks implements Habits.Listener {
         }
     }
 
+    /**
+     * An NFC tag was tapped ({@link Tags#hash} of its UID): it counts as done today for every block it unlocks, once a
+     * day like a habit (a TIMED block banks one unlock for it). Returns whether any block has that tag.
+     */
+    boolean tagTapped(String hash) {
+        if (hash == null) return false;
+        Seen seen = look();
+        synchronized (this) {
+            boolean any = false;
+            for (Block b : blocks) if (hash.equals(b.tag)) { any = true; state(b.id).tags.add(hash); }
+            if (any) { saveDay(); apply(seen); }
+            return any;
+        }
+    }
+    /** Whether some block has this tag. */
+    synchronized boolean knowsTag(String hash) { for (Block b : blocks) if (hash != null && hash.equals(b.tag)) return true; return false; }
+
     // ---- Commitment locks ----
 
     /** Shown when a locked block's delete is refused (edits say exactly what they'd loosen; see {@link Block#loosens}). */
@@ -317,8 +341,10 @@ final class Blocks implements Habits.Listener {
                 done++;
                 if (b.style == Block.Style.TIMED && st.banked.add(h.id)) changed = true; // Once per habit per day, never on flips.
             }
-            if (b.style == Block.Style.DAY && !st.open && done >= b.needed(counted.size())) { st.open = true; changed = true; }
-            if (b.style == Block.Style.TIMED && !st.open && counted.isEmpty()) { st.open = true; changed = true; } // Nothing left that could bank time: never stay locked on deleted habits.
+            int parts = counted.size() + (b.tag == null ? 0 : 1); // The tag counts as one more habit.
+            if (tagged(b, st)) { done++; if (b.style == Block.Style.TIMED && st.banked.add(TAG + b.tag)) changed = true; }
+            if (b.style == Block.Style.DAY && !st.open && done >= b.needed(parts)) { st.open = true; changed = true; }
+            if (b.style == Block.Style.TIMED && !st.open && parts == 0) { st.open = true; changed = true; } // Nothing left that could bank time: never stay locked on deleted habits.
         }
         if (changed) saveDay();
     }
@@ -328,8 +354,9 @@ final class Blocks implements Habits.Listener {
         Long end = unlocks.get(b.id); long ends = end != null && end > now.getAsLong() ? end : 0;
         int left = b.style == Block.Style.TIMED ? Math.max(0, st.banked.size() - st.used) : 0;
         boolean on = applies != BlockWhen.Answer.NO;
-        return new Status(b, on && !st.open && ends == 0, st.open, left, ends, counted, done, b.needed(counted.size()), on, applies == BlockWhen.Answer.UNSURE);
+        return new Status(b, on && !st.open && ends == 0, st.open, left, ends, counted, done, b.needed(counted.size() + (b.tag == null ? 0 : 1)), on, applies == BlockWhen.Answer.UNSURE, tagged(b, st));
     }
+    private static boolean tagged(Block b, DayState st) { return b.tag != null && st.tags.contains(b.tag); }
     /** The block's habits that still count: not deleted, and not a "time in app X" habit for an app the block locks. */
     private static List<Habit> counted(Block b, Seen seen) {
         List<Habit> out = new ArrayList<>();
@@ -348,7 +375,7 @@ final class Blocks implements Habits.Listener {
             JSONObject per = new JSONObject();
             for (Map.Entry<String, DayState> e : today.entrySet()) {
                 if (indexOf(e.getKey()) < 0) continue; DayState st = e.getValue();
-                per.put(e.getKey(), new JSONObject().put("banked", new JSONArray(st.banked)).put("used", st.used).put("open", st.open));
+                per.put(e.getKey(), new JSONObject().put("banked", new JSONArray(st.banked)).put("used", st.used).put("open", st.open).put("tags", new JSONArray(st.tags)));
             }
             store.put("day", new JSONObject().put("date", day.toString()).put("blocks", per).toString());
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }

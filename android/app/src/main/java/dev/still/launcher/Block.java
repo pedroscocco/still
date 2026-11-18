@@ -33,31 +33,48 @@ final class Block {
     final int minutes;
     /** When it applies (hours, places, devices); {@link BlockWhen#ALWAYS} all day, everywhere. Outside them its apps open freely. */
     final BlockWhen when;
+    /**
+     * An NFC tag that unlocks it ({@link Tags#hash} of the tag's UID), or null. The tag counts as one more habit in the
+     * rule, done once it's tapped that day: under "All of them" it's needed too, under "Any one" it opens the block on its own.
+     */
+    final String tag;
 
-    private Block(String id, List<String> apps, List<String> habits, Rule rule, int need, Style style, int minutes, BlockWhen when) {
-        this.id = id; this.apps = apps; this.habits = habits; this.rule = rule; this.need = need; this.style = style; this.minutes = minutes; this.when = when;
+    private Block(String id, List<String> apps, List<String> habits, Rule rule, int need, Style style, int minutes, BlockWhen when, String tag) {
+        this.id = id; this.apps = apps; this.habits = habits; this.rule = rule; this.need = need; this.style = style; this.minutes = minutes; this.when = when; this.tag = tag;
     }
 
     /** A new block. Throws IllegalArgumentException with a short, showable reason when invalid. */
     static Block create(Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes) {
-        return valid(UUID.randomUUID().toString(), apps, habits, rule, need, style, minutes);
+        return create(apps, habits, rule, need, style, minutes, null);
+    }
+    /** A new block that a tag can unlock too ({@code tag} null: none). */
+    static Block create(Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes, String tag) {
+        return valid(UUID.randomUUID().toString(), apps, habits, rule, need, style, minutes, tag);
     }
     /** The same block (same id, so today's unlocks stay with it) with new settings, keeping when it applies. */
     Block edited(Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes) {
-        return valid(id, apps, habits, rule, need, style, minutes).withWhen(when);
+        return edited(apps, habits, rule, need, style, minutes, tag);
+    }
+    /** As {@link #edited}, with the tag that unlocks it ({@code tag} null: none). */
+    Block edited(Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes, String tag) {
+        return valid(id, apps, habits, rule, need, style, minutes, tag).withWhen(when);
     }
     /** The same block applying at other times, places or devices (null: always). */
-    Block withWhen(BlockWhen w) { return new Block(id, apps, habits, rule, need, style, minutes, w == null ? BlockWhen.ALWAYS : w); }
+    Block withWhen(BlockWhen w) { return new Block(id, apps, habits, rule, need, style, minutes, w == null ? BlockWhen.ALWAYS : w, tag); }
 
-    private static Block valid(String id, Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes) {
+    /** How many things its rule counts: its habits, and the tag if it has one. */
+    int parts() { return habits.size() + (tag == null ? 0 : 1); }
+
+    private static Block valid(String id, Collection<String> apps, Collection<String> habits, Rule rule, int need, Style style, int minutes, String tag) {
         List<String> a = clean(apps), h = clean(habits);
+        String t = tag == null || tag.isBlank() ? null : tag.trim(); int m = h.size() + (t == null ? 0 : 1);
         if (a.isEmpty()) throw new IllegalArgumentException("Choose at least one app.");
-        if (h.isEmpty()) throw new IllegalArgumentException("Choose at least one habit.");
+        if (m == 0) throw new IllegalArgumentException("Choose at least one habit, or add a tag.");
         if (rule == null || style == null) throw new IllegalArgumentException("Choose when it opens.");
-        if (rule == Rule.SOME && (need < 1 || need > h.size())) throw new IllegalArgumentException("Choose how many: 1 to " + h.size() + ".");
-        int n = switch (rule) { case ONE -> 1; case ALL -> h.size(); case SOME -> need; };
+        if (rule == Rule.SOME && (need < 1 || need > m)) throw new IllegalArgumentException("Choose how many: 1 to " + m + ".");
+        int n = switch (rule) { case ONE -> 1; case ALL -> m; case SOME -> need; };
         if (style == Style.TIMED && (minutes < 1 || minutes > MAX_MINUTES)) throw new IllegalArgumentException("Set an unlock between 1 and " + MAX_MINUTES + " minutes.");
-        return new Block(id, a, h, rule, n, style, style == Style.TIMED ? minutes : DEFAULT_MINUTES, BlockWhen.ALWAYS);
+        return new Block(id, a, h, rule, n, style, style == Style.TIMED ? minutes : DEFAULT_MINUTES, BlockWhen.ALWAYS, t);
     }
     private static List<String> clean(Collection<String> in) {
         LinkedHashSet<String> out = new LinkedHashSet<>(); if (in != null) for (String s : in) if (s != null && !s.isBlank()) out.add(s.trim());
@@ -66,7 +83,7 @@ final class Block {
 
     /**
      * How many habits must be done, given how many of its habits still count (deleted ones, and ones that could
-     * never be done, don't). 0 means nothing is required, so the block is open.
+     * never be done, don't; a tag counts as one). 0 means nothing is required, so the block is open.
      */
     int needed(int counted) {
         return switch (rule) { case ONE -> Math.min(1, counted); case ALL -> counted; case SOME -> Math.min(need, counted); };
@@ -84,21 +101,26 @@ final class Block {
      * or minutes before the rule is met); for DAY, fewer habits needed among the ones it had (a habit added under
      * "any one" or "some" could stand in for one it needed); for TIMED, a habit added (it banks another unlock) or
      * longer unlocks; and applying less often ({@link BlockWhen#loosens}: fewer hours, a place or device condition
-     * added or narrowed).
+     * added or narrowed). A tag is one more habit here: taking it out or swapping it for another is looser, and adding
+     * one is looser unless the number needed rises with it ("All of them": the tag is needed too).
      */
     static String loosens(Block before, Block after) {
         String w = BlockWhen.loosens(before.when, after.when); if (w != null) return w;
         if (!after.apps.containsAll(before.apps)) return "Apps it locks can’t be taken out until the lock ends.";
+        if (before.tag != null && !before.tag.equals(after.tag)) return "Its tag can’t be taken out or changed until the lock ends.";
         if (!after.habits.containsAll(before.habits)) return "Habits it needs can’t be taken out until the lock ends.";
         if (after.style != before.style) return "How it opens can’t change until the lock ends.";
         int added = 0; for (String h : after.habits) if (!before.habits.contains(h)) added++;
+        boolean tagAdded = before.tag == null && after.tag != null; if (tagAdded) added++;
         if (after.style == Style.TIMED) {
+            if (tagAdded) return "A tag would bank an extra unlock, so it can’t be added until the lock ends.";
             if (added > 0) return "A new habit would bank extra unlocks, so it can’t be added until the lock ends.";
             if (after.minutes > before.minutes) return "Unlocks can’t be longer than " + before.minutes + " min until the lock ends.";
             return null;
         }
-        if (after.need - added < before.need) // Worst case: every added habit is done in place of one it already needed.
-            return added > 0 && after.need >= before.need ? "A new habit could stand in for one it needs. Add it with “All of them”, or need more."
+        if (after.need - added < before.need) // Worst case: every added habit (or tag) is done in place of one it already needed.
+            return added > 0 && after.need >= before.need ? (tagAdded && added == 1 ? "The tag could stand in for a habit it needs. Add it with “All of them”, or need more."
+                    : "A new habit could stand in for one it needs. Add it with “All of them”, or need more.")
                 : "It can’t need fewer habits until the lock ends.";
         return null;
     }
@@ -106,6 +128,15 @@ final class Block {
     /** "Any one habit", "All 3 habits", "Any 2 of 3 habits". */
     String ruleText() {
         int m = habits.size();
+        if (tag != null) {
+            String hs = m == 1 ? "1 habit" : m + " habits";
+            if (m == 0) return "Its tag";
+            return switch (rule) {
+                case ONE -> (m == 1 ? "One habit" : "Any one of " + hs) + " or its tag";
+                case ALL -> (m == 1 ? "One habit" : "All " + hs) + " and its tag";
+                case SOME -> "Any " + need + " of " + hs + " and its tag";
+            };
+        }
         return switch (rule) {
             case ONE -> m == 1 ? "One habit" : "Any one of " + m + " habits";
             case ALL -> m == 1 ? "One habit" : "All " + m + " habits";
@@ -116,20 +147,20 @@ final class Block {
     JSONObject toJson() {
         try {
             return new JSONObject().put("id", id).put("apps", new JSONArray(apps)).put("habits", new JSONArray(habits)).put("rule", rule.name())
-                .put("need", need).put("style", style.name()).put("minutes", minutes).put("when", when.always() ? null : when.toJson());
+                .put("need", need).put("style", style.name()).put("minutes", minutes).put("when", when.always() ? null : when.toJson()).put("tag", tag);
         } catch (JSONException e) { throw new IllegalStateException(e); }
     }
     /** A stored block, or null if it can't be read (so one bad entry never loses the rest). */
     static Block fromJson(JSONObject o) {
         try {
             return valid(o.getString("id"), strings(o.getJSONArray("apps")), strings(o.getJSONArray("habits")), Rule.valueOf(o.getString("rule")),
-                o.optInt("need", 1), Style.valueOf(o.getString("style")), o.optInt("minutes", DEFAULT_MINUTES)).withWhen(BlockWhen.fromJson(o.optJSONObject("when")));
+                o.optInt("need", 1), Style.valueOf(o.getString("style")), o.optInt("minutes", DEFAULT_MINUTES), o.optString("tag", null)).withWhen(BlockWhen.fromJson(o.optJSONObject("when")));
         } catch (JSONException | IllegalArgumentException e) { return null; }
     }
     private static List<String> strings(JSONArray a) throws JSONException { List<String> out = new ArrayList<>(); for (int i = 0; i < a.length(); i++) out.add(a.getString(i)); return out; }
 
     @Override public boolean equals(Object other) {
-        return other instanceof Block b && b.id.equals(id) && b.apps.equals(apps) && b.habits.equals(habits) && b.rule == rule && b.need == need && b.style == style && b.minutes == minutes && b.when.equals(when);
+        return other instanceof Block b && b.id.equals(id) && b.apps.equals(apps) && b.habits.equals(habits) && b.rule == rule && b.need == need && b.style == style && b.minutes == minutes && b.when.equals(when) && Objects.equals(b.tag, tag);
     }
     @Override public int hashCode() { return id.hashCode(); }
 }

@@ -5,5 +5,7 @@
     <uses-permission android:name="android.permission.health.WRITE_MINDFULNESS" />
     <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic">
         <activity android:name=".HealthTestWriter" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Debug only: TagTestReceiver simulates NFC tags on an emulator (no real NFC there). -->
+        <receiver android:name=".TagTestReceiver" android:exported="true" tools:ignore="ExportedReceiver" />
     </application>
 </manifest>
