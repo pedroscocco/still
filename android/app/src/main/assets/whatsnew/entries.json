@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.0-focus",
+      "version": "0.9.0",
+      "date": "2026-11-18",
+      "title": "A focus timer that counts",
+      "points": [
+        "New habit kind, Focus minutes: tap the habit to start 25 minutes, or your own length.",
+        "It keeps going when you leave Still; the notification shows the time left and can stop it.",
+        "A soft chime at the end, and the minutes count toward the habit. Stopped early, the whole minutes still count.",
+        "Start one from the block screen too, and the app opens once the habit is done."
+      ],
+      "image": "focus.jpg"
+    },
+    {
       "id": "0.8.0-commitment-lock",
       "version": "0.8.0",
       "date": "2026-11-18",

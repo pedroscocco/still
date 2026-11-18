@@ -152,7 +152,7 @@ public final class FocusActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        if (code == ASK_NOTIFICATIONS) { Focus.renotify(this); render(); }
+        if (code == ASK_NOTIFICATIONS) { Focus.renotify(this); if (state == State.RUNNING) state = null; render(); } // Redraw the running words: the chime line may no longer apply.
     }
 
     // ---- Running ----
@@ -238,7 +238,7 @@ public final class FocusActivity extends Activity {
             circle.reset(); int steps = 180;
             for (int i = 0; i <= steps; i++) { // From the top, clockwise; the radius breathes a little, like a pen going round.
                 double a = -Math.PI / 2 + 2 * Math.PI * i / steps;
-                float r = radius * (1 + 0.007f * (float) Math.sin(3 * a + wobble[0]) + 0.004f * (float) Math.sin(7 * a + wobble[1]));
+                float r = radius * (1 + 0.0035f * (float) Math.sin(3 * a + wobble[0]) + 0.002f * (float) Math.sin(7 * a + wobble[1]));
                 float x = cx + r * (float) Math.cos(a), y = cy + r * (float) Math.sin(a);
                 if (i == 0) circle.moveTo(x, y); else circle.lineTo(x, y);
             }
