@@ -46,11 +46,16 @@ public class MainActivity extends Activity {
     private Ink.WaterLine water; private Motion.Listening rings; private android.animation.ValueAnimator thinking, transcribingBreath; private boolean shown;
     private Habits.Listener habitWatch; // Keeps the page on screen in step with today's habits (see Habits).
     private BlockScreen blockScreen; // The block screen up over Still, if any: Home and leaving put it away (it would otherwise open its app by itself later).
+    // Talking on home (see listenOnHome): the greeting becomes the words, the water the voice, the pebble a T for typing.
+    private TextView hello, homeHint; private ImageButton homeTalk; private Listen listen; private boolean listenSending, fading;
+    private String heardText = ""; private CharSequence helloText; private int helloColor; private boolean helloBreathing;
+    private Runnable homeTidy; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
+    static final String DEBUG_LISTEN_WAV = "home-listen.wav"; // Debug builds: played in as the microphone when present (see homeTalkPressed).
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
         shake = new Shake(getSystemService(SensorManager.class), this::openReport);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (!page.equals("home")) home(); });
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (!page.equals("home")) home(); else cancelListening(); });
         if (state != null && "settings".equals(state.getString("page"))) { // Recreated by a theme change (Appearance): stay in Settings, where you were.
             settings(); int y = state.getInt("scroll"); ScrollView s = scroller; s.post(() -> s.scrollTo(0, y));
         } else if (!handle(getIntent())) home();
@@ -68,6 +73,7 @@ public class MainActivity extends Activity {
     private static int depth(String page) { return switch (page) { case "home" -> 0; case "assistant", "settings", "habits" -> 1; default -> 2; }; }
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
+        stopHomeListening(); // A new page (or home rebuilt): whatever was being heard on home is dropped.
         String from = page; boolean animate = shown && !from.equals(name); shown = true;
         if (habitWatch != null) { Habits.get(this).removeListener(habitWatch); habitWatch = null; }
         if (rings != null) { rings.clear(); rings = null; } Motion.stop(thinking); Motion.stop(transcribingBreath); thinking = null; transcribingBreath = null; water = null;
@@ -108,7 +114,7 @@ public class MainActivity extends Activity {
     private String name() { String n = prefs.getString("name", "").trim(); return n.isEmpty() ? prefs.getString("chatgptFirstName", "") : n; }
     private void refreshName() {
         worker.execute(() -> { String first = ChatGpt.firstName(this);
-            if (!first.equals(prefs.getString("chatgptFirstName", ""))) { prefs.edit().putString("chatgptFirstName", first).apply(); ui(() -> { if (page.equals("home")) home(); }); } });
+            if (!first.equals(prefs.getString("chatgptFirstName", ""))) { prefs.edit().putString("chatgptFirstName", first).apply(); ui(() -> { if (page.equals("home") && listen == null && !listenSending && running == null) home(); }); } });
     }
 
     /** A few greetings per part of the day; the choice changes every couple of hours, not on every redraw. */
@@ -143,11 +149,17 @@ public class MainActivity extends Activity {
         if (firstToday) { prefs.edit().putString("waterDay", today).apply(); water.draw(); }
         else if (!again) { water.stir(); if (from.equals("assistant") || from.equals("answer")) water.ripple(0.93f, 1f); }
         LinearLayout bottom = new LinearLayout(this); bottom.setGravity(Gravity.CENTER_VERTICAL); bottom.setPadding(0, dp(14), 0, dp(4)); bottom.setClipChildren(false); bottom.setClipToPadding(false);
-        TextView hello = ink.text(greeting(), 28, ink.ink, ink.casual); hello.setLineSpacing(0, 1.0f);
+        LinearLayout words = new LinearLayout(this); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(0, 0, dp(12), 0);
+        hello = ink.text(greeting(), 28, ink.ink, ink.casual); hello.setLineSpacing(0, 1.0f); words.addView(hello);
         if (firstToday && Motion.on()) { hello.setAlpha(0); hello.setTranslationY(dp(6)); hello.animate().alpha(1).translationY(0).setStartDelay(900).setDuration(700).setInterpolator(Motion.SETTLE).start(); } // Good morning arrives as the pen lifts.
-        bottom.addView(hello, new LinearLayout.LayoutParams(0, -2, 1));
-        ImageButton assistant = ink.pebble(R.drawable.ic_wave, "Open assistant", true, this::assistant); assistant.setPadding(dp(17), dp(17), dp(17), dp(17));
-        bottom.addView(assistant, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        homeHint = ink.text("", 14, ink.soft, ink.mono); homeHint.setPadding(0, 0, 0, dp(2)); homeHint.setVisibility(View.GONE); words.addView(homeHint);
+        bottom.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        homeTalk = ink.pebble(R.drawable.ic_wave, "Talk to the assistant", true, this::homeTalkPressed); homeTalk.setPadding(dp(17), dp(17), dp(17), dp(17));
+        homeTalk.setOnLongClickListener(v -> { if (listen == null && !listenSending) assistant(); return true; }); // Hold to type straight away.
+        homeTalk.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(v, info); if (listen == null) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, "Type instead")); } });
+        LinearLayout.LayoutParams talkSpot = new LinearLayout.LayoutParams(dp(64), dp(64)); talkSpot.gravity = Gravity.BOTTOM; // Beside the greeting; at the foot of a long paragraph of words.
+        bottom.addView(homeTalk, talkSpot);
         root.addView(bottom);
     }
     /** A small ink doodle of the weather beside the weather line. */
@@ -156,6 +168,175 @@ public class MainActivity extends Activity {
         android.graphics.drawable.Drawable d = icon == 0 ? null : getDrawable(icon).mutate();
         if (d != null) { d.setTint(ink.accent); d.setBounds(0, 0, dp(22), dp(22)); }
         weather.setCompoundDrawablesRelative(d, null, null, null);
+    }
+
+    // ---- Talking on home ----
+    // A tap on the pebble listens right on home: the water becomes the voice, the greeting becomes the words, and the
+    // pebble becomes a T (type instead). Tap the words or the water to send; Back or a tap anywhere else lets it go.
+    // Where listening can't work (no speech model yet, a call), the pebble opens the composer as before.
+
+    private void homeTalkPressed() {
+        if (listen != null) { typeInstead(); return; }
+        if (listenSending || running != null || hello == null) return;
+        File fake = BuildConfig.DEBUG && new File(getFilesDir(), DEBUG_LISTEN_WAV).exists() ? new File(getFilesDir(), DEBUG_LISTEN_WAV) : null;
+        if (!Dictation.ready(this) || BlockWatch.inCall(this)) { assistant(); return; } // The composer offers the download; in a call, you type.
+        if (DictateService.listening) { notice("Your dictation pebble is listening."); return; }
+        if (fake == null && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
+        Ink.WaterLine w = water; Motion.Listening r = new Motion.Listening(homeTalk, ink.accent, dp(26), dp(26), ink.dp(2f));
+        Dictation.Recorder.Level level = v -> { r.level(v); if (w != null) w.voice(v); };
+        Dictation.Recorder recorder;
+        try { recorder = fake != null ? new Dictation.Recorder(Dictation.readWav(fake), level) : new Dictation.Recorder(level); }
+        catch (Exception e) { Diagnostics.error("home_listen_start", e); notice("The microphone isn’t available."); return; }
+        Diagnostics.action("home_listen", fake != null ? "debug audio" : ""); rings = r; heardText = "";
+        listen = new Listen(this, recorder, new Listen.Ui() {
+            public void ready() { if (heardText.isEmpty()) showHello("Listening…", ink.soft, false); }
+            public void words(String text) { heard(text); }
+            public void full() { sendHeard(); } // Two minutes: as if you'd tapped the words.
+        });
+        r.start(); if (water != null) water.listen(true);
+        swapIcon(R.drawable.ic_type, false, "Type instead");
+        hello.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); // "Getting ready", "Listening"; the words themselves aren't read out (the microphone would hear them).
+        showHello(Dictation.loaded() ? "Listening…" : "Getting ready…", ink.soft, !Dictation.loaded());
+        targets(true); watchCalls();
+    }
+
+    /** While listening: the words and the water send, the rest of the page lets go. Long-press still opens Settings (and lets go). */
+    private void targets(boolean on) {
+        View.OnClickListener send = v -> { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); sendHeard(); };
+        for (View v : new View[]{hello, homeHint, water}) if (v != null) { v.setOnClickListener(on ? send : null); v.setClickable(on); }
+        if (hello != null) hello.setAccessibilityDelegate(on ? new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(v, info); info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, "Send")); } } : null);
+        root.setOnClickListener(on || listenSending ? v -> cancelListening() : null); root.setClickable(on || listenSending);
+    }
+
+    /** The words heard so far, in place of the greeting: the newest ones ink in. Only the last few lines show. */
+    private void heard(String text) {
+        if (hello == null || listen == null || text.isEmpty()) return;
+        String old = heardText; heardText = text;
+        if (old.isEmpty()) { // First words: the placeholder fades out and the words fade in; the hint arrives under them.
+            hello.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE); showHello(tail(text), ink.ink, false); hint("Tap the words to send", false); return;
+        }
+        int same = 0; while (same < old.length() && same < text.length() && old.charAt(same) == text.charAt(same)) same++;
+        String shown = tail(text); int from = Math.max(0, same - (text.length() - shown.length()));
+        if (!fading) size(shown);
+        if (fading || !Motion.on() || from >= shown.length()) { helloText = shown; if (!fading) hello.setText(shown); return; }
+        if (inking != null) inking.cancel();
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(0.25f, 1f); a.setDuration(420); a.setInterpolator(Motion.SETTLE); inking = a;
+        a.addUpdateListener(v -> { if (hello == null) return; SpannableString styled = new SpannableString(shown);
+            styled.setSpan(new android.text.style.ForegroundColorSpan(Ink.alpha(ink.ink, (float) v.getAnimatedValue())), from, shown.length(), 0); hello.setText(styled); });
+        helloText = shown; a.start();
+    }
+    /** The greeting's 28sp for a phrase; a paragraph steps down to 22sp so home keeps its paper. */
+    private void size(CharSequence text) { if (hello != null) hello.setTextSize(text.length() > 64 ? 22 : 28); }
+    /** At most ~140 characters, cut at a word: the latest words matter most. */
+    private static String tail(String text) {
+        if (text.length() <= 140) return text; int cut = text.indexOf(' ', text.length() - 140); return "…" + text.substring(cut < 0 ? text.length() - 140 : cut + 1);
+    }
+
+    /** The greeting slot changes softly: a quick fade out, the new words, a settle in. A later call while fading just changes what lands. */
+    private void showHello(CharSequence text, int color, boolean breathing) {
+        if (hello == null) return; helloText = text; helloColor = color; helloBreathing = breathing;
+        if (inking != null) { inking.cancel(); inking = null; } Motion.stop(helloBreath); helloBreath = null;
+        if (!Motion.on()) { landHello(); return; }
+        if (fading) return; fading = true; TextView view = hello;
+        view.animate().alpha(0).setStartDelay(0).setDuration(140).setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f)).withEndAction(() -> {
+            fading = false; if (hello != view) return; landHello(); view.setAlpha(0);
+            view.animate().alpha(1).setDuration(280).setInterpolator(Motion.SETTLE).withEndAction(() -> { if (hello == view && helloBreathing && !fading) helloBreath = Motion.breathe(view, 0.45f, 1f); }).start();
+        }).start();
+    }
+    private void landHello() { size(helloText); hello.setText(helloText); hello.setTextColor(helloColor); hello.setAlpha(1); hello.setTranslationY(0); if (!Motion.on() && helloBreathing) helloBreath = Motion.breathe(hello, 0.45f, 1f); }
+    /** The small line under the words: how to send, then what's happening. Null hides it. */
+    private void hint(String text, boolean breathing) {
+        if (homeHint == null) return; Motion.stop(hintBreath); hintBreath = null; Motion.stop(thinking); thinking = null; homeHint.setAlpha(1);
+        if (text == null) { homeHint.setVisibility(View.GONE); homeHint.setText(""); return; }
+        boolean arriving = homeHint.getVisibility() != View.VISIBLE; homeHint.setText(text); homeHint.setVisibility(View.VISIBLE);
+        if (breathing) hintBreath = Motion.breathe(homeHint, 0.5f, 1f);
+        else if (arriving && Motion.on()) { homeHint.setAlpha(0); homeHint.animate().alpha(1).setStartDelay(160).setDuration(320).setInterpolator(Motion.SETTLE).start(); }
+    }
+    /** A short note in the greeting slot (no microphone, nothing heard), then the greeting again. */
+    private void notice(String text) {
+        showHello(text, ink.soft, false); TextView view = hello;
+        handler.postDelayed(() -> { if (hello == view && listen == null && !listenSending && running == null && text.contentEquals(helloText)) showHello(greeting(), ink.ink, false); }, 2600);
+    }
+    /** The pebble's mark changes in place: a quick dip, the new mark, back up. */
+    private void swapIcon(int icon, boolean filled, String description) {
+        ImageButton b = homeTalk; if (b == null) return; b.setContentDescription(description);
+        Runnable swap = () -> { b.setImageResource(icon); ink.paintPebble(b, filled); };
+        if (!Motion.on()) { swap.run(); return; }
+        b.animate().scaleX(0.86f).scaleY(0.86f).setDuration(110).setInterpolator(Motion.GIVE).withEndAction(() -> { swap.run(); b.animate().scaleX(1).scaleY(1).setDuration(320).setInterpolator(Motion.SPRING).start(); }).start();
+    }
+
+    /** The words (or the water) tapped: stop, transcribe the last phrase, tidy up as the composer would, then ask. */
+    private void sendHeard() {
+        if (listen == null) return; Listen l = listen; listen = null; listenSending = true;
+        endListening(); targets(false); hint("Transcribing…", true); Diagnostics.action("home_listen_send", "");
+        l.finish(raw -> {
+            if (!listenSending) return;
+            if (raw == null || raw.isEmpty()) { listenSending = false; targets(false); hint(null, false); heardText = ""; notice(raw == null ? "Couldn’t transcribe that." : "Didn’t catch anything."); return; }
+            if (!raw.equals(heardText)) { heardText = raw; showHello(tail(raw), ink.ink, false); }
+            if (!Cleanup.enabled(this)) { sendFromHome(raw); return; }
+            hint("Tidying up…", true);
+            homeTidy = Dictation.cleanUp(this, raw, "", (text, cleaned) -> {
+                homeTidy = null; if (!listenSending) return;
+                if (cleaned && !text.equals(raw)) { heardText = text; showHello(tail(text), ink.ink, false); }
+                sendFromHome(text);
+            });
+        });
+    }
+    /** As the composer sends: an exact app name opens it, anything else goes to the assistant, its answer on the answer page. */
+    private void sendFromHome(String prompt) {
+        listenSending = false;
+        if (openByName(prompt)) return;
+        if (!ChatGpt.signedIn(this)) { draft = prompt; assistant(false); ask(prompt, null); return; } // The composer explains signing in, with the words kept.
+        status = homeHint; targets(false); ask(prompt, null);
+    }
+    /**
+     * T: stop listening and open the composer with the keyboard and the words heard so far. Once the last phrase is
+     * transcribed, the rest goes in and the clean-up pass runs as after any dictation (if you've edited the words by then, only the rest is added).
+     */
+    private void typeInstead() {
+        Listen l = listen; listen = null; endListening(); Diagnostics.action("home_listen_type", "");
+        String soFar = heardText; draft = soFar; assistant(true);
+        transcribing = true; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
+        l.finish(raw -> {
+            if (!page.equals("assistant") || input == null) return;
+            transcribing = false; String now = input.getText().toString();
+            String rest = raw == null ? null : now.equals(soFar) ? raw : raw.startsWith(soFar) ? raw.substring(soFar.length()).trim() : ""; // Edited meanwhile: only what's new.
+            if (rest != null && rest.isEmpty()) { Motion.stop(transcribingBreath); transcribingBreath = null; Motion.settle(talk); updateTalk(); status.setText(""); return; } // Nothing more to add.
+            if (rest == raw) input.setText(""); // Untouched: the whole transcript goes in, then tidies.
+            insertDictation(rest);
+        });
+    }
+    /** Back, a tap elsewhere, a call, or leaving: let go of everything heard, and home settles back to the greeting. */
+    private void cancelListening() {
+        boolean thinkingHere = running != null && page.equals("home");
+        if (listen == null && !listenSending && !thinkingHere) return;
+        if (listen != null) { listen.cancel(); listen = null; Diagnostics.action("home_listen_cancel", ""); }
+        if (homeTidy != null) { homeTidy.run(); homeTidy = null; }
+        if (thinkingHere) { running.cancel(); running = null; status = null; }
+        listenSending = false; heardText = ""; endListening(); targets(false); hint(null, false); showHello(greeting(), ink.ink, false);
+    }
+    /** The rings and the water settle, the pebble is the wave again. */
+    private void endListening() {
+        unwatchCalls(); if (rings != null) { rings.stop(); rings = null; } if (water != null) water.listen(false);
+        if (homeTalk != null) { homeTalk.animate().cancel(); homeTalk.setScaleX(1); homeTalk.setScaleY(1); swapIcon(R.drawable.ic_wave, true, "Talk to the assistant"); }
+        if (hello != null) hello.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
+    }
+    /** Silently, when the page changes. */
+    private void stopHomeListening() {
+        if (listen != null) { listen.cancel(); listen = null; } if (homeTidy != null) { homeTidy.run(); homeTidy = null; }
+        unwatchCalls(); listenSending = false; fading = false; heardText = ""; Motion.stop(helloBreath); Motion.stop(hintBreath); if (inking != null) inking.cancel();
+        helloBreath = null; hintBreath = null; inking = null; hello = null; homeHint = null; homeTalk = null;
+    }
+    /** A call (ringing or answered) takes the microphone: listening lets go. */
+    private void watchCalls() {
+        android.media.AudioManager audio = getSystemService(android.media.AudioManager.class); if (audio == null) return;
+        callWatch = mode -> { if (BlockWatch.callMode(mode)) cancelListening(); };
+        audio.addOnModeChangedListener(getMainExecutor(), callWatch);
+    }
+    private void unwatchCalls() {
+        if (callWatch == null) return; android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+        if (audio != null) audio.removeOnModeChangedListener(callWatch); callWatch = null;
     }
 
     // ---- Habits ----
@@ -274,18 +455,21 @@ public class MainActivity extends Activity {
         if (input == null || running != null || recorder != null || transcribing) return;
         String prompt = input.getText().toString().trim(); if (prompt.isEmpty()) return;
         if (tidying != null) { tidying.run(); tidying = null; } // Sent as it stands.
-        // An app's exact name (or "open <name>") opens it instantly, offline, without the model.
+        if (!openByName(prompt)) ask(prompt, null);
+    }
+    /** An app's exact name (or "open <name>") opens it instantly, offline, without the model. */
+    private boolean openByName(String prompt) {
         if (apps.isEmpty()) apps = Actions.installed(this); // Only if you send before the background load finished.
         String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
-        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { Motion.confirm(root); launch(app, () -> acted(prompt, "open_app → " + app.packageName(), app.label())); return; } // Remembered only once it opens: Back from its block screen isn't "Opened X".
-        ask(prompt, null);
+        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { Motion.confirm(root); launch(app, () -> acted(prompt, "open_app → " + app.packageName(), app.label())); return true; } // Remembered only once it opens: Back from its block screen isn't "Opened X".
+        return false;
     }
     /** Sends a prompt to the model. {@code previous} describes the action it took last time, when retrying. */
     private void ask(String prompt, String previous) {
-        if (input == null || running != null || recorder != null || transcribing) return;
+        if (status == null || running != null || recorder != null || transcribing) return; // From the composer, or from home after listening (status is home's hint line).
         if (!ChatGpt.signedIn(this)) { status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
         Diagnostics.action(previous == null ? "assistant_submit" : "assistant_retry", prompt.length() + " chars");
-        input.setEnabled(false); status.setText("Thinking…"); thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
+        if (input != null) input.setEnabled(false); status.setText("Thinking…"); thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
         Assistant assistant = new Assistant(); running = assistant; long started = System.currentTimeMillis();
         assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
             TextView answer;
@@ -530,6 +714,7 @@ public class MainActivity extends Activity {
     /** Capture the screen first, so the report shows what was there rather than the report form. */
     private void openReport() {
         if (reporting || destroyed || isFinishing()) return; reporting = true; Diagnostics.action("report_opened", page);
+        if (listen != null || listenSending) cancelListening(); // The report has its own microphone.
         View view = getWindow().getDecorView(); Bitmap shot = null;
         try { if (view.getWidth() > 0 && view.getHeight() > 0) shot = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888); }
         catch (OutOfMemoryError e) { Diagnostics.error("report_screenshot", e); }
@@ -609,7 +794,8 @@ public class MainActivity extends Activity {
         if (code == ReportDialog.ASK_MIC && report != null) report.micPermission(granted);
         BlockWhenForm.permissionResult(this, code); // A place or device asked for on the block edit page.
         if (code == HabitSources.HEALTH_REQUEST) for (HabitSource source : HabitSources.all()) if (source.accessResult(this, code, RESULT_OK, null)) break; // Runtime permissions a habit source asked for (HabitSource.requestAccess).
-        if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
+        if (code == ASK_MIC && page.equals("home")) { if (granted) homeTalkPressed(); else { assistant(); status.setText("Talking needs the microphone. You can type instead."); } }
+        else if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
         super.onResume(); shake.start(); refreshApps(); if (blockScreen != null) blockScreen.returned(); Diagnostics.flushSoon(); cameBack();
@@ -629,7 +815,7 @@ public class MainActivity extends Activity {
             handler.post(() -> { if (page.equals("home")) showWhatsNew(true); });
         }
     }
-    @Override protected void onPause() { shake.stop(); if (water != null) water.rest(); super.onPause(); }
+    @Override protected void onPause() { shake.stop(); if (listen != null || listenSending) cancelListening(); if (water != null) water.rest(); super.onPause(); } // Leaving home mid-listen drops what was heard.
     @Override protected void onStop() {
         super.onStop(); stoppedAt = SystemClock.elapsedRealtime();
         if (blockScreen != null) { if (blockScreen.askingAccess()) blockScreen.hostStopped(); else putAwayBlock(); } // Left (another app, recents, screen off): no surprise self-open later. A habit's access screen comes back to it.

@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.9.2-talk-on-home",
+      "version": "0.9.2",
+      "date": "2026-11-18",
+      "title": "Talk right on home",
+      "points": [
+        "Tap the round button and just speak: home listens where it is, the water moves with your voice and your words take the greeting’s place.",
+        "Tap the words to send them. Back, or a tap anywhere else, lets them go.",
+        "While it listens the button is a T: tap it to keep typing what you said, keyboard open.",
+        "Hold the button to type straight away."
+      ],
+      "image": "talk-on-home.jpg",
+      "reports": ["36b1f8d7-6e58-47a7-8a7b-a86bf638c827"]
+    },
+    {
       "id": "0.9.2-theme",
       "version": "0.9.2",
       "date": "2026-11-18",

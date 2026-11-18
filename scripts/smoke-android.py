@@ -67,7 +67,7 @@ def main():
         assert not {'Apps', 'Settings'} & set(ui), 'home should have no buttons besides the assistant'
         open_settings(); assert 'Sign in with ChatGPT' in texts(); run('shell', 'input', 'keyevent', '4')
 
-        tap('Open assistant'); time.sleep(1); assert has('Dictate'), 'empty composer should offer dictation'
+        tap('Talk to the assistant'); time.sleep(1); assert has('Dictate'), 'without the speech model, the home button opens the composer, which offers dictation'
         type_text('Cloc')
         assert 'Open Clock' in texts() and has('Send'), 'app suggestions or send button missing'
         type_text('k'); run('shell', 'input', 'keyevent', '66'); time.sleep(3)
