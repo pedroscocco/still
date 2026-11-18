@@ -1,10 +1,11 @@
 ---
 # still-apzc
 title: 'Habits: reorder habits on the Habits page'
-status: todo
+status: in-progress
 type: task
+priority: normal
 created_at: 2026-11-18T11:16:17Z
-updated_at: 2026-11-18T11:16:17Z
+updated_at: 2026-11-18T12:56:09Z
 parent: still-v7dn
 ---
 

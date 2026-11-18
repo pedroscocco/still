@@ -67,14 +67,19 @@ final class HabitsPage {
             return () -> {};
         }
         Row[] built = new Row[all.size()];
-        for (int i = 0; i < all.size(); i++) { built[i] = new Row(a, ink, habits, all.get(i), edit); rows.addView(built[i].view); }
+        for (int i = 0; i < all.size(); i++) {
+            Row r = new Row(a, ink, habits, all.get(i), edit); built[i] = r; rows.addView(r.view);
+            Reorder.attach(r.view, rows, all.size(), ink, () -> edit.accept(r.habit), to -> { habits.move(r.habit.id, to); Diagnostics.action("habit_move", ""); }); // Hold and drag to move it.
+        }
         LinearLayout foot = new LinearLayout(a); foot.setOrientation(LinearLayout.VERTICAL); foot.setPadding(0, ink.dp(18), 0, 0); foot.setClipChildren(false); foot.setClipToPadding(false);
         LinearLayout pillRow = new LinearLayout(a); pillRow.setClipChildren(false); pillRow.setClipToPadding(false);
         pillRow.addView(ink.pill("Add a habit", false, add), new LinearLayout.LayoutParams(-2, ink.dp(52))); foot.addView(pillRow);
-        TextView hint = ink.text("Long-press a habit to change it.", 15, ink.soft, ink.sans); hint.setPadding(0, ink.dp(12), 0, 0); foot.addView(hint);
+        TextView hint = ink.text("Long-press a habit to change it, or hold and drag it to move it.", 15, ink.soft, ink.sans); hint.setPadding(0, ink.dp(12), 0, 0); foot.addView(hint);
         if (blocks != null) { foot.addView(new View(a), new LinearLayout.LayoutParams(-1, ink.dp(10))); foot.addView(ink.link("Blocked apps", blocks)); } // Blocks: apps that wait for these habits.
         rows.addView(foot);
-        Runnable render = () -> { summary.setText(summary(habits, false)); for (Row r : built) r.render(false); };
+        Runnable history = HabitHistoryViews.history(a, ink, foot, habits), screenTime = HabitHistoryViews.screenTime(a, ink, foot); // The last weeks, then the week's screen time.
+        foot.addView(new View(a), new LinearLayout.LayoutParams(-1, ink.dp(24)));
+        Runnable render = () -> { summary.setText(summary(habits, false)); for (Row r : built) r.render(false); history.run(); screenTime.run(); };
         render.run(); return render::run;
     }
 

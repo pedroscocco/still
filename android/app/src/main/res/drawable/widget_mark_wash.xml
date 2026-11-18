@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A habit's empty square in the widget (the Habits page's mark, smaller). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/wash" /><corners android:radius="9dp" />
+</shape>
