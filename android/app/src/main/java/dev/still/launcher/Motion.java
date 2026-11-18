@@ -15,7 +15,7 @@ import java.util.List;
 
 /**
  * Still's motion: ink pressed into paper, and water that settles. Every motion ends at rest; nothing loops for longer
- * than the state it explains (listening, transcribing, thinking). With the system's Remove animations setting
+ * than the state it explains (listening, transcribing, thinking, and home in view for the water's slow drift). With the system's Remove animations setting
  * (animator duration scale 0) nothing moves: animators jump to their end and the loops below never start.
  * See DESIGN.md, Motion.
  */

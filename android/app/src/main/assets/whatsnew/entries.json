@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.1-home-waves",
+      "version": "0.9.1",
+      "date": "2026-11-18",
+      "title": "Water from edge to edge",
+      "points": [
+        "Both ink lines on home now run the full width of the screen.",
+        "They drift slowly all the time home is in view, the fainter one the other way.",
+        "They rest when home is out of sight or the screen is off, and hold still with animations turned off."
+      ],
+      "image": "home-waves.jpg",
+      "reports": ["d63f5e9a-bb58-46ca-a221-a6f671d8e579"]
+    },
+    {
       "id": "0.9.0-habit-history",
       "version": "0.9.0",
       "date": "2026-11-18",

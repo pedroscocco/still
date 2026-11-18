@@ -127,20 +127,23 @@ final class Ink {
     }
 
     /**
-     * Still water: a hand-drawn ink line across the home screen, a slightly different shape each day. On the first look
-     * of the day it draws itself in like a pen; afterwards it is already there. Each time home comes into view the water
-     * moves a little (a slow tide that eases to rest within seconds), a ripple runs from the pebble when you come back
-     * from the assistant, and touching it sends a ripple from your finger. Then it is still again. Nothing runs while
-     * home is out of view, and with animations off it simply holds its shape. See DESIGN.md, The water line.
+     * Still water: a hand-drawn ink line across the home screen, edge to edge (past the page's gutters), a slightly
+     * different shape each day. On the first look of the day it draws itself in like a pen; afterwards it is already
+     * there. While home is in view the water drifts slowly and breathes, the echo the other way; coming into view adds a
+     * short tide on top, a ripple runs from the pebble when you come back from the assistant, and touching it sends a
+     * ripple from your finger. Nothing runs while home is out of view or the screen is off, and with animations off it
+     * simply holds its shape. See DESIGN.md, The water line.
      */
     @android.annotation.SuppressLint("ViewConstructor") // Built in code with its palette; never inflated from XML.
     static final class WaterLine extends View {
         private static final int STEPS = 120; private static final long TIDE_MS = 14_000, RIPPLE_MS = 2_200;
+        private static final float DRIFT = 0.12f, ECHO_DRIFT = 0.08f; // rad/s: the constant drift, slow enough to read as water, not a loop.
+        private static final float BREATH_S = 11f, ECHO_BREATH_S = 13f; // The swell rises and falls a little, the echo out of step.
         private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG), faint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path line = new Path(), echo = new Path(), drawn = new Path(), drawnEcho = new Path();
         private final float[][] shape = new float[2][3]; // Per wave: phase, waves, tremor (from the day's seed).
         private final List<float[]> ripples = new ArrayList<>(); // {x as 0–1, born ms, strength}
-        private float progress = 1, drift, echoDrift; private long tideStart, lastFrame; private ValueAnimator pen0, clock;
+        private float progress = 1, drift, echoDrift, breath = 1, echoBreath = 1; private long tideStart, lastFrame; private ValueAnimator pen0, clock;
 
         WaterLine(Context c, Ink ink) {
             super(c); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -148,14 +151,16 @@ final class Ink {
             pen.setColor(ink.accent); pen.setStrokeWidth(ink.dp(2.2f)); faint.setColor(ink.accent); faint.setAlpha(110); faint.setStrokeWidth(ink.dp(1.6f));
             Random r = new Random(Calendar.getInstance().get(Calendar.DAY_OF_YEAR) * 31L + Calendar.getInstance().get(Calendar.YEAR));
             for (float[] w : shape) { w[0] = r.nextFloat() * 6.3f; w[1] = 1.6f + r.nextFloat() * 0.8f; w[2] = r.nextFloat() * 6.3f; }
+            // The drift is slow, so 30 fps is plenty; asking for it lets the display drop from its high rate while home sits idle.
+            if (android.os.Build.VERSION.SDK_INT >= 35) setRequestedFrameRate(30f);
         }
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { retrace(SystemClock.uptimeMillis()); }
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) { super.onLayout(changed, l, t, r, b); retrace(SystemClock.uptimeMillis()); } // Size or place in the page (the span depends on both).
 
         /** One wave, wobbling like a pen line: two slow swells and a faint tremor, plus any ripples passing through. */
-        private void trace(Path path, float[] w, float shift, float from, float to, float y, float swell, float rippleScale, long now) {
-            path.reset(); float pad = 4, breath = 1 + 0.05f * (float) Math.sin(shift * 0.9f); // The swell rises and falls a little with the tide.
+        private void trace(Path path, float[] w, float shift, float from, float to, float y, float swell, float breath, float rippleScale, long now) {
+            path.reset();
             for (int i = 0; i <= STEPS; i++) {
-                float t = i / (float) STEPS, x = from + pad + (to - from - 2 * pad) * t;
+                float t = i / (float) STEPS, x = from + (to - from) * t;
                 float yy = y + swell * (float) (Math.sin(t * w[1] * 2 * Math.PI + w[0] + shift) * 0.8 * breath + Math.sin(t * 9 + w[2]) * 0.12);
                 float u = x / Math.max(1, getWidth());
                 for (float[] r : ripples) yy += rippleScale * ripple(u - r[0], (now - r[1]) / 1000f, r[2]);
@@ -169,7 +174,9 @@ final class Ink {
         }
         private void retrace(long now) {
             int w = getWidth(), h = getHeight(); if (w == 0) return;
-            trace(line, shape[0], drift, 0, w, h * 0.42f, h * 0.22f, 1, now); trace(echo, shape[1], echoDrift, w * 0.08f, w * 0.62f, h * 0.78f, h * 0.12f, 0.5f, now);
+            // Edge to edge: from the parent's left edge to its right, a stroke-width past each so the round caps sit off screen.
+            View parent = getParent() instanceof View v ? v : null; float over = pen.getStrokeWidth(), from = -getLeft() - over, to = (parent == null ? w : parent.getWidth() - getLeft()) + over;
+            trace(line, shape[0], drift, from, to, h * 0.42f, h * 0.22f, breath, 1, now); trace(echo, shape[1], echoDrift, from, to, h * 0.78f, h * 0.12f, echoBreath, 0.5f, now);
             drawn.reset(); drawnEcho.reset();
             if (progress >= 1) { drawn.addPath(line); drawnEcho.addPath(echo); }
             else {
@@ -185,7 +192,7 @@ final class Ink {
             pen0 = ValueAnimator.ofFloat(0, 1); pen0.setDuration(1600); pen0.setStartDelay(150); pen0.setInterpolator(new DecelerateInterpolator(1.6f));
             pen0.addUpdateListener(v -> { progress = (float) v.getAnimatedValue(); retrace(SystemClock.uptimeMillis()); }); progress = 0; pen0.start(); stir();
         }
-        /** A slow tide for a few seconds, easing in and back to rest. */
+        /** A tide for a few seconds on top of the drift, easing in and back to it. */
         void stir() {
             if (!Motion.on()) return; tideStart = SystemClock.uptimeMillis(); run();
         }
@@ -193,24 +200,25 @@ final class Ink {
         void ripple(float at, float strength) {
             if (!Motion.on()) return; ripples.add(new float[]{at, SystemClock.uptimeMillis(), strength}); if (tideStart == 0) tideStart = SystemClock.uptimeMillis() - TIDE_MS + RIPPLE_MS; run();
         }
-        /** Out of view: everything stops where it is. */
+        /** Out of view or screen off: everything stops where it is, costing nothing until home is back. */
         void rest() { if (clock != null) { clock.cancel(); clock = null; } if (pen0 != null && pen0.isRunning()) pen0.end(); ripples.clear(); tideStart = 0; }
 
         private void run() {
-            if (clock != null) return; lastFrame = 0;
+            if (clock != null || !Motion.on() || !isAttachedToWindow()) return; lastFrame = 0;
             clock = ValueAnimator.ofFloat(0, 1); clock.setDuration(1000); clock.setRepeatCount(ValueAnimator.INFINITE); clock.addUpdateListener(a -> tick()); clock.start();
         }
         private void tick() {
             long now = SystemClock.uptimeMillis(); if (lastFrame != 0 && now - lastFrame < 30 && ripples.isEmpty()) return; // The tide is slow; ~30 fps is plenty.
             float dt = lastFrame == 0 ? 0.016f : Math.min(0.1f, (now - lastFrame) / 1000f); lastFrame = now;
-            float age = (now - tideStart) / (float) TIDE_MS, ease = age < 0.15f ? age / 0.15f : age > 0.6f ? Math.max(0, (1 - age) / 0.4f) : 1; // In over 2 s, out over the last 5 s.
-            ease = ease * ease * (3 - 2 * ease);
-            drift += 0.22f * ease * dt; echoDrift -= 0.15f * ease * dt; // The echo drifts the other way, a little slower.
+            float age = tideStart == 0 ? 1 : (now - tideStart) / (float) TIDE_MS, ease = age < 0.15f ? age / 0.15f : age > 0.6f ? Math.max(0, (1 - age) / 0.4f) : 1; // In over 2 s, out over the last 5 s.
+            ease = ease * ease * (3 - 2 * ease); if (age >= 1) tideStart = 0;
+            drift += (DRIFT + 0.22f * ease) * dt; echoDrift -= (ECHO_DRIFT + 0.15f * ease) * dt; // The echo drifts the other way, a little slower.
+            double s = now / 1000.0; breath = 1 + 0.07f * (float) Math.sin(s * 2 * Math.PI / BREATH_S); echoBreath = 1 + 0.07f * (float) Math.sin(s * 2 * Math.PI / ECHO_BREATH_S + 2);
             ripples.removeIf(r -> now - r[1] > RIPPLE_MS);
             retrace(now);
-            if (age >= 1 && ripples.isEmpty() && (pen0 == null || !pen0.isRunning())) { clock.cancel(); clock = null; tideStart = 0; }
         }
-        @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); if (!visible) rest(); }
+        /** In view, the water drifts; out of view (another page, the screen off) it stops. */
+        @Override public void onVisibilityAggregated(boolean visible) { super.onVisibilityAggregated(visible); if (visible) run(); else rest(); }
         @Override protected void onDetachedFromWindow() { rest(); super.onDetachedFromWindow(); }
         /** Touching the water sends a ripple from your finger. It never takes the touch: a long-press still opens Settings. */
         @android.annotation.SuppressLint("ClickableViewAccessibility") // Never consumes the touch, so there is no click to perform.
