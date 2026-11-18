@@ -18,6 +18,8 @@ import android.os.Build;
 import android.os.OutcomeReceiver;
 import android.os.SystemClock;
 import android.os.ext.SdkExtensions;
+import android.net.Uri;
+import android.provider.Settings;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -53,12 +55,12 @@ final class HealthSource implements HabitSource {
     static final String READ_STEPS = "android.permission.health.READ_STEPS",
         READ_EXERCISE = "android.permission.health.READ_EXERCISE",
         READ_MINDFULNESS = "android.permission.health.READ_MINDFULNESS";
-    private static final long CACHE_MS = 1500, NO_SCREEN_MS = 700;
+    private static final long CACHE_MS = 1500;
 
     private final Executor worker = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "still-health"); t.setDaemon(true); return t; });
     private volatile Set<Habit.Kind> granted = EnumSet.noneOf(Habit.Kind.class);
     private volatile long checkedAt = Long.MIN_VALUE / 2;
-    private Runnable pending; private long askedAt; // The open permission request (main thread only).
+    private Runnable pending; // The open permission request's done (main thread only).
 
     /** Framework Health Connect exists (Android 14+). */
     static boolean supported() { return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE; }
@@ -97,26 +99,33 @@ final class HealthSource implements HabitSource {
         if (!supported()) return null;
         try { return context.getSystemService(HealthConnectManager.class); } catch (RuntimeException e) { return null; }
     }
-    /** Re-reads the granted read permissions into the cache. Cheap: the platform keeps permission state in-process. */
+    /** Re-reads the granted read permissions into the cache. Cheap: the platform keeps permission state in-process, and so do preferences. */
     private Set<Habit.Kind> recheck(Context context) {
         EnumSet<Habit.Kind> now = EnumSet.noneOf(Habit.Kind.class);
         for (Habit.Kind k : KINDS) if (readable(k) && context.checkSelfPermission(permission(k)) == PackageManager.PERMISSION_GRANTED) now.add(k);
-        granted = now; checkedAt = SystemClock.elapsedRealtime(); return now;
+        granted = now; checkedAt = SystemClock.elapsedRealtime();
+        Set<Habit.Kind> declined = declined(context); // Allowed since in Health Connect's settings: if withdrawn later, its screen may ask again.
+        if (declined.removeAll(now)) remember(context, declined);
+        return now;
     }
 
     // ---- Asking ----
 
     /**
      * Asks for every readable kind's permission on Health Connect's own screen (it lists them with a switch each).
-     * Android stops showing that screen after the person declines twice; then the request returns at once with
-     * nothing granted, so Still opens Health Connect's page for Still instead, where the switches can still be turned on.
+     * Health Connect treats "Don't allow" as final: asking again returns at once, denied, with no screen. So Still
+     * remembers what was declined there, and when everything still missing was declined, a tap opens Health
+     * Connect's settings instead (App permissions › Still), where the switches can still be turned on.
      */
     @Override public void requestAccess(Activity activity, Runnable done) {
         if (!supported() || manager(activity) == null) { done.run(); return; } // Nothing to ask for; the note says why.
-        List<String> ask = new ArrayList<>();
-        for (Habit.Kind k : KINDS) if (readable(k)) ask.add(permission(k));
+        Set<Habit.Kind> have = recheck(activity), declined = declined(activity);
+        List<String> ask = new ArrayList<>(); boolean anyNew = false;
+        for (Habit.Kind k : KINDS) if (readable(k) && !have.contains(k)) { ask.add(permission(k)); anyNew |= !declined.contains(k); }
+        if (ask.isEmpty()) { done.run(); return; }
+        if (!anyNew) { openSettings(activity); done.run(); return; } // Back in Still, rows re-check on resume.
         finishPending();
-        pending = done; askedAt = SystemClock.elapsedRealtime();
+        pending = done;
         try { activity.requestPermissions(ask.toArray(new String[0]), HabitSources.HEALTH_REQUEST); }
         catch (RuntimeException e) { Diagnostics.error("health_request", e); finishPending(); }
     }
@@ -127,17 +136,35 @@ final class HealthSource implements HabitSource {
      */
     @Override public boolean accessResult(Activity activity, int requestCode, int resultCode, Intent data) {
         if (requestCode != HabitSources.HEALTH_REQUEST) return false;
-        Set<Habit.Kind> before = granted, now = recheck(activity);
-        boolean noScreen = SystemClock.elapsedRealtime() - askedAt < NO_SCREEN_MS;
-        if (noScreen && before.containsAll(now) && now.size() < readableCount()) {
-            try { activity.startActivity(new Intent(HealthConnectManager.ACTION_MANAGE_HEALTH_PERMISSIONS).putExtra(Intent.EXTRA_PACKAGE_NAME, activity.getPackageName())); }
-            catch (RuntimeException e) { Diagnostics.error("health_settings", e); }
-        }
+        Set<Habit.Kind> now = recheck(activity); EnumSet<Habit.Kind> declined = EnumSet.noneOf(Habit.Kind.class);
+        for (Habit.Kind k : KINDS) if (readable(k) && !now.contains(k)) declined.add(k);
+        remember(activity, declined);
         finishPending();
         return true;
     }
+    private static android.content.SharedPreferences prefs(Context c) { return c.getSharedPreferences("health", Context.MODE_PRIVATE); }
+    private static void remember(Context c, Set<Habit.Kind> declined) {
+        StringBuilder names = new StringBuilder(); for (Habit.Kind k : declined) names.append(k.name()).append(',');
+        prefs(c).edit().putString("declined", names.toString()).apply();
+    }
+    private static Set<Habit.Kind> declined(Context c) {
+        EnumSet<Habit.Kind> out = EnumSet.noneOf(Habit.Kind.class);
+        for (String name : prefs(c).getString("declined", "").split(",")) for (Habit.Kind k : KINDS) if (k.name().equals(name)) out.add(k);
+        return out;
+    }
+    /**
+     * Health Connect's own settings, where App permissions › Still has the switches. Its page for one app
+     * (ACTION_MANAGE_HEALTH_PERMISSIONS) is closed to ordinary apps, so this opens Health Connect's home, or Still's
+     * app info (Permissions › Fitness and wellness) if that isn't there.
+     */
+    private static void openSettings(Activity activity) {
+        for (Intent intent : new Intent[]{new Intent(HEALTH_HOME), new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.getPackageName(), null))}) {
+            try { activity.startActivity(intent); return; } catch (RuntimeException e) { Diagnostics.error("health_settings", e); }
+        }
+    }
+    /** Health Connect's home (what androidx's ACTION_HEALTH_CONNECT_SETTINGS opens on Android 14+). */
+    static final String HEALTH_HOME = "android.health.connect.action.HEALTH_HOME_SETTINGS";
     private void finishPending() { Runnable done = pending; pending = null; if (done != null) done.run(); }
-    private static int readableCount() { int n = 0; for (Habit.Kind k : KINDS) if (readable(k)) n++; return n; }
 
     // ---- Counting ----
 
@@ -160,6 +187,8 @@ final class HealthSource implements HabitSource {
         } catch (RuntimeException e) { Diagnostics.error("health_refresh", e); finish.run(); }
     }
 
+    @SuppressLint("UseRequiresApi") // No androidx annotations in Still.
+    @android.annotation.TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) // Reached only with a HealthConnectManager, which exists from Android 14.
     private void ask(HealthConnectManager manager, Set<Habit.Kind> kinds, Instant from, Instant to, List<Habit> habits, LocalDate day, Reporter report, Runnable done) {
         AggregateRecordsRequest.Builder<Object> request = new AggregateRecordsRequest.Builder<>(new TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(to).build());
         for (Habit.Kind k : kinds) request.addAggregationType(type(k));

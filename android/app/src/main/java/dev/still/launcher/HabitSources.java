@@ -10,7 +10,7 @@ import java.util.List;
  *   <li>STEPS, WORKOUT_MINUTES, MEDITATION_MINUTES: {@link HealthSource} (Health Connect).</li>
  *   <li>APP_MINUTES: {@link AppTimeSource} (UsageStatsManager).</li>
  * </ul>
- * Both are stubs until those tasks land: unavailable, so the add flow shows their kinds as "Coming soon".
+ * A source that is unavailable (a stub, missing permission) has its kinds shown faint on the add flow with its note.
  */
 final class HabitSources {
     private HabitSources() {}
