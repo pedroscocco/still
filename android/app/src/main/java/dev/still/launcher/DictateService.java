@@ -11,7 +11,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.Uri;
@@ -73,9 +72,7 @@ public final class DictateService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         windows = getSystemService(WindowManager.class); prefs = getSharedPreferences("still", 0);
-        // Always the day print, cobalt on paper: it sits on other apps, light or dark, not on Still's own ground.
-        Configuration day = new Configuration(getResources().getConfiguration()); day.uiMode = (day.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | Configuration.UI_MODE_NIGHT_NO;
-        ink = new Ink(createConfigurationContext(day)); margin = ink.dp(12);
+        restyle(); prefs.registerOnSharedPreferenceChangeListener(themeWatch);
         removeStray();
         // Someone who had the service on before blocks existed has no pebble choice stored: record "on" now, so later
         // reading the switch (Catch them everywhere) can't mistake them for a blocks-only setup. Blocks-only writes false first.
@@ -83,10 +80,22 @@ public final class DictateService extends AccessibilityService {
         blockWatch = new BlockWatch(this, handler);
         Diagnostics.action("dictate_anywhere_on", pebbleOn(this) ? "pebble" : "blocks only"); check();
     }
+    /**
+     * The day print, cobalt on paper, unless the theme is set to Dark: it sits on other apps, light or dark, not on
+     * Still's own ground, so System keeps the day print whatever the system says. A pebble on screen keeps its print
+     * until it goes; the next one is drawn in the new one.
+     */
+    private void restyle() {
+        ink = new Ink(Appearance.print(this, Appearance.choice(this) == Appearance.Choice.DARK)); margin = ink.dp(12);
+        if (added || state != State.HIDDEN) stale = true; else { frame = null; pebble = null; }
+    }
+    private boolean stale; // The theme changed while the pebble was up: build it afresh once it's taken down.
+    private final SharedPreferences.OnSharedPreferenceChangeListener themeWatch = (p, key) -> { if ("theme".equals(key)) restyle(); }; // Held here: prefs keep listeners weakly.
     @Override public boolean onUnbind(Intent intent) { teardown(); Diagnostics.action("dictate_anywhere_off", ""); return super.onUnbind(intent); }
     @Override public void onDestroy() { teardown(); worker.shutdown(); super.onDestroy(); }
     @Override public void onInterrupt() {}
     private void teardown() {
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(themeWatch);
         if (blockWatch != null) { blockWatch.stop(); blockWatch = null; }
         handler.removeCallbacksAndMessages(null); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; }
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
@@ -173,6 +182,7 @@ public final class DictateService extends AccessibilityService {
     private void detach() {
         if (added) { try { windows.removeViewImmediate(frame); } catch (RuntimeException e) { Diagnostics.error("dictate_bubble", e); } }
         added = false;
+        if (stale && state == State.HIDDEN) { stale = false; frame = null; pebble = null; }
     }
     @android.annotation.SuppressLint("ClickableViewAccessibility") // Drag calls performClick() for a tap, so TalkBack's click still works.
     private void build() {

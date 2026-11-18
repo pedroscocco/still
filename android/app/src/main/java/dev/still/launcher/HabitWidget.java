@@ -8,7 +8,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -28,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * many are done, and each habit's square (wash, ink rising, solid ink with the check) beside its name. Tapping it
  * opens Still's Habits page. It reads {@link Habits} like everything else and redraws on habitsChanged while Still runs,
  * every half hour (the system's update period), and just after local midnight (an inexact alarm), so a new day shows
- * empty squares. Colours and fonts are Still's resources, so it follows light and dark with the system.
+ * empty squares. Colours and fonts are Still's resources; it follows Still's theme setting, and with System, the launcher's light or dark.
  */
 public class HabitWidget extends AppWidgetProvider {
     /** Opens the Habits page (MainActivity handles it). */
@@ -63,7 +62,7 @@ public class HabitWidget extends AppWidgetProvider {
         RemoteViews root = new RemoteViews(app.getPackageName(), R.layout.widget_habits);
         Intent open = new Intent(app, MainActivity.class).setAction(OPEN_HABITS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         root.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
-        root.removeAllViews(R.id.list);
+        root.removeAllViews(R.id.list); g.tint(root, R.id.widget_root, "setBackgroundTintList", R.color.paper);
         List<Habit> all = habits.all();
         int titleWidth = g.text(root, R.id.title, app.getString(R.string.habit_widget_title), g.casual, 20, R.color.ink, inner);
         int room = inner - titleWidth - g.px(12), done = habits.doneCount(); // The count says less on a narrow widget rather than cutting off.
@@ -73,7 +72,7 @@ public class HabitWidget extends AppWidgetProvider {
         int nameWidth = inner - g.px(28 + 12);
         if (all.isEmpty()) {
             RemoteViews none = new RemoteViews(app.getPackageName(), R.layout.widget_habit_row);
-            none.setViewVisibility(R.id.mark_fill, View.GONE); g.text(none, R.id.name, "Add a habit in Still", g.casual, 17, R.color.ink, nameWidth);
+            none.setViewVisibility(R.id.mark_fill, View.GONE); g.tint(none, R.id.mark_wash, "setImageTintList", R.color.wash); g.text(none, R.id.name, "Add a habit in Still", g.casual, 17, R.color.ink, nameWidth);
             root.addView(R.id.list, none);
         }
         for (int i = 0; i < Math.min(MAX_ROWS, all.size()); i++) root.addView(R.id.list, row(app, g, habits, all.get(i), nameWidth));
@@ -88,6 +87,8 @@ public class HabitWidget extends AppWidgetProvider {
         boolean done = habits.isDoneToday(h.id);
         float level = done ? 1 : h.kind == Habit.Kind.MANUAL ? 0 : Math.min(1f, habits.progressToday(h.id) / (float) h.target);
         row.setInt(R.id.mark_fill, "setImageLevel", Math.round(level * 10000));
+        g.tint(row, R.id.mark_wash, "setImageTintList", R.color.wash); g.tint(row, R.id.mark_fill, "setImageTintList", R.color.accent);
+        g.tint(row, R.id.mark_done, "setImageTintList", R.color.accent); g.tint(row, R.id.mark_check, "setImageTintList", R.color.on_accent);
         row.setViewVisibility(R.id.mark_done, done ? View.VISIBLE : View.GONE); row.setViewVisibility(R.id.mark_check, done ? View.VISIBLE : View.GONE);
         g.text(row, R.id.name, h.name, g.casual, 17, R.color.ink, nameWidth);
         row.setContentDescription(R.id.name, h.name + (done ? ", done" : ""));
@@ -97,13 +98,16 @@ public class HabitWidget extends AppWidgetProvider {
     /**
      * Text in Still's Recursive voices for a RemoteViews ImageView: launchers inflate widgets without the app's fonts,
      * so each line is drawn here as a white glyph bitmap (ellipsized to fit) and tinted with the colour's day and
-     * night values, which the launcher picks between as the system theme changes.
+     * night values, which the launcher picks between as the system theme changes. The squares and the ground are tinted
+     * the same way. Still's theme setting decides the pair (Appearance): System gives the day and night values, so the
+     * widget follows the launcher; Light or Dark give that print twice, so it stays put whatever the launcher does.
      */
     private static final class Glyphs {
         final Typeface casual, mono; private final Context app, day, night;
         Glyphs(Context app) {
             this.app = app; casual = app.getResources().getFont(R.font.still_sans_casual); mono = app.getResources().getFont(R.font.still_mono_casual);
-            day = themed(app, Configuration.UI_MODE_NIGHT_NO); night = themed(app, Configuration.UI_MODE_NIGHT_YES);
+            Appearance.Choice choice = Appearance.choice(app);
+            day = Appearance.print(app, choice == Appearance.Choice.DARK); night = Appearance.print(app, choice != Appearance.Choice.LIGHT);
         }
         int px(float dp) { return Math.round(dp * app.getResources().getDisplayMetrics().density); }
         boolean fits(String value, Typeface face, float sp, int width) { return paint(face, sp).measureText(value) <= width; }
@@ -121,9 +125,9 @@ public class HabitWidget extends AppWidgetProvider {
             views.setColorStateList(id, "setImageTintList", ColorStateList.valueOf(day.getColor(color)), ColorStateList.valueOf(night.getColor(color)));
             return line.isEmpty() ? 0 : w;
         }
-        private static Context themed(Context app, int mode) {
-            Configuration c = new Configuration(app.getResources().getConfiguration()); c.uiMode = (c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | mode;
-            return app.createConfigurationContext(c);
+        /** Tints view {@code id} (through {@code method}, a ColorStateList setter) with the colour's day and night values. */
+        void tint(RemoteViews views, int id, String method, int color) {
+            views.setColorStateList(id, method, ColorStateList.valueOf(day.getColor(color)), ColorStateList.valueOf(night.getColor(color)));
         }
     }
 

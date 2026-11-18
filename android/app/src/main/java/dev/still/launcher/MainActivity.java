@@ -51,8 +51,11 @@ public class MainActivity extends Activity {
         super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
         shake = new Shake(getSystemService(SensorManager.class), this::openReport);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (!page.equals("home")) home(); });
-        if (!handle(getIntent())) home();
+        if (state != null && "settings".equals(state.getString("page"))) { // Recreated by a theme change (Appearance): stay in Settings, where you were.
+            settings(); int y = state.getInt("scroll"); ScrollView s = scroller; s.post(() -> s.scrollTo(0, y));
+        } else if (!handle(getIntent())) home();
     }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("page", page); if (scroller != null) out.putInt("scroll", scroller.getScrollY()); }
 
     // ---- Building blocks ----
 
@@ -461,6 +464,9 @@ public class MainActivity extends Activity {
         homePanel.addView(button("All apps", this::allApps));
         homePanel.addView(button("Android settings", () -> startActivity(new Intent(Settings.ACTION_SETTINGS))));
 
+        LinearLayout themePanel = section(content, "Theme");
+        themePanel.addView(themeChoices()); themePanel.addView(text("System follows Android’s dark theme.", 15, ink.soft));
+
         LinearLayout macPanel = section(content, "Mac companion (updates and reports)");
         EditText url = field("https://your-mac.ts.net:8444"); url.setSingleLine(true); url.setInputType(17); url.setText(prefs.getString("url", "")); gap(macPanel, 6); macPanel.addView(url); gap(macPanel, 10);
         EditText token = field("Pairing token (leave blank to keep)"); token.setSingleLine(true); token.setInputType(129); token.setTypeface(ink.sans); macPanel.addView(token); gap(macPanel, 4); // The password input type switches to monospace; setTypeface restores the body face.
@@ -557,6 +563,19 @@ public class MainActivity extends Activity {
     }
 
     // ---- Lifecycle ----
+
+    /** Light, Dark or System as the report's segmented control, on a paper track so it shows on the panel's wash. Choosing restyles Still at once (Appearance). */
+    private View themeChoices() {
+        LinearLayout track = new LinearLayout(this); track.setBackground(ink.shape(ink.paper, 24, false)); track.setPadding(dp(4), dp(4), dp(4), dp(4)); track.setClipChildren(false); track.setClipToPadding(false);
+        Appearance.Choice chosen = Appearance.choice(this);
+        for (Appearance.Choice choice : new Appearance.Choice[]{Appearance.Choice.LIGHT, Appearance.Choice.DARK, Appearance.Choice.SYSTEM}) {
+            boolean on = choice == chosen;
+            Button b = button(choice.label, () -> Appearance.choose(this, choice)); b.setTextSize(15); b.setGravity(Gravity.CENTER); b.setPadding(0, 0, 0, 0); b.setStateListAnimator(null); Motion.pressable(b, false);
+            b.setBackground(on ? ink.shape(ink.accent, 20, false) : ink.pressable(ink.shape(ink.paper, 20, false))); b.setTextColor(on ? ink.onAccent : ink.accent); b.setSelected(on); if (on) ink.lift(b, 2);
+            b.setContentDescription(choice.label + " theme"); track.addView(b, new LinearLayout.LayoutParams(0, dp(44), 1));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.setMargins(0, dp(6), 0, dp(6)); track.setLayoutParams(lp); return track;
+    }
 
     /** still:// links (after ChatGPT sign-in) and, in debug builds only, test hooks. Returns true if it showed a page. */
     private boolean handle(Intent intent) {

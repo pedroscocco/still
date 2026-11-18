@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="4dp" android:paddingBottom="4dp">
     <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
-        <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_mark_wash" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/mark_wash" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_mark_wash" android:importantForAccessibility="no" />
         <ImageView android:id="@+id/mark_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_mark_fill" android:alpha="0.38" android:importantForAccessibility="no" />
         <ImageView android:id="@+id/mark_done" android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_mark_ink" android:visibility="gone" android:importantForAccessibility="no" />
         <ImageView android:id="@+id/mark_check" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="5dp" android:src="@drawable/ic_check" android:tint="@color/on_accent" android:visibility="gone" android:importantForAccessibility="no" />
