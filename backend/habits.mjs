@@ -8,6 +8,9 @@ import { dirname } from 'node:path';
 export const KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const MAX_VALUE = 1_000_000;
+
+/** Whether a script may set a value for {@code day} when it's {@code today}: any past day, today, or tomorrow (a zone ahead of the Mac's), never later. */
+export function dayAllowed(day, today) { return Date.parse(day) <= Date.parse(today) + 86400000; }
 const KEEP_DAYS = 30, MAX_KEYS = 100;
 
 /**
@@ -25,15 +28,25 @@ export function localDay(at, timeZone) {
 export function validZone(tz) { try { localDay(0, tz); return true; } catch { return false; } }
 export const macZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** Values scripts set: { key: { day: value } }, kept for 30 days in one private JSON file. */
+/** An object with no prototype: a key such as "constructor" or "toString" is just a key, never Object's own. */
+const bare = () => Object.create(null);
+
+/** Values scripts set: { key: { day: value } }, kept for 30 days in one private JSON file. Every level has no prototype. */
 export class HabitValues {
   constructor(file) {
-    this.file = file; this.data = {};
-    try { if (file && existsSync(file)) this.data = JSON.parse(readFileSync(file, 'utf8')) || {}; } catch { this.data = {}; }
+    this.file = file; this.data = bare();
+    let stored = null;
+    try { if (file && existsSync(file)) stored = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+    if (stored && typeof stored === 'object' && !Array.isArray(stored))
+      for (const [k, days] of Object.entries(stored)) {
+        if (!KEY.test(k) || !days || typeof days !== 'object' || Array.isArray(days)) continue;
+        const kept = this.data[k] = bare();
+        for (const [d, v] of Object.entries(days)) if (DAY.test(d) && Number.isFinite(v)) kept[d] = v;
+      }
   }
   set(key, day, value) {
     if (!this.data[key] && Object.keys(this.data).length >= MAX_KEYS) throw new Error('Too many keys.');
-    const days = this.data[key] ||= {}; days[day] = value;
+    const days = this.data[key] ||= bare(); days[day] = value;
     const oldest = new Date(Date.now() - KEEP_DAYS * 86400000).toISOString().slice(0, 10);
     for (const d of Object.keys(days)) if (d < oldest) delete days[d];
     if (this.file) {
@@ -42,8 +55,8 @@ export class HabitValues {
     }
   }
   get(keys, days) {
-    const out = {};
-    for (const k of keys) { const stored = this.data[k]; if (!stored) continue; out[k] = {}; for (const d of days) if (d in stored) out[k][d] = stored[d]; }
+    const out = bare();
+    for (const k of keys) { const stored = this.data[k]; if (!stored) continue; out[k] = bare(); for (const d of days) if (d in stored) out[k][d] = stored[d]; }
     return out;
   }
 }

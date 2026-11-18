@@ -205,7 +205,8 @@ final class Blocks implements Habits.Listener {
 
     /**
      * Adds a block, or replaces the one with the same id. Refuses (IllegalArgumentException, showable) an app already
-     * in another block, and a "time in app X" habit that gates a block containing X (it could never be done). While a
+     * in another block, a site in another block or under or over one there ({@link Sites#clash}: the most specific
+     * listed domain decides, so m.youtube.com in a looser block would open what a locked youtube.com block holds), and a "time in app X" habit that gates a block containing X (it could never be done). While a
      * commitment lock holds the block, an edit looser than the block was when the lock started throws
      * IllegalStateException with {@link Block#loosens}' reason.
      */
@@ -219,8 +220,9 @@ final class Blocks implements Habits.Listener {
         synchronized (this) {
             for (Block other : blocks) if (!other.id.equals(block.id)) for (String app : block.apps)
                 if (other.apps.contains(app)) throw new IllegalArgumentException("An app here is already in another block.");
-            for (Block other : blocks) if (!other.id.equals(block.id)) for (String site : block.sites)
-                if (other.sites.contains(site)) throw new IllegalArgumentException(site + " is already in another block.");
+            for (Block other : blocks) if (!other.id.equals(block.id)) for (String site : block.sites) {
+                String why = Sites.clash(site, other.sites); if (why != null) throw new IllegalArgumentException(why);
+            }
             int i = indexOf(block.id);
             if (i < 0) blocks.add(block); else { blocks.set(i, block); DayState st = today.get(block.id); if (st != null) st.open = false; } // A harder rule may lock it again today.
             saveList(); saveDay();

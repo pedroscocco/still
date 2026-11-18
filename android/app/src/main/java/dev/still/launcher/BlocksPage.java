@@ -304,8 +304,10 @@ final class BlocksPage {
             if (x != null && x.kind().automatic()) floors.add(h.name + " stays at " + String.format(Locale.getDefault(), "%,d %s", x.target(), x.kind().unit) + " or more.");
         }
         out.add(join(apps) + (apps.size() == 1 ? " stays" : " stay") + " blocked, and the block can’t be deleted.");
-        out.add(b.style == Block.Style.TIMED ? "It keeps giving at most " + b.minutes + " min per habit done, from " + join(hs) + "."
-            : "It keeps needing " + (b.rule == Block.Rule.ALL ? (hs.size() == 1 ? "" : "all of ") : needText(b) + " of ") + join(hs) + ", and opens for the rest of the day.");
+        List<String> gates = new ArrayList<>(hs); if (b.tag != null) gates.add("its tag"); // The tag counts as one more habit in the rule.
+        int n = gates.size();
+        out.add(b.style == Block.Style.TIMED ? "It keeps giving at most " + b.minutes + " min " + (n == 1 ? "for " : "for each of ") + join(gates) + ", once a day."
+            : "It keeps needing " + (n == 1 ? "" : b.rule == Block.Rule.ALL ? "all of " : b.rule == Block.Rule.ONE ? "any one of " : "any " + b.need + " of ") + join(gates) + ", and opens for the rest of the day.");
         out.addAll(floors);
         if (b.tag != null) out.add("Its tag stays, and can’t be swapped for another.");
         if (!b.when.always()) out.add("It keeps applying at least as often as now: " + b.when.text() + ".");
@@ -335,12 +337,29 @@ final class BlocksPage {
         }).setNegativeButton("Cancel", null), ink);
     }
 
+    /**
+     * What could strand a locked block, one calm line each: a tag it can't open without, and habits counted through the
+     * Mac companion (GitHub, a script), which need the Mac to be reachable.
+     */
+    static List<String> lockRisks(Block b, Habits habits) {
+        List<String> out = new ArrayList<>(), mac = new ArrayList<>();
+        for (String id : b.habits) { Habit h = habits.find(id); if (h != null && (h.kind == Habit.Kind.GITHUB_COMMITS || h.kind == Habit.Kind.WEBHOOK)) mac.add("“" + h.name + "”"); }
+        if (b.tag != null) {
+            int n = b.habits.size() + 1;
+            boolean needed = b.habits.isEmpty() || (b.style == Block.Style.DAY && (b.rule == Block.Rule.ALL || (b.rule == Block.Rule.SOME && b.need >= n)));
+            out.add(needed ? "If you lose the tag, it stays shut until the lock ends." : "If you lose the tag, only its habits open it until the lock ends.");
+        }
+        if (!mac.isEmpty()) out.add(join(mac) + (mac.size() == 1 ? " counts" : " count") + " only while Still can reach your Mac.");
+        return out;
+    }
+
     /** The calm confirmation: exactly what can't change until the end of {@code until}. */
     private static void confirmLock(Activity a, Ink ink, Block b, LocalDate until, Habits habits, Map<String, String> names, Runnable lock) {
         Map<String, BlockLock.Held> held = new HashMap<>();
         for (String id : b.habits) { Habit h = habits.find(id); if (h != null) held.put(id, new BlockLock.Held(h.target, h.kind, h.app)); }
         StringBuilder message = new StringBuilder("Until the end of " + BlockLock.day(until) + ", this block can only get stricter.\n");
         for (String point : heldPoints(b, held, habits, names)) message.append("\n• ").append(point);
+        for (String risk : lockRisks(b, habits)) message.append("\n\n").append(risk);
         message.append("\n\nStill has no way to end it early. Turning off its accessibility switch, or changing the phone’s clock, can get around it.");
         if (!DictateService.switchedOn(a) && !DictateService.enabled(a)) message.append("\n\nStill’s accessibility switch is off now, so these apps are held only when opened from Still, not from notifications or recents." + (b.sites.isEmpty() ? "" : " Its websites aren’t covered at all until it’s on."));
         Ink.show(new AlertDialog.Builder(a).setTitle("Lock until " + BlockLock.day(until) + "?").setMessage(message)

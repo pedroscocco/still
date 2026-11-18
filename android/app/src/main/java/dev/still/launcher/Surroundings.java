@@ -29,7 +29,8 @@ import java.util.function.Consumer;
  *
  * Location: the framework {@link LocationManager} (no Play services library). A fix is kept for {@link #FRESH_MS};
  * after that the freshest last-known location is used if it's recent, else one current fix is asked for and the
- * answer is "unknown" (the block applies) until it lands, when listeners hear. Bluetooth: connected devices from the
+ * answer is "unknown" (the block applies) until it lands, when listeners hear. A new try starts by itself at most every
+ * {@link #RETRY_MS}; with location off no try starts and nobody is told. Bluetooth: connected devices from the
  * audio and hearing profiles, GATT, and the link-level connect/disconnect broadcasts since Still started
  * (BLUETOOTH_CONNECT). See docs/implementation.md#blocks.
  */
@@ -37,6 +38,8 @@ final class Surroundings implements BlockWhen.Sense {
     /** How long a fix counts as where the phone is now. */
     static final long FRESH_MS = 3 * 60_000;
     private static final long FIX_TIMEOUT_MS = 20_000, PROFILES_MS = 3_000;
+    /** After a try ends (a fix, nothing, a timeout or no provider on), {@link #location} waits this long before asking again by itself. */
+    static final long RETRY_MS = 30_000;
     private static final int[] PROFILES = {BluetoothProfile.A2DP, BluetoothProfile.HEADSET, BluetoothProfile.LE_AUDIO, BluetoothProfile.HEARING_AID};
 
     @SuppressLint("StaticFieldLeak") // Application context only.
@@ -45,7 +48,7 @@ final class Surroundings implements BlockWhen.Sense {
 
     private final Context app; private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
-    private volatile BlockWhen.Fix fix; private volatile long fixAt, locatingSince; private CancellationSignal locating;
+    private volatile BlockWhen.Fix fix; private volatile long fixAt, locatingSince, triedAt; private CancellationSignal locating;
     private final Map<Integer, BluetoothProfile> proxies = new ConcurrentHashMap<>(); private final Set<Integer> asked = ConcurrentHashMap.newKeySet();
     private final Set<String> links = ConcurrentHashMap.newKeySet(); private volatile long bluetoothSince;
 
@@ -70,7 +73,8 @@ final class Surroundings implements BlockWhen.Sense {
         if (!locationAllowed(app)) return null;
         Location best = lastKnown();
         if (best != null && now - best.getElapsedRealtimeMillis() < FRESH_MS) { remember(best); return fix; }
-        locate(false); return null;
+        if (triedAt == 0 || now - triedAt >= RETRY_MS) locate(false); // Not in a loop: a render after a try ends asks here again.
+        return null;
     }
     /** Whether a fix is being asked for now ("Checking where you are…"). */
     boolean locating() { long s = locatingSince; return s != 0 && SystemClock.elapsedRealtime() - s < FIX_TIMEOUT_MS; }
@@ -85,11 +89,11 @@ final class Surroundings implements BlockWhen.Sense {
         main.post(() -> {
             if (locating() && !again) return;
             if (locating != null) locating.cancel();
-            if (providers().isEmpty()) { locatingSince = 0; changed(); return; }
+            if (providers().isEmpty()) { locating = null; locatingSince = 0; triedAt = SystemClock.elapsedRealtime(); return; } // Location off: nothing changed, so nobody is told (that would render, ask again, and spin).
             CancellationSignal cancel = new CancellationSignal(); locating = cancel; locatingSince = SystemClock.elapsedRealtime();
-            main.postDelayed(() -> { if (locating == cancel) { cancel.cancel(); locating = null; locatingSince = 0; changed(); } }, FIX_TIMEOUT_MS);
+            main.postDelayed(() -> { if (locating == cancel) { cancel.cancel(); locating = null; locatingSince = 0; triedAt = SystemClock.elapsedRealtime(); changed(); } }, FIX_TIMEOUT_MS);
             current(cancel, l -> {
-                if (locating != cancel) return; locating = null; locatingSince = 0;
+                if (locating != cancel) return; locating = null; locatingSince = 0; triedAt = SystemClock.elapsedRealtime();
                 if (l != null) remember(l); changed();
             });
         });

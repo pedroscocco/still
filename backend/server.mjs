@@ -6,7 +6,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './observability.mjs';
 import { runCodex } from './runner.mjs';
-import { HabitValues, GitHubError, createGitHub, scriptSecret, localDay, macZone, validZone, KEY, DAY, MAX_VALUE } from './habits.mjs';
+import { HabitValues, GitHubError, createGitHub, scriptSecret, localDay, macZone, validZone, dayAllowed, KEY, DAY, MAX_VALUE } from './habits.mjs';
 
 const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
 export function validateMessages(value) {
@@ -115,8 +115,9 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
     if (!paired && !bearer(req.headers.authorization, scriptSecret(token, key))) return json(res, 401, { error: 'Use the line from the habit’s settings on the phone.' });
     const value = typeof data.value === 'string' && data.value.trim() !== '' ? Number(data.value) : data.value;
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_VALUE) return json(res, 400, { error: 'Send a value between 0 and ' + MAX_VALUE + '.' });
-    const day = data.day ?? localDay(Date.now(), macZone());
+    const today = localDay(Date.now(), macZone()), day = data.day ?? today;
     if (typeof day !== 'string' || !DAY.test(day) || Number.isNaN(Date.parse(day))) return json(res, 400, { error: 'Send the day as yyyy-MM-dd, or leave it out for today.' });
+    if (!dayAllowed(day, today)) return json(res, 400, { error: 'That day hasn’t come yet. Send today or an earlier day.' });
     try { values.set(key, day, Math.floor(value)); } catch (e) { return json(res, e.code ? 503 : 400, { error: e.code ? 'Could not save the value on the Mac.' : e.message }); }
     return json(res, 200, { key, day, value: Math.floor(value) });
   }

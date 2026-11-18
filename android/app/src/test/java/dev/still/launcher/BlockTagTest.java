@@ -196,4 +196,18 @@ public class BlockTagTest {
         assertTrue(blocks.tagTapped(BAG));
         assertFalse("the tag opens a website block too", blocks.isLockedNow(yt)); assertTrue(blocks.status(yt).tagged());
     }
+
+    @Test public void lockWordsForATagOnlyBlockAndItsRisks() {
+        Block tagOnly = Block.create(List.of(SOCIAL), List.of(), Block.Rule.ALL, 0, Block.Style.DAY, 15, BAG);
+        List<String> points = BlocksPage.heldPoints(tagOnly, Map.of(), habits, Map.of(SOCIAL, "Social"));
+        assertTrue(points.toString(), points.contains("It keeps needing its tag, and opens for the rest of the day."));
+        assertEquals(List.of("If you lose the tag, it stays shut until the lock ends."), BlocksPage.lockRisks(tagOnly, habits));
+        Block either = Block.create(List.of(SOCIAL), List.of(read.id), Block.Rule.ONE, 1, Block.Style.DAY, 15, BAG);
+        assertTrue(BlocksPage.heldPoints(either, Map.of(), habits, Map.of()).contains("It keeps needing any one of Read and its tag, and opens for the rest of the day."));
+        assertEquals(List.of("If you lose the tag, only its habits open it until the lock ends."), BlocksPage.lockRisks(either, habits));
+        Habit commits = Habit.create("Commit", Habit.Kind.GITHUB_COMMITS, 3, null, DAY); habits.add(commits);
+        Block mac = Block.create(List.of(VIDEO), List.of(commits.id, walk.id), Block.Rule.ALL, 0, Block.Style.DAY, 15, null);
+        assertEquals(List.of("“Commit” counts only while Still can reach your Mac."), BlocksPage.lockRisks(mac, habits));
+        assertEquals(List.of(), BlocksPage.lockRisks(Block.create(List.of(VIDEO), List.of(walk.id), Block.Rule.ALL, 0, Block.Style.DAY, 15, null), habits));
+    }
 }

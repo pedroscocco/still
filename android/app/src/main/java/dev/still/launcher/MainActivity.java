@@ -613,7 +613,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() { shake.stop(); if (water != null) water.rest(); super.onPause(); }
     @Override protected void onStop() {
         super.onStop(); stoppedAt = SystemClock.elapsedRealtime();
-        if (blockScreen != null && !blockScreen.askingAccess()) putAwayBlock(); // Left (another app, recents, screen off): no surprise self-open later. A habit's access screen comes back to it.
+        if (blockScreen != null) { if (blockScreen.askingAccess()) blockScreen.hostStopped(); else putAwayBlock(); } // Left (another app, recents, screen off): no surprise self-open later. A habit's access screen comes back to it.
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); if (rings != null) rings.stop(); if (talk != null) { talk.setScaleX(1); talk.setScaleY(1); } updateTalk(); }
         worker.execute(Dictation::release); // ~700 MB; reloads in a second or two while you speak.
         Updater.applyStaged(this, true); // Installing restarts Still, so automatic updates wait until it's out of view.

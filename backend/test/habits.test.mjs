@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../server.mjs';
-import { createGitHub, scriptSecret, localDay } from '../habits.mjs';
+import { createGitHub, scriptSecret, localDay, dayAllowed, HabitValues } from '../habits.mjs';
 
 const token = 'test-only-token-01234567890123456789';
 const noGitHub = { commits: async () => { throw new Error('GitHub must not be asked'); } };
@@ -54,6 +54,29 @@ test('values default to the Mac’s day, are validated, and the latest one wins'
     assert.equal((await call('/v1/habits/value', bad)).status, 400, JSON.stringify(bad));
   for (const q of ['days=', 'days=2026-11-18&tz=Mars/Base', 'days=2026-11-18&keys=../x', 'days=' + Array(8).fill(today).join(',')])
     assert.equal((await call('/v1/habits?' + q)).status, 400, q);
+});
+
+test('a day after tomorrow is refused, tomorrow is fine (a zone ahead of the Mac)', async t => {
+  const { call } = await setup(t);
+  const today = localDay(Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone), plus = n => new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10);
+  assert.equal((await call('/v1/habits/value', { key: 'pages', value: 1, day: plus(1) })).status, 200);
+  const later = await call('/v1/habits/value', { key: 'pages', value: 1, day: plus(2) });
+  assert.equal(later.status, 400); assert.match(later.body.error, /hasn’t come yet/);
+  assert.equal((await call('/v1/habits/value', { key: 'pages', value: 1, day: '2999-01-01' })).status, 400);
+  assert.equal((await call('/v1/habits/value', { key: 'pages', value: 1, day: plus(-3) })).status, 200);
+  assert.ok(dayAllowed('2026-11-19', '2026-11-18')); assert.ok(!dayAllowed('2026-11-20', '2026-11-18')); assert.ok(dayAllowed('2026-11-01', '2026-11-18'));
+});
+
+test('keys named like Object’s own properties are plain keys', async t => {
+  const { call, start } = await setup(t);
+  const today = localDay(Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+  for (const key of ['constructor', 'tostring', 'valueof', 'hasownproperty']) assert.equal((await call('/v1/habits/value', { key, value: 4 })).status, 200, key);
+  assert.equal(typeof Object.prototype.constructor, 'function'); assert.equal(Object[today], undefined, 'Object itself untouched');
+  assert.deepEqual((await call(`/v1/habits?days=${today}&keys=constructor,pages`)).body.values, { constructor: { [today]: 4 } });
+  const store = new HabitValues(null);
+  assert.deepEqual(Object.keys(store.get(['constructor', 'toString'], [today])), []);
+  const again = await start();
+  assert.deepEqual((await again(`/v1/habits?days=${today}&keys=constructor`)).body.values, { constructor: { [today]: 4 } }, 'read back after a restart');
 });
 
 test('values survive a companion restart', async t => {

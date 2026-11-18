@@ -104,6 +104,10 @@ final class BlockWhenForm {
         List<BlockWhen.Window> ws = new ArrayList<>(w.windows); ws.add(x);
         try { set.accept(w.withWindows(ws)); } catch (IllegalArgumentException e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
     }
+    /** A place or device change: past the limit ({@link BlockWhen}), a toast says so instead, as {@link #add} does for hours. */
+    private static void put(Activity a, Consumer<BlockWhen> set, java.util.function.Supplier<BlockWhen> next) {
+        try { set.accept(next.get()); } catch (IllegalArgumentException e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); }
+    }
     private static void time(Activity a, String title, int initial, Consumer<Integer> chosen) {
         TimePickerDialog t = new TimePickerDialog(a, (v, h, m) -> chosen.accept(h * 60 + m), initial / 60, initial % 60, android.text.format.DateFormat.is24HourFormat(a));
         t.setTitle(title); t.show();
@@ -124,10 +128,10 @@ final class BlockWhenForm {
         items.add("Anywhere");
         int n = w.places.size();
         Ink.show(new AlertDialog.Builder(a).setTitle(w.placesText()).setItems(items.toArray(new String[0]), (d, i) -> {
-            if (i < n) { List<BlockWhen.Place> ps = new ArrayList<>(w.places); ps.remove(i); set.accept(w.withPlaces(ps, w.placeMode)); }
+            if (i < n) { List<BlockWhen.Place> ps = new ArrayList<>(w.places); ps.remove(i); put(a, set, () -> w.withPlaces(ps, w.placeMode)); }
             else if (i == n) addPlace(a, ink, w, set);
-            else if (i == n + 1) set.accept(w.withPlaces(w.places, w.placeMode == BlockWhen.Mode.IN ? BlockWhen.Mode.OUT : BlockWhen.Mode.IN));
-            else set.accept(w.withPlaces(List.of(), BlockWhen.Mode.IN));
+            else if (i == n + 1) put(a, set, () -> w.withPlaces(w.places, w.placeMode == BlockWhen.Mode.IN ? BlockWhen.Mode.OUT : BlockWhen.Mode.IN));
+            else put(a, set, () -> w.withPlaces(List.of(), BlockWhen.Mode.IN));
         }).setNegativeButton("Cancel", null), ink);
     }
     /** "Use where I am now", then a name; the first place also asks whether the block applies there or away from it. */
@@ -150,9 +154,9 @@ final class BlockWhenForm {
                 try { p = new BlockWhen.Place(UUID.randomUUID().toString(), name.getText().toString(), l.getLatitude(), l.getLongitude(), radius); }
                 catch (IllegalArgumentException e) { Toast.makeText(a, e.getMessage(), Toast.LENGTH_LONG).show(); return; }
                 List<BlockWhen.Place> ps = new ArrayList<>(w.places); ps.add(p);
-                if (!w.places.isEmpty()) { set.accept(w.withPlaces(ps, w.placeMode)); return; }
+                if (!w.places.isEmpty()) { put(a, set, () -> w.withPlaces(ps, w.placeMode)); return; }
                 Ink.show(new AlertDialog.Builder(a).setTitle(p.name()).setItems(new String[]{"Apply only at " + p.name(), "Apply only away from " + p.name()},
-                    (d2, j) -> set.accept(w.withPlaces(ps, j == 0 ? BlockWhen.Mode.IN : BlockWhen.Mode.OUT))).setNegativeButton("Cancel", null), ink);
+                    (d2, j) -> put(a, set, () -> w.withPlaces(ps, j == 0 ? BlockWhen.Mode.IN : BlockWhen.Mode.OUT))).setNegativeButton("Cancel", null), ink);
             }), ink);
         });
     }
@@ -169,8 +173,8 @@ final class BlockWhenForm {
         String[] items = {"Choose devices…", w.deviceMode == BlockWhen.Mode.IN ? "Apply only while none is connected instead" : "Apply only while one is connected instead", "Any device"};
         Ink.show(new AlertDialog.Builder(a).setTitle(w.devicesText()).setItems(items, (d, i) -> {
             if (i == 0) pickDevices(a, ink, w, set);
-            else if (i == 1) set.accept(w.withDevices(w.devices, w.deviceMode == BlockWhen.Mode.IN ? BlockWhen.Mode.OUT : BlockWhen.Mode.IN));
-            else set.accept(w.withDevices(List.of(), BlockWhen.Mode.IN));
+            else if (i == 1) put(a, set, () -> w.withDevices(w.devices, w.deviceMode == BlockWhen.Mode.IN ? BlockWhen.Mode.OUT : BlockWhen.Mode.IN));
+            else put(a, set, () -> w.withDevices(List.of(), BlockWhen.Mode.IN));
         }).setNegativeButton("Cancel", null), ink);
     }
     /** Paired devices (and any chosen before that aren't paired now), several at a time. */
@@ -184,10 +188,10 @@ final class BlockWhenForm {
         Ink.show(new AlertDialog.Builder(a).setTitle("Which devices?").setMultiChoiceItems(labels, on, (d, i, c) -> on[i] = c)
             .setNegativeButton("Cancel", null).setPositiveButton("Next", (d, x) -> {
                 List<BlockWhen.Device> ds = new ArrayList<>(); for (int i = 0; i < on.length; i++) if (on[i]) ds.add(offered.get(i));
-                if (ds.isEmpty() || !w.devices.isEmpty()) { set.accept(w.withDevices(ds, w.deviceMode)); return; }
+                if (ds.isEmpty() || !w.devices.isEmpty()) { put(a, set, () -> w.withDevices(ds, w.deviceMode)); return; }
                 String names = BlockWhen.join(ds.stream().map(BlockWhen.Device::name).collect(java.util.stream.Collectors.toList()), "or");
                 Ink.show(new AlertDialog.Builder(a).setTitle(names).setItems(new String[]{"Apply only while connected", "Apply only while not connected"},
-                    (d2, j) -> set.accept(w.withDevices(ds, j == 0 ? BlockWhen.Mode.IN : BlockWhen.Mode.OUT))).setNegativeButton("Cancel", null), ink);
+                    (d2, j) -> put(a, set, () -> w.withDevices(ds, j == 0 ? BlockWhen.Mode.IN : BlockWhen.Mode.OUT))).setNegativeButton("Cancel", null), ink);
             }), ink);
     }
 

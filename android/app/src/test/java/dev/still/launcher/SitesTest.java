@@ -87,6 +87,29 @@ public class SitesTest {
         assertTrue(blocks.blockedSites().isEmpty());
     }
 
+    @Test public void clashCatchesSubdomainsAndParentsAcrossBlocks() {
+        assertNull(Sites.clash("x.com", List.of("youtube.com")));
+        assertNull("a look-alike isn't a subdomain", Sites.clash("notyoutube.com", List.of("youtube.com")));
+        assertEquals("youtube.com is already in another block.", Sites.clash("youtube.com", List.of("youtube.com")));
+        assertEquals("m.youtube.com is part of youtube.com, which is in another block.", Sites.clash("m.youtube.com", List.of("x.com", "youtube.com")));
+        assertEquals("youtube.com includes music.youtube.com, which is in another block.", Sites.clash("youtube.com", List.of("music.youtube.com")));
+    }
+
+    @Test public void aLockedSiteCantBeSidesteppedWithASubdomainInAnotherBlock() {
+        Blocks blocks = t.blocks;
+        Block locked = Block.create(List.of(BlocksTest.SOCIAL), List.of("youtube.com"), List.of(t.read.id), Block.Rule.ONE, 1, Block.Style.DAY, 15);
+        blocks.save(locked); blocks.lockUntil(locked.id, BlocksTest.DAY.plusDays(7));
+        Block looser = Block.create(List.of(BlocksTest.VIDEO), List.of("m.youtube.com"), List.of(t.walk.id), Block.Rule.ONE, 1, Block.Style.DAY, 15);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> blocks.save(looser));
+        assertEquals("m.youtube.com is part of youtube.com, which is in another block.", e.getMessage());
+        Block parent = Block.create(List.of(BlocksTest.VIDEO), List.of("x.com"), List.of(t.walk.id), Block.Rule.ONE, 1, Block.Style.DAY, 15);
+        blocks.save(parent);
+        assertThrows("adding a parent of a site in another block", IllegalArgumentException.class,
+            () -> blocks.save(parent.edited(List.of(BlocksTest.VIDEO), List.of("x.com", "music.youtube.com"), List.of(t.walk.id), Block.Rule.ONE, 1, Block.Style.DAY, 15)));
+        assertEquals("youtube.com", Sites.match("m.youtube.com", blocks.blockedSites()));
+        blocks.save(locked.edited(List.of(BlocksTest.SOCIAL), List.of("youtube.com", "m.youtube.com"), List.of(t.read.id), Block.Rule.ONE, 1, Block.Style.DAY, 15)); // Within one block it's fine.
+    }
+
     @Test public void timedUnlockCoversTheBlocksSites() {
         Blocks blocks = t.blocks;
         blocks.save(Block.create(List.of(BlocksTest.SOCIAL), List.of("x.com"), List.of(t.read.id), Block.Rule.ALL, 1, Block.Style.TIMED, 10));

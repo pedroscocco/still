@@ -68,6 +68,20 @@ final class Sites {
         return best;
     }
 
+    /**
+     * Why {@code site} can't join a block when {@code others} are in another block, or null if it can: the same
+     * domain, a subdomain of one (decided by the most specific domain, so it would slip out of the other block), or a
+     * parent of one. Pure, for tests.
+     */
+    static String clash(String site, Collection<String> others) {
+        for (String o : others) {
+            if (site.equals(o)) return site + " is already in another block.";
+            if (site.endsWith("." + o)) return site + " is part of " + o + ", which is in another block.";
+            if (o.endsWith("." + site)) return site + " includes " + o + ", which is in another block.";
+        }
+        return null;
+    }
+
     /** What Blocks is asked about for a site: "site:youtube.com". */
     static String key(String domain) { return PREFIX + domain; }
     static boolean isKey(String key) { return key != null && key.startsWith(PREFIX); }

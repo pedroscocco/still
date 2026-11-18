@@ -38,4 +38,11 @@ public class BlockWatchTest {
         assertTrue(BlockWatch.callMode(AudioManager.MODE_CALL_SCREENING));
         assertFalse(BlockWatch.callMode(AudioManager.MODE_NORMAL));
     }
+
+    @Test public void addressBarReadsAreAboutASecondApart() {
+        assertEquals("first read: once events settle", 300, BlockWatch.siteDelay(10_000, 0));
+        assertEquals("just read: wait out the second", 1_000, BlockWatch.siteDelay(10_000, 10_000));
+        assertEquals(600, BlockWatch.siteDelay(10_400, 10_000));
+        assertEquals("long since: just settle", 300, BlockWatch.siteDelay(20_000, 10_000));
+    }
 }

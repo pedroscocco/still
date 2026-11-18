@@ -1,12 +1,13 @@
 ---
 # still-162o
 title: 'Habits first: fixes from the phase 2 release review'
-status: todo
+status: in-progress
 type: task
+priority: normal
 tags:
     - phase-2
 created_at: 2026-11-18T13:55:02Z
-updated_at: 2026-11-18T13:55:02Z
+updated_at: 2026-11-18T13:55:55Z
 parent: still-v7dn
 ---
 

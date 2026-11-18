@@ -24,7 +24,7 @@ final class BlockScreen extends Dialog {
     private final Activity activity; private final String pkg; private final Runnable launch; private final Ink ink;
     private final Habits habits; private final Blocks blocks; private final Habits.Listener watch = this::render;
     private final Surroundings surroundings; private final Runnable around = this::render; private final java.util.function.Consumer<byte[]> heard = this::tapped;
-    private TextView why, whenLine, whereLine, checkingLine; private LinearLayout rows, foot; private TagRow tagRow; private boolean opened, checking, asking, focusing; private android.animation.ValueAnimator breath;
+    private TextView why, whenLine, whereLine, checkingLine; private LinearLayout rows, foot; private TagRow tagRow; private boolean opened, checking, asking, focusing, listening; private android.animation.ValueAnimator breath;
 
     BlockScreen(Activity activity, String pkg, Runnable launch) {
         super(activity, R.style.AppTheme); this.activity = activity; this.pkg = pkg; this.launch = launch;
@@ -60,12 +60,21 @@ final class BlockScreen extends Dialog {
         if (s != null && s.block().tag != null) { tagRow = new TagRow(); rows.addView(tagRow.view); }
         render();
     }
-    @Override protected void onStart() {
-        super.onStart(); habits.addListener(watch); surroundings.addListener(around); Diagnostics.screen("block");
+    @Override protected void onStart() { super.onStart(); Diagnostics.screen("block"); listen(); }
+    @Override protected void onStop() { quiet(); Motion.stop(breath); breath = null; super.onStop(); }
+    /**
+     * Habits, surroundings and the tag reader are listened to only while the screen is up and its host is in view:
+     * dismissing it, or its host stopping (another app, the screen going off), stops all three ({@link #hostStopped}).
+     */
+    private void listen() {
+        if (listening) return; listening = true;
+        habits.addListener(watch); surroundings.addListener(around);
         Blocks.Status s = blocks.status(pkg); if (s != null && s.unsure() && !s.block().when.places.isEmpty()) surroundings.locate(true); // In view now, so a fix can be had.
         if (s != null && s.block().tag != null) Tags.listen(activity, heard); // Reader mode: only while this screen is up.
     }
-    @Override protected void onStop() { habits.removeListener(watch); surroundings.removeListener(around); Tags.stop(activity, heard); Motion.stop(breath); breath = null; super.onStop(); }
+    private void quiet() { if (!listening) return; listening = false; habits.removeListener(watch); surroundings.removeListener(around); Tags.stop(activity, heard); }
+    /** The host activity stopped while this stays up (an access screen, another app over it): stop listening until it's back. */
+    void hostStopped() { quiet(); }
     /** Back from NFC settings (or anywhere): NFC may be on now. */
     @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); if (focused) render(); }
 
@@ -128,7 +137,7 @@ final class BlockScreen extends Dialog {
     /** Whether a habit's access screen (Health Connect, usage access) was opened from here and the host hasn't come back yet. */
     boolean askingAccess() { return asking; }
     /** The host is in view again. */
-    void returned() { asking = false; if (focusing) { focusing = false; render(); } }
+    void returned() { asking = false; if (isShowing()) { listen(); render(); } if (focusing) { focusing = false; render(); } }
 
     /** Opens the app: after a beat when the last habit was just ticked (so the ink can land), at once otherwise. */
     private void open(boolean settle) {
