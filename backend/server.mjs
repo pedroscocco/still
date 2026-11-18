@@ -6,6 +6,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './observability.mjs';
 import { runCodex } from './runner.mjs';
+import { HabitValues, GitHubError, createGitHub, scriptSecret, localDay, macZone, validZone, KEY, DAY, MAX_VALUE } from './habits.mjs';
 
 const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
 export function validateMessages(value) {
@@ -23,17 +24,22 @@ async function body(req, max = 200000) {
   for await (const chunk of req) { size += chunk.length; if (size > max) throw new Error('Request too large.'); chunks.push(chunk); }
   return JSON.parse(Buffer.concat(chunks).toString());
 }
-export function createServer({ token, runner = runCodex, releaseDir, dataDir, ttl = 3600000 } = {}) {
+export function createServer({ token, runner = runCodex, releaseDir, dataDir, ttl = 3600000, habitsFile, github = createGitHub() } = {}) {
   if (!token || token.length < 32) throw new Error('A token of at least 32 characters is required.');
   const store = dataDir ? new Store(dataDir) : null;
   const record = (...args) => { try { store?.record(...args); } catch { console.error("Diagnostic storage failed."); } };
   const jobs = new Map(); let running = false;
   const expected = Buffer.from('Bearer '+token);
+  const values = new HabitValues(habitsFile);
+  const bearer = (header, secret) => { const a = Buffer.from(header || ''), b = Buffer.from('Bearer '+secret); return a.length === b.length && timingSafeEqual(a, b); };
   const server = http.createServer(async (req, res) => {
     try {
       const auth = Buffer.from(req.headers.authorization || '');
-      if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return json(res, 401, { error: 'Pair this phone with the companion service.' });
       const url = new URL(req.url, 'http://localhost'), path = url.pathname;
+      const paired = auth.length === expected.length && timingSafeEqual(auth, expected);
+      // A script may set one habit value with that key's own secret (scriptSecret) instead of the pairing token.
+      if (req.method === 'POST' && path === '/v1/habits/value') return setValue(req, res, paired);
+      if (!paired) return json(res, 401, { error: 'Pair this phone with the companion service.' });
       const started=Date.now();
       // Successful GETs are mostly chat polling; keep the trail to writes and failures.
       if (!path.startsWith('/v1/diagnostics') && !path.startsWith('/v1/reports')) res.on('finish',()=>{ if(req.method!=='GET'||res.statusCode>=400) record('server_request',res.statusCode>=400?'error':'info',req.method+' '+path.replace(/\/v1\/jobs\/[^/]+/, '/v1/jobs/:id'),{status:res.statusCode,durationMs:Date.now()-started,requestId:typeof req.headers['x-still-request-id']==='string'?req.headers['x-still-request-id'].slice(0,80):''}); });
@@ -62,6 +68,7 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
         } catch (e) { return e?.code ? json(res,503,{error:'Report storage unavailable on the Mac. The phone keeps unsent reports.'}) : json(res,400,{error:'Invalid report or diagnostics payload.'}); }
       }
       for (const [id, job] of jobs) if (job.status !== 'running' && Date.now() - job.created > ttl) jobs.delete(id);
+      if (req.method === 'GET' && path === '/v1/habits') return habitsToday(url, res);
       if (req.method === 'GET' && path === '/v1/health') return json(res, 200, { status: 'ok', version: '0.3.0', runner: 'codex' });
       if (req.method === 'POST' && path === '/v1/jobs') {
         let data, messages;
@@ -101,13 +108,39 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
       json(res, 404, { error: 'Not found.' });
     } catch { if (!res.headersSent) json(res, 500, { error: 'Companion service error.' }); else res.destroy(); }
   });
+  async function setValue(req, res, paired) {
+    let data; try { data = await body(req, 2000); } catch { return json(res, 400, { error: 'Send JSON like {"key":"pages","value":12}.' }); }
+    const key = typeof data?.key === 'string' ? data.key.trim().toLowerCase() : '';
+    if (!KEY.test(key)) return json(res, 400, { error: 'Use a key of lowercase letters, digits, - or _ (up to 40).' });
+    if (!paired && !bearer(req.headers.authorization, scriptSecret(token, key))) return json(res, 401, { error: 'Use the line from the habit’s settings on the phone.' });
+    const value = typeof data.value === 'string' && data.value.trim() !== '' ? Number(data.value) : data.value;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_VALUE) return json(res, 400, { error: 'Send a value between 0 and ' + MAX_VALUE + '.' });
+    const day = data.day ?? localDay(Date.now(), macZone());
+    if (typeof day !== 'string' || !DAY.test(day) || Number.isNaN(Date.parse(day))) return json(res, 400, { error: 'Send the day as yyyy-MM-dd, or leave it out for today.' });
+    try { values.set(key, day, Math.floor(value)); } catch (e) { return json(res, e.code ? 503 : 400, { error: e.code ? 'Could not save the value on the Mac.' : e.message }); }
+    return json(res, 200, { key, day, value: Math.floor(value) });
+  }
+  // GET /v1/habits?days=yyyy-MM-dd,…&tz=Area/City&keys=a,b&github=1: script values for those keys and days, and
+  // GitHub commits per day in the phone's zone ({counts} or a showable {error}).
+  async function habitsToday(url, res) {
+    const days = (url.searchParams.get('days') || '').split(',').filter(Boolean), tz = url.searchParams.get('tz') || macZone();
+    const keys = (url.searchParams.get('keys') || '').split(',').filter(Boolean);
+    if (!days.length || days.length > 7 || !days.every(d => DAY.test(d)) || keys.length > 50 || !keys.every(k => KEY.test(k)) || !validZone(tz))
+      return json(res, 400, { error: 'Invalid habits query.' });
+    const out = { days, values: values.get(keys, days) };
+    if (url.searchParams.get('github') === '1') {
+      try { out.github = { counts: await github.commits(days, tz) }; }
+      catch (e) { out.github = { error: e instanceof GitHubError ? e.message : 'Couldn’t count GitHub commits on the Mac.' }; }
+    }
+    return json(res, 200, out);
+  }
   server.requestTimeout = 60000; // Reports with screenshots can be slow on mobile networks. server.headersTimeout = 10000;
   server.on('close', () => { for (const job of jobs.values()) job.controller.abort(); });
   return server;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const token = (await readFile(process.env.STILL_TOKEN_FILE || '.local/token', 'utf8')).trim();
-  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases', dataDir: process.env.STILL_DATA_DIR || '.local/observability' });
+  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases', dataDir: process.env.STILL_DATA_DIR || '.local/observability', habitsFile: process.env.STILL_HABITS_FILE || '.local/habits.json' });
   const port = Number(process.env.PORT || 9137);
   server.listen(port, '127.0.0.1', () => console.log(`Still companion listening on 127.0.0.1:${port}`));
   const stop = () => { server.close(); server.closeAllConnections(); };

@@ -240,6 +240,9 @@ final class Habits {
         changed(); refresh(); return true;
     }
 
+    /** A source's {@link HabitSource#available} answer changed outside an access request (the companion found a problem, or it cleared): listeners re-render. Any thread. */
+    void availabilityChanged() { changed(); }
+
     void addListener(Listener l) { listeners.add(l); }
     void removeListener(Listener l) { listeners.remove(l); }
 

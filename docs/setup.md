@@ -35,6 +35,8 @@ python3 scripts/install-service.py
 
 This installs `~/Library/LaunchAgents/dev.still.companion.plist`, with logs under `.local/`. It points to the current checkout; keep that directory in place. The Mac must be awake and the user logged in. A LaunchAgent does not run before user login.
 
+**Habits counted on the Mac.** A "GitHub commits" habit needs the companion signed in to GitHub once: run `gh auth login` on the Mac (the service finds `gh` in `/opt/homebrew/bin`), or put a token with `repo` read access in `.local/github-token` (mode 600; it takes precedence). Restarting the service after installing a new version is enough; there is nothing else to set up. A "number from a script" habit shows its own curl line on the phone. From a script on the Mac you can also use `http://127.0.0.1:9137/v1/habits/value` with the same line. See [Companion habits](implementation.md#companion-habits).
+
 Stop/remove the service:
 
 ```sh

@@ -200,9 +200,11 @@ final class HabitsPage {
         targetRow.addView(target, new LinearLayout.LayoutParams(-2, -2)); targetRow.addView(unit);
         TextView targetLabel = label(ink, "Each day", true); form.addView(targetLabel); form.addView(targetRow);
 
-        String[] app = {existing == null ? null : existing.app};
+        String[] app = {existing == null || existing.kind != Habit.Kind.APP_MINUTES ? null : existing.app};
         TextView appLabel = label(ink, "App", true); form.addView(appLabel);
         Button appButton = ink.link("", () -> {}); form.addView(appButton);
+        CompanionSource.ScriptPanel script = new CompanionSource.ScriptPanel(a, ink, name, existing != null && existing.kind == Habit.Kind.WEBHOOK ? existing.app : null, locked);
+        form.addView(script.view); // A number from a script: its key and the line that sets it.
 
         Habit.Kind[] chosen = {existing == null ? Habit.Kind.MANUAL : existing.kind};
         Runnable[] refresh = new Runnable[1];
@@ -213,6 +215,7 @@ final class HabitsPage {
             boolean needsApp = chosen[0] == Habit.Kind.APP_MINUTES;
             appLabel.setVisibility(needsApp ? View.VISIBLE : View.GONE); appButton.setVisibility(needsApp ? View.VISIBLE : View.GONE);
             appButton.setText(app[0] == null ? "Choose the app" : appName(a, app[0]));
+            script.view.setVisibility(chosen[0] == Habit.Kind.WEBHOOK ? View.VISIBLE : View.GONE);
             refresh[0].run();
         };
         refresh[0] = () -> {
@@ -242,8 +245,9 @@ final class HabitsPage {
         } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
             int t; try { t = chosen[0].automatic() ? Integer.parseInt(target.getText().toString().trim()) : 1; } catch (NumberFormatException e) { t = 0; }
+            String param = chosen[0] == Habit.Kind.WEBHOOK ? script.key() : app[0];
             try {
-                Habit h = existing == null ? Habit.create(name.getText().toString(), chosen[0], t, app[0], habits.today()) : existing.edited(name.getText().toString(), chosen[0], t, app[0]);
+                Habit h = existing == null ? Habit.create(name.getText().toString(), chosen[0], t, param, habits.today()) : existing.edited(name.getText().toString(), chosen[0], t, param);
                 if (existing == null) habits.add(h); else habits.update(h);
                 Diagnostics.action(existing == null ? "habit_add" : "habit_edit", h.kind.name());
                 done.run();

@@ -16,7 +16,9 @@ final class Habit {
         STEPS("steps", 8000, "Steps"),
         WORKOUT_MINUTES("min", 30, "Workout minutes"),
         MEDITATION_MINUTES("min", 10, "Meditation minutes"),
-        APP_MINUTES("min", 15, "Time in an app");
+        APP_MINUTES("min", 15, "Time in an app"),
+        GITHUB_COMMITS("commits", 3, "GitHub commits"),
+        WEBHOOK("", 10, "A number from a script");
 
         /** Unit of the daily target ("" for MANUAL, which is done or not). */
         final String unit; final int defaultTarget; final String label;
@@ -25,11 +27,13 @@ final class Habit {
     }
 
     static final int MAX_NAME = 60, MAX_TARGET = 100_000;
+    /** A WEBHOOK habit's key, as the companion accepts it (backend/habits.mjs KEY). */
+    static final java.util.regex.Pattern KEY = java.util.regex.Pattern.compile("[a-z0-9][a-z0-9_-]{0,39}");
 
     final String id, name; final Kind kind;
     /** Daily target in {@link Kind#unit}; always 1 for MANUAL. */
     final int target;
-    /** For APP_MINUTES: the package whose foreground time counts. Null for every other kind. */
+    /** For APP_MINUTES: the package whose foreground time counts. For WEBHOOK: the script's key ({@link #KEY}). Null for every other kind. */
     final String app;
     /**
      * The local day the habit was added, so a heatmap can tell a missed day from a day before it existed. Habits
@@ -63,11 +67,12 @@ final class Habit {
         else if (target < 1 || target > MAX_TARGET) throw new IllegalArgumentException("Set a daily target between 1 and " + MAX_TARGET + ".");
         String a = app == null ? "" : app.trim();
         if (kind == Kind.APP_MINUTES && a.isEmpty()) throw new IllegalArgumentException("Choose the app.");
-        return new Habit(id, n, kind, target, kind == Kind.APP_MINUTES ? a : null, created);
+        if (kind == Kind.WEBHOOK) { a = a.toLowerCase(java.util.Locale.ROOT); if (!KEY.matcher(a).matches()) throw new IllegalArgumentException("Give the script a key: lowercase letters, digits, - or _."); }
+        return new Habit(id, n, kind, target, kind == Kind.APP_MINUTES || kind == Kind.WEBHOOK ? a : null, created);
     }
 
     /** "8,000 steps", "20 min", or "" for MANUAL. */
-    String targetText() { return kind == Kind.MANUAL ? "" : String.format(java.util.Locale.getDefault(), "%,d %s", target, kind.unit); }
+    String targetText() { return kind == Kind.MANUAL ? "" : String.format(java.util.Locale.getDefault(), "%,d %s", target, kind.unit).trim(); }
 
     JSONObject toJson() {
         try {
