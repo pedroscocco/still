@@ -1,13 +1,13 @@
 ---
 # still-ti34
 title: Release Habits first v1 with What's new
-status: todo
+status: completed
 type: task
 priority: normal
 tags:
     - phase-1
 created_at: 2026-11-18T11:04:58Z
-updated_at: 2026-11-18T12:31:52Z
+updated_at: 2026-11-18T12:52:56Z
 parent: still-v7dn
 blocked_by:
     - still-o30g
@@ -20,3 +20,7 @@ blocked_by:
 ---
 
 Coordinator task: merge, What's new entries with screenshots, version bump, release, install on phone.
+
+
+## Summary of Changes
+Merged all phase-1 branches, Fable release review fixes, bumped to 0.8.0 (versionCode 14), released and installed on the phone.
