@@ -77,6 +77,8 @@ icon('ic_shot', [[(4.4, 5.6), (19.6, 5.4), (19.7, 18.6), (4.3, 18.5), (4.4, 5.6)
 icon('ic_chevron_down', [[(6.4, 9.4), (12, 15.2), (17.6, 9.2)]], width=2.0)
 icon('ic_check', [[(4.6, 12.6), (9.4, 17.4), (19.6, 6.4)]], width=2.2)
 icon('ic_close', [line((6.4, 6.2), (17.8, 17.6)), line((17.6, 6.4), (6.2, 17.8))], width=2.2)
+# Search fields: a magnifier, the lens a slightly open loop like a pen's, the handle down to the right.
+icon('ic_search', [arc(10.4, 10.4, 6, 200, 555), line((14.9, 14.9), (19.8, 19.8))], width=2.1)
 icon('ic_tilde', [[(3 + i * 0.5, 12 - 2.4 * math.sin(i * 0.5 / 18 * 2 * math.pi)) for i in range(37)]], width=2.4, amount=0.12)
 # Weather doodles, drawn at the same weight as the text beside them.
 rays = [line((12 + 6.6 * math.cos(math.radians(a)), 12 + 6.6 * math.sin(math.radians(a))), (12 + 9.2 * math.cos(math.radians(a)), 12 + 9.2 * math.sin(math.radians(a)))) for a in range(0, 360, 45)]

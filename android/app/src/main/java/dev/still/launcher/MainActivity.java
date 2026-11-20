@@ -696,7 +696,7 @@ public class MainActivity extends Activity {
     }
 
     private void allApps() {
-        screen("apps"); heading("Apps", this::settings); EditText search = ink.field("Find an app", false); search.setSingleLine(true); root.addView(search);
+        screen("apps"); heading("Apps", this::settings); EditText search = ink.search("Find an app"); root.addView(search);
         root.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(10)));
         ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); scroll.addView(list); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
         List<Actions.App> entries = Actions.installed(this);

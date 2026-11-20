@@ -25,7 +25,7 @@ final class ShortcutsPage {
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2); cl.topMargin = ink.dp(12); content.addView(chosen, cl);
 
         TextView addTitle = ink.text("Add an app", 20, ink.ink, ink.casual); addTitle.setPadding(0, ink.dp(26), 0, ink.dp(8)); addTitle.setAccessibilityHeading(true); content.addView(addTitle);
-        EditText search = ink.field("Find an app", false); search.setSingleLine(true); content.addView(search);
+        EditText search = ink.search("Find an app"); content.addView(search);
         TextView full = ink.text("That’s " + Shortcuts.MAX + ". Remove one to add another.", 15, ink.soft, ink.sans); full.setPadding(0, ink.dp(10), 0, 0); content.addView(full);
         LinearLayout others = new LinearLayout(a); others.setOrientation(LinearLayout.VERTICAL); others.setPadding(0, ink.dp(6), 0, 0); content.addView(others);
 
