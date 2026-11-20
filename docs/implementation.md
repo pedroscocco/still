@@ -56,6 +56,14 @@ The round button under the composer dictates while it's empty and becomes a send
 
 `Weather` uses the freshest last-known coarse location (or requests one), rounds it to two decimals, and calls Open-Meteo. The result is cached for 30 minutes and shown for up to three hours. Location is requested once on first launch; Settings can request it later. Greetings come in three variants per part of the day, chosen by day and two-hour block.
 
+## Shortcuts
+
+Swiping up on home opens a sheet of up to eight apps the owner picked (`ShortcutSheet`). The list is an ordered set of launcher components in the `shortcuts` preference (`Shortcuts`), empty at first; an app whose launcher activity changes in an update still matches by package, and uninstalled ones are skipped (and kept, in case they return). They're chosen in Settings › Home › Shortcuts (`ShortcutsPage`: Remove links, hold and drag to reorder with `Reorder`, and a searchable list to add from) or by holding an app in All apps (Add to/Remove from shortcuts, or App info). Holding a shortcut in the sheet opens the Settings page.
+
+The swipe is watched in `MainActivity.dispatchTouchEvent` before home's views see the touch. Nothing is taken until the finger has moved upward more than twice the touch slop and mostly vertically; then home's views get `ACTION_CANCEL` (so the pebble, the long-press for Settings and the water drop it) and the sheet follows the finger, opening past a third of its height or on an upward flick. Touches that start in the system gesture insets (bottom bar, back edges) and anything while home listens or sends are left alone. The sheet is a view over the activity's content, not a dialog, so it can track the finger; Back (an `OnBackInvokedCallback` at overlay priority), a downward drag or a tap on the dim closes it, and any page change removes it. Screen readers get a "Shortcuts" action on home.
+
+A tap goes through the same `launch` as All apps, so `Blocks.gate` and the block screen apply. An app locked right now is drawn quieter (a paler pebble, the glyph in soft ink, "blocked" in its description). Icons come from `AppIcons`: the app's own monochrome layer (`AdaptiveIconDrawable.getMonochrome()`, read from the installed app at runtime, never bundled) scaled so its 72dp visible area fills the glyph box and tinted with the accent; failing that one of Still's hand-drawn `ic_app_*` glyphs (map, chat, mail, globe, calendar, phone, photo, camera, play, music, book from `scripts/ink-icons.py`, chosen by package, package words or `ApplicationInfo.category`); failing that the app's first letter in the casual face. No third-party icon set is bundled, so there's nothing to license.
+
 ## Habits
 
 Daily habits are the base of "Habits first" (apps that stay locked until today's habits are done). This part is the list and manual check-off; automatic sources and blocks build on the API below.

@@ -200,9 +200,10 @@ final class ShortcutSheet {
         Context c = activity;
         LinearLayout cell = new LinearLayout(c); cell.setOrientation(LinearLayout.VERTICAL); cell.setGravity(Gravity.CENTER_HORIZONTAL); cell.setClipChildren(false); cell.setClipToPadding(false);
         cell.setPadding(0, ink.dp(4), 0, ink.dp(8));
-        ImageButton pebble = new ImageButton(c); pebble.setScaleType(ImageView.ScaleType.FIT_CENTER); pebble.setPadding(ink.dp(15), ink.dp(15), ink.dp(15), ink.dp(15));
+        ImageButton pebble = new ImageButton(c); pebble.setScaleType(ImageView.ScaleType.FIT_CENTER); pebble.setPadding(ink.dp(13), ink.dp(13), ink.dp(13), ink.dp(13));
         Drawable glyph = AppIcons.icon(c, ink, app, quiet ? Ink.alpha(ink.soft, 0.6f) : ink.accent); pebble.setImageDrawable(glyph);
-        pebble.setBackground(ink.pressable(ink.shape(quiet ? Ink.alpha(ink.wash, 0.55f) : ink.wash, 26, false))); Motion.pressable(pebble, true);
+        int well = ink.night ? ink.paper : ink.wash; // At night wash sits too close to the sheet; paper reads as a well pressed into it.
+        pebble.setBackground(ink.pressable(ink.shape(quiet ? Ink.alpha(well, 0.55f) : well, 26, false))); Motion.pressable(pebble, true);
         pebble.setContentDescription(quiet ? app.label() + ", blocked" : app.label());
         pebble.setOnClickListener(v -> { closeNow(); host.launch(app); });
         pebble.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); closeNow(); host.edit(); return true; });
