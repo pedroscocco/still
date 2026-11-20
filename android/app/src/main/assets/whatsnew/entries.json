@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.9.3-report-text-first",
+      "version": "0.9.3",
+      "date": "2026-11-20",
+      "title": "Reports put your words first",
+      "points": [
+        "The note gets the whole page, so you can read back everything you said.",
+        "Dictate for up to ten minutes: the screen stays on and your words appear as you speak.",
+        "Bug, Request, Design or Other is one small button now.",
+        "The screenshot is off until you tap the picture. Tap its thumbnail to mark it, then Done to fold it away."
+      ],
+      "image": "report-text-first.jpg",
+      "reports": ["80b13f8b-937e-4026-bd29-6d969bb14e90"]
+    },
+    {
       "id": "0.9.2-talk-on-home",
       "version": "0.9.2",
       "date": "2026-11-18",
