@@ -52,6 +52,10 @@ public class MainActivity extends Activity {
     private TextView hello, homeHint; private ImageButton homeTalk; private Listen listen; private boolean listenSending, fading;
     private String heardText = ""; private CharSequence helloText; private int helloColor; private boolean helloBreathing;
     private Runnable homeTidy; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
+    private Speech listenSpeech; private long listenStartedAt; // Whether real speech has been heard yet (the recorder's levels, before the model has loaded), and since when.
+    private String lateSoFar; private View heardRow; // T before the last phrase was transcribed: the words carried over, and the quiet offer of the rest once you've typed.
+    /** T this soon after starting, or before any speech, means "I want to type": the audio is dropped unheard. */
+    static final long TYPE_GRACE_MS = 1000;
     static final String DEBUG_LISTEN_WAV = "home-listen.wav"; // Debug builds: played in as the microphone when present (see homeTalkPressed).
 
     @Override public void onCreate(Bundle state) {
@@ -87,6 +91,7 @@ public class MainActivity extends Activity {
         String from = page; boolean animate = shown && !from.equals(name); shown = true;
         if (habitWatch != null) { Habits.get(this).removeListener(habitWatch); habitWatch = null; }
         if (rings != null) { rings.clear(); rings = null; } Motion.stop(thinking); Motion.stop(transcribingBreath); thinking = null; transcribingBreath = null; water = null;
+        if (lateSoFar != null) { lateSoFar = null; transcribing = false; } heardRow = null;
         input = null; status = null; talk = null; downloadLine = null; scroller = null; retryRow = null; retryPrompt = null; retryDescription = null; page = name; currentPage = name; Diagnostics.screen(name);
         root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -193,11 +198,11 @@ public class MainActivity extends Activity {
         if (DictateService.listening) { notice("Your dictation pebble is listening."); return; }
         if (fake == null && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
         Ink.WaterLine w = water; Motion.Listening r = new Motion.Listening(homeTalk, ink.accent, dp(26), dp(26), ink.dp(2f));
-        Dictation.Recorder.Level level = v -> { r.level(v); if (w != null) w.voice(v); };
+        Speech speech = new Speech(); Dictation.Recorder.Level level = v -> { speech.level(v); r.level(v); if (w != null) w.voice(v); };
         Dictation.Recorder recorder;
         try { recorder = fake != null ? new Dictation.Recorder(Dictation.readWav(fake), level) : new Dictation.Recorder(level); }
         catch (Exception e) { Diagnostics.error("home_listen_start", e); notice("The microphone isn’t available."); return; }
-        Diagnostics.action("home_listen", fake != null ? "debug audio" : ""); rings = r; heardText = "";
+        Diagnostics.action("home_listen", fake != null ? "debug audio" : ""); rings = r; heardText = ""; listenSpeech = speech; listenStartedAt = SystemClock.elapsedRealtime();
         listen = new Listen(this, recorder, new Listen.Ui() {
             public void ready() { if (heardText.isEmpty()) showHello("Listening…", ink.soft, false); }
             public void words(String text) { heard(text); }
@@ -301,21 +306,44 @@ public class MainActivity extends Activity {
         status = homeHint; targets(false); ask(prompt, null, RequestLog.HOME_LISTEN, raw);
     }
     /**
-     * T: stop listening and open the composer with the keyboard and the words heard so far. Once the last phrase is
-     * transcribed, the rest goes in and the clean-up pass runs as after any dictation (if you've edited the words by then, only the rest is added).
+     * T: stop listening and open the composer with the keyboard. Tapped before any speech was heard, or within
+     * {@link #TYPE_GRACE_MS}, it means "I want to type": the audio is dropped unheard and the composer opens empty
+     * (report b311c0c6: near-silence came back as invented words over what had been typed). Otherwise the words so far
+     * come along, and once the last phrase is transcribed it fills the composer only if you haven't touched it; typed
+     * text wins, and the rest is only offered (see {@link Listen#late}).
      */
     private void typeInstead() {
-        Listen l = listen; listen = null; endListening(); Diagnostics.action("home_listen_type", "");
+        Listen l = listen; listen = null; endListening();
+        boolean words = listenSpeech != null && listenSpeech.heard() && SystemClock.elapsedRealtime() - listenStartedAt >= TYPE_GRACE_MS;
+        if (!words) { l.cancel(); Diagnostics.action("home_listen_type", "empty"); heardText = ""; draft = ""; spoken.setLength(0); assistant(true); return; }
+        Diagnostics.action("home_listen_type", "words");
         String soFar = heardText; draft = soFar; spoken.setLength(0); spoken.append(soFar); assistant(true);
-        transcribing = true; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
+        transcribing = true; lateSoFar = soFar; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); EditText field = input;
         l.finish(raw -> {
-            if (!page.equals("assistant") || input == null) return;
-            transcribing = false; String now = input.getText().toString();
-            String rest = raw == null ? null : now.equals(soFar) ? raw : raw.startsWith(soFar) ? raw.substring(soFar.length()).trim() : ""; // Edited meanwhile: only what's new.
-            if (rest != null && rest.isEmpty()) { Motion.stop(transcribingBreath); transcribingBreath = null; Motion.settle(talk); updateTalk(); status.setText(""); return; } // Nothing more to add.
-            if (rest == raw) input.setText(""); // Untouched: the whole transcript goes in, then tidies.
-            insertDictation(rest);
+            if (!page.equals("assistant") || input != field) return;
+            boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false;
+            Listen.Late late = Listen.late(soFar, field.getText().toString(), raw);
+            if (late.fill() != null) { field.setText(""); spoken.setLength(0); insertDictation(late.fill()); return; } // Untouched: the whole transcript goes in, then tidies.
+            if (waiting) { settleTalk(); if (raw == null && field.getText().toString().equals(soFar)) status.setText("Couldn’t transcribe the rest."); }
+            if (late.offer() != null) offerHeard(late.offer());
         });
+    }
+    /** You typed while the last of a home listen was transcribed: the composer is yours at once (send works), and the late words can only be offered. */
+    private void typedOverLate() {
+        if (lateSoFar == null || input == null || input.getText().toString().equals(lateSoFar)) return;
+        lateSoFar = null; transcribing = false; settleTalk();
+    }
+    private void settleTalk() { Motion.stop(transcribingBreath); transcribingBreath = null; if (talk != null) Motion.settle(talk); updateTalk(); }
+    /** The rest of what was heard, as a quiet link under the composer; tapping it adds the words after yours. */
+    private void offerHeard(String words) {
+        if (input == null || status == null) return; if (heardRow != null) root.removeView(heardRow);
+        Diagnostics.action("home_listen_offer", words.length() + " chars");
+        String shown = words.length() > 28 ? words.substring(0, words.lastIndexOf(' ', 28) > 10 ? words.lastIndexOf(' ', 28) : 28) + "…" : words;
+        LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(2), 0, 0);
+        Button add = button("Also heard “" + shown + "”. Add", () -> { if (heardRow != null) { root.removeView(heardRow); heardRow = null; } Diagnostics.action("home_listen_offer_added", ""); insertDictation(words); });
+        add.setSingleLine(true); add.setEllipsize(android.text.TextUtils.TruncateAt.END); add.setContentDescription("Add what you said: " + words);
+        row.addView(add, new LinearLayout.LayoutParams(-2, -2));
+        root.addView(row, root.indexOfChild(status) + 1); heardRow = row;
     }
     /** Back, a tap elsewhere, a call, or leaving: let go of everything heard, and home settles back to the greeting. */
     private void cancelListening() {
@@ -385,7 +413,7 @@ public class MainActivity extends Activity {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(Editable e) {
                 if (e.toString().isBlank()) spoken.setLength(0);
-                updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
+                typedOverLate(); updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
                 suggestions.removeAllViews();
                 for (Actions.App app : AppMatch.match(apps, e.toString(), 3, recentApps)) { // Names only; tapping opens it through the block gate like the app list.
                     String typed = e.toString().trim(); Button row = ink.pill(app.label(), false, () -> { RequestLog.start(spoken.length() > 0 ? RequestLog.COMPOSER_DICTATED : RequestLog.COMPOSER_TYPED, typed, spoken.toString(), null).opened(app.packageName()); launch(app); }); // Logged like an exact-name open, so suggestion taps show up in `inspect requests`. row.setMinHeight(dp(48)); row.setMinimumHeight(dp(48)); row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);

@@ -124,7 +124,12 @@ final class Dictation {
 
     static String transcribe(Context c, float[] samples) { return transcribe(c, samples, true); }
     /** {@code log} false for the running guesses while you speak on home (see {@link Listen}), so they don't flood diagnostics. */
-    static synchronized String transcribe(Context c, float[] samples, boolean log) {
+    /** Near-silence ({@link Speech#in}) comes back empty without loading or running the model: given silence, it invents words. */
+    static String transcribe(Context c, float[] samples, boolean log) {
+        if (!Speech.in(samples)) { if (log) Diagnostics.action("dictation_silent", String.format(java.util.Locale.ROOT, "%.1f s audio", samples.length / (float) RATE)); return ""; }
+        return decode(c, samples, log);
+    }
+    private static synchronized String decode(Context c, float[] samples, boolean log) {
         load(c); if (recognizer == null) return "";
         long started = System.currentTimeMillis();
         OfflineStream stream = recognizer.createStream();

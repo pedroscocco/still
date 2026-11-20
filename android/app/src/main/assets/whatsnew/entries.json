@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.9.5-typing-wins",
+      "version": "0.9.5",
+      "date": "2026-11-20",
+      "title": "What you type stays; find an app in one swipe",
+      "points": [
+        "Tap T straight away and the composer opens empty for typing; the moment of quiet isn’t transcribed.",
+        "Words that arrive after you’ve started typing never replace yours. They’re offered quietly underneath instead.",
+        "Silence is never turned into words, on home, in the composer or in reports.",
+        "Swipe up for a Find an app field above your shortcuts. Tap it, type a few letters, tap the app."
+      ],
+      "image": "shortcuts-find.jpg",
+      "reports": ["b311c0c6-3760-4c83-b99d-06df4cc266d2"]
+    },
+    {
       "id": "0.9.4-keyboard-search",
       "version": "0.9.4",
       "date": "2026-11-20",
