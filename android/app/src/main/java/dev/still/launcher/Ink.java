@@ -93,6 +93,19 @@ final class Ink {
         EditText view = new EditText(context); view.setHint(hintText); view.setTextColor(ink); view.setHintTextColor(hint); view.setTextSize(17); view.setTypeface(sans);
         view.setBackground(shape(onWash ? paper : wash, 16, false)); view.setPadding(dp(16), dp(13), dp(16), dp(13)); caret(view); return view;
     }
+    /**
+     * A search field (finding an app): the field with the ink magnifier at its start and a hairline rule edge, so it
+     * reads as something to type into rather than a tonal pill. Single line, Search on the keyboard.
+     */
+    EditText search(String hintText) {
+        EditText view = field(hintText, false); view.setSingleLine(true);
+        view.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); view.setTypeface(sans);
+        view.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH); view.setContentDescription(hintText);
+        GradientDrawable face = shape(wash, 16, false); face.setStroke(dp(1), rule); view.setBackground(face);
+        Drawable lens = context.getDrawable(R.drawable.ic_search).mutate(); lens.setTint(accent); lens.setBounds(0, 0, dp(20), dp(20));
+        view.setCompoundDrawablesRelative(lens, null, null, null); view.setCompoundDrawablePadding(dp(10)); view.setPaddingRelative(dp(14), dp(13), dp(16), dp(13));
+        return view;
+    }
     void caret(EditText view) {
         GradientDrawable c = new GradientDrawable(); c.setColor(accent); c.setSize(dp(2), dp(1)); view.setTextCursorDrawable(c);
         view.setHighlightColor(alpha(accent, 0.25f));

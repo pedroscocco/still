@@ -47,17 +47,22 @@ def open_report():
         shake(); time.sleep(1.5)
         if any(n.get('content-desc', '').startswith('Kind:') for n in ui.tree().iter('node')): return
     raise AssertionError('Shake did not open the report screen')
+def keyboard():
+    try: return 'mInputShown=true' in ui.run('shell', 'dumpsys', 'input_method')
+    except subprocess.CalledProcessError: return None  # A busy emulator's dumpsys sometimes fails; ask again.
+def keyboard_is(up, what): wait(lambda: keyboard() == up, what, 8)
 def new_report(before, kind):
     return wait(lambda: next((r for r in api('/v1/reports')['reports'] if r['id'] not in before and r['kind'] == kind), None), 'report upload')
 
 before = {r['id'] for r in api('/v1/reports')['reports']}
 open_report()
+keyboard_is(True, 'the keyboard to rise with the report page')
 assert not any(n.get('content-desc') == 'Screenshot. Tap to mark it.' for n in ui.tree().iter('node')), 'the screenshot should start off'
 ui.tap('Kind: Bug. Change'); time.sleep(0.5); ui.tap('Request'); time.sleep(0.5)
-ui.tap('Add screenshot'); time.sleep(0.5); ui.tap('Screenshot. Tap to mark it.'); time.sleep(0.8); ui.tap('Circle')
+ui.tap('Add screenshot'); time.sleep(0.5); ui.tap('Screenshot. Tap to mark it.'); time.sleep(0.8); keyboard_is(False, 'the keyboard to stay down while marking'); ui.tap('Circle')
 x1, y1, x2, y2 = bounds('Screenshot. Draw to mark it.')
 ui.run('shell', 'input', 'swipe', str(x1+(x2-x1)//4), str(y1+(y2-y1)//4), str(x1+(x2-x1)//2), str(y1+(y2-y1)//2), '400')
-ui.tap('Done'); time.sleep(0.8)
+ui.tap('Done'); time.sleep(0.8); keyboard_is(True, 'the keyboard to return with the note')
 ui.tap('What happened, or what should change?'); time.sleep(2); type_slowly('Smoke test: make the app list larger'); time.sleep(2); ui.run('shell', 'input', 'keyevent', '4')
 ui.tap('Send')
 report = new_report(before, 'request')
@@ -68,7 +73,7 @@ assert any(e['name'] == 'settings' and e['kind'] == 'screen' for e in full['even
 assert 'Still' in full['log'], 'own logcat missing'
 
 # Without a screenshot (the default): the note alone.
-time.sleep(2); open_report()
+time.sleep(2); open_report(); keyboard_is(True, 'the keyboard to rise again')
 ui.tap('What happened, or what should change?'); time.sleep(2); type_slowly('Smoke test: words only'); time.sleep(2); ui.run('shell', 'input', 'keyevent', '4')
 ui.tap('Send')
 plain = api('/v1/reports/'+new_report(before | {report['id']}, 'bug')['id'])
@@ -80,5 +85,5 @@ ui.run('shell', 'am', 'force-stop', app); time.sleep(1)
 ui.run('shell', 'am', 'start', '-n', app+'/dev.still.launcher.MainActivity')
 crash = wait(lambda: next((r for r in api('/v1/reports')['reports'] if r['kind'] == 'crash' and r['id'] not in before), None), 'crash upload', 30)
 assert api('/v1/reports/'+crash['id'])['events'][0]['stack'], 'crash stack missing'
-print('PASS: shake opened report; markup + note uploaded with screenshot/trail/logs; a note alone uploaded without images; forced crash reported after relaunch.')
+print('PASS: shake opened report with the keyboard up (down while marking, back after Done); markup + note uploaded with screenshot/trail/logs; a note alone uploaded without images; forced crash reported after relaunch.')
 print('Report', report['id'], 'plain', plain['id'], 'crash', crash['id'])

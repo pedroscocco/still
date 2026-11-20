@@ -29,7 +29,7 @@ final class ReportDialog extends Dialog {
     private final Ink ink; private String kind = "bug"; private boolean includeShot = false, expanded = false;
     private LinearLayout root, writing, marking, tray; private FrameLayout thumb; private TextView trayNote; private Button kindChip; private ImageButton shotToggle;
     private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private Listen listen; private boolean transcribing; private Runnable tidying; private Motion.Listening rings; private android.animation.ValueAnimator breath;
-    private String dictatedBefore = ""; private final android.window.OnBackInvokedCallback foldBack = this::fold;
+    private String dictatedBefore = ""; private boolean keyboardOnce; private final android.window.OnBackInvokedCallback foldBack = this::fold;
 
     /** {@code offerDownload} is the assistant's speech-model prompt; MainActivity forwards download progress and the mic permission result. */
     ReportDialog(Activity activity, Bitmap shot, String page, Consumer<String> toast, Runnable offerDownload) {
@@ -50,7 +50,7 @@ final class ReportDialog extends Dialog {
     @Override protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         Context c = getContext(); Window window = getWindow();
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN); window.setStatusBarColor(ink.paper); window.setNavigationBarColor(ink.paper);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE); // The keyboard is raised by hand (showKeyboard), so dictation and marking can keep it down. window.setStatusBarColor(ink.paper); window.setNavigationBarColor(ink.paper);
         root = new LinearLayout(c); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(ink.paper); root.setClipChildren(false); root.setClipToPadding(false);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
@@ -124,7 +124,23 @@ final class ReportDialog extends Dialog {
             tools.setPadding(0, dp(10), 0, 0); marking.addView(tools);
         }
         root.addView(marking, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root); root.requestApplyInsets(); note.requestFocus(); // The words come first (the keyboard waits for a tap).
+        setContentView(root); root.requestApplyInsets(); note.requestFocus(); // The words come first: the keyboard rises once the window has focus (onWindowFocusChanged).
+    }
+
+    /**
+     * The keyboard comes up with the page, once: the first time the dialog's window gains focus (a shake or the report
+     * button, from any screen). Later focus changes (the mic permission, the speech-model offer) leave it alone.
+     */
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && !keyboardOnce) { keyboardOnce = true; showKeyboard(); }
+    }
+    /** Focuses the note and raises the keyboard, unless the screenshot is open for marking or dictation is running. */
+    private void showKeyboard() {
+        if (expanded || recorder != null || transcribing || !note.isEnabled()) return;
+        note.requestFocus(); note.setSelection(note.length());
+        WindowInsetsController insets = getWindow().getInsetsController(); if (insets != null) insets.show(WindowInsets.Type.ime());
+        Diagnostics.action("report_keyboard", "shown");
     }
 
     // ---- Kind: one chip with the current kind; tapping it shows the four as a small segmented choice above it. ----
@@ -173,6 +189,7 @@ final class ReportDialog extends Dialog {
         if (!expanded) return;
         expanded = false; getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(foldBack);
         ease(); placeThumb(); paintTray(); marking.setVisibility(View.GONE); writing.setVisibility(View.VISIBLE);
+        note.post(this::showKeyboard); // Back to the words: the keyboard returns with them.
     }
 
     // ---- Dictation: tap to start, tap to stop. Words land in the note phrase by phrase as you speak (as on home), the screen stays on, and it runs up to ten minutes. ----
