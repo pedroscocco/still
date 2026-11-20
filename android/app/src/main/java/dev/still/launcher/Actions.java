@@ -56,14 +56,6 @@ final class Actions {
         apps.sort(Comparator.comparing(App::label, String.CASE_INSENSITIVE_ORDER)); return apps;
     }
 
-    /** Apps whose name starts with (then contains) the typed text: instant, offline, no model involved. */
-    static List<App> match(List<App> apps, String text, int limit) {
-        String q = text.trim().toLowerCase(Locale.ROOT); List<App> out = new ArrayList<>(); if (q.isEmpty()) return out;
-        for (App a : apps) if (a.label.toLowerCase(Locale.ROOT).startsWith(q)) out.add(a);
-        for (App a : apps) if (out.size() < limit * 2 && !out.contains(a) && a.label.toLowerCase(Locale.ROOT).contains(q)) out.add(a);
-        return out.subList(0, Math.min(limit, out.size()));
-    }
-
     static String catalog(List<App> apps) {
         StringBuilder hints = new StringBuilder(), list = new StringBuilder(); Set<String> packages = new HashSet<>();
         for (App a : apps) { list.append(a.label).append(": ").append(a.packageName).append('\n'); packages.add(a.packageName); }

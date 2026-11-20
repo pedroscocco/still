@@ -368,6 +368,7 @@ public class MainActivity extends Activity {
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)}); input.setText(draft); input.setSelection(input.length());
         input.setOnEditorActionListener((v, action, event) -> { submit(); return true; });
         root.addView(input);
+        List<String> recentApps = AppMatch.recent(this); // Read once per composer, not per keystroke.
         LinearLayout suggestions = new LinearLayout(this); suggestions.setOrientation(LinearLayout.VERTICAL); root.addView(suggestions);
         status = text("", 15, ink.soft); root.addView(status);
         input.addTextChangedListener(new TextWatcher() {
@@ -375,8 +376,8 @@ public class MainActivity extends Activity {
             public void afterTextChanged(Editable e) {
                 updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
                 suggestions.removeAllViews();
-                for (Actions.App app : Actions.match(apps, e.toString(), 3)) {
-                    Button row = ink.pill("Open " + app.label(), false, () -> launch(app)); row.setMinHeight(dp(48)); row.setMinimumHeight(dp(48));
+                for (Actions.App app : AppMatch.match(apps, e.toString(), 3, recentApps)) { // Names only; tapping opens it through the block gate like the app list.
+                    Button row = ink.pill(app.label(), false, () -> launch(app)); row.setMinHeight(dp(48)); row.setMinimumHeight(dp(48)); row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48)); lp.topMargin = dp(8); suggestions.addView(row, lp);
                 }
             }
@@ -410,7 +411,7 @@ public class MainActivity extends Activity {
     private void launch(Actions.App app) { launch(app, null); }
     /** {@code opened} runs only if the app really opens (not while its block screen shows instead). */
     private void launch(Actions.App app, Runnable opened) { blocked(Blocks.gate(this, app.packageName(), () -> { // A blocked app shows the block screen instead.
-        Diagnostics.action("launch_app", app.packageName()); if (opened != null) opened.run(); forget();
+        Diagnostics.action("launch_app", app.packageName()); AppMatch.opened(this, app.packageName()); if (opened != null) opened.run(); forget();
         try { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(ComponentName.unflattenFromString(app.component())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); home(); }
         catch (Exception e) { actedAt = 0; Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
     })); }
