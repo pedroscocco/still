@@ -51,10 +51,10 @@ final class Listen {
                 scan();
                 int length = recorder.length(), cut = cutter.cut(length);
                 if (cut >= 0) { phrase(cut); lastGuess = System.currentTimeMillis(); }
-                else if (cutter.voiced && System.currentTimeMillis() - lastGuess >= GUESS_MS) {
+                else if (cutter.speech() && System.currentTimeMillis() - lastGuess >= GUESS_MS) {
                     lastGuess = System.currentTimeMillis(); publish(Dictation.transcribe(context, recorder.samples(cutter.start, length), false));
                 }
-                recorder.forget(forgettable(cutter, heard.length() > 0, recorder.length()));
+                recorder.forget(forgettable(cutter));
                 if (!full && recorder.full()) { full = true; post(ui::full); }
                 try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { break; }
             }
@@ -67,13 +67,12 @@ final class Listen {
         if (failure == null) {
             try {
                 scan(); int length = recorder.length();
-                // The last phrase. If nothing ever sounded like speech but something was there (a quiet microphone), try the whole recording once.
-                if (cutter.voiced || length - cutter.start > Dictation.RATE / 2) phrase(length);
-                if (heard.length() == 0 && cutter.start > 0 && cutter.loudest >= Cutter.VOICE / 4) heard.append(Dictation.transcribe(context, recorder.samples(0, length), false).trim());
+                // The last phrase, if it has voice in it. Quiet is never transcribed: given near-silence the model invents words.
+                if (cutter.voiced) phrase(length);
                 raw = heard.toString().trim();
             } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); }
         }
-        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars", recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length()));
+        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars, voice %.1f s, peak %.3f", recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length(), cutter.voicedTotal / 10f, cutter.loudest));
         String result = raw; Done done = finishing; post(() -> done.done(result));
     }
 
@@ -81,14 +80,13 @@ final class Listen {
     private void scan() {
         int length = recorder.length();
         while (cutter.scanned + Cutter.CHUNK <= length) {
-            float[] chunk = recorder.samples(cutter.scanned, cutter.scanned + Cutter.CHUNK); double sum = 0;
-            for (float v : chunk) sum += v * (double) v;
-            cutter.chunk((float) Math.min(1, Math.sqrt(sum / chunk.length) * 32768 / 6000), cutter.scanned + Cutter.CHUNK);
+            float[] chunk = recorder.samples(cutter.scanned, cutter.scanned + Cutter.CHUNK);
+            cutter.chunk(Speech.level(chunk, 0, chunk.length), cutter.scanned + Cutter.CHUNK);
         }
     }
-    /** Transcribes the phrase up to {@code at} and keeps it. */
+    /** Transcribes the phrase up to {@code at} and keeps it; a phrase with too little voice (a tap, a cough) is dropped unheard. */
     private void phrase(int at) {
-        String text = Dictation.transcribe(context, recorder.samples(cutter.start, at), false).trim();
+        String text = cutter.speech() ? Dictation.transcribe(context, recorder.samples(cutter.start, at), false).trim() : "";
         cutter.cutAt(at); if (!text.isEmpty()) { if (heard.length() > 0) heard.append(' '); heard.append(text); }
         publish("");
     }
@@ -99,15 +97,27 @@ final class Listen {
     private void post(Runnable r) { main.post(() -> { if (!cancelled) r.run(); }); }
 
     /**
-     * Audio before this is done with: phrases already transcribed, and quiet already scanned. While nothing has been
-     * heard, the last {@link #UNHEARD_KEPT} stays for the one try at a quiet microphone at the end. So a long recording
-     * holds about one phrase, never the whole of it.
+     * Audio before this is done with: phrases already transcribed, and quiet already scanned (quiet is never
+     * transcribed). So a long recording holds about one phrase, never the whole of it.
      */
-    static int forgettable(Cutter cutter, boolean heardSomething, int length) {
-        int done = Math.min(cutter.start, cutter.scanned);
-        return heardSomething ? done : Math.min(done, length - UNHEARD_KEPT);
+    static int forgettable(Cutter cutter) { return Math.min(cutter.start, cutter.scanned); }
+
+    /**
+     * What the last of a home listen does to the composer that T opened, once it's transcribed. Typed text wins: if
+     * the field is still exactly the words carried over ({@code soFar}), the transcript fills it; if it was edited,
+     * the field is left alone and only words beyond {@code soFar} are offered, never put in.
+     */
+    record Late(String fill, String offer) {
+        static final Late NOTHING = new Late(null, null);
     }
-    static final int UNHEARD_KEPT = Dictation.RATE * 120;
+    static Late late(String soFar, String now, String raw) {
+        if (raw == null || raw.isBlank()) return Late.NOTHING;
+        raw = raw.trim();
+        if (now.equals(soFar)) return raw.equals(soFar) ? Late.NOTHING : new Late(raw, null);
+        if (!raw.startsWith(soFar)) return Late.NOTHING; // The guess at the words you saw changed under you: drop it.
+        String rest = raw.substring(soFar.length()).trim();
+        return rest.isEmpty() ? Late.NOTHING : new Late(null, rest);
+    }
 
     static String join(String a, String b) { return a.isEmpty() ? b : b.isEmpty() ? a : a + " " + b; }
 
@@ -118,13 +128,13 @@ final class Listen {
     static final class Cutter {
         static final int CHUNK = Dictation.RATE / 10, PAUSE = Dictation.RATE * 7 / 10, TAIL = Dictation.RATE / 4, PREROLL = Dictation.RATE * 3 / 10,
             QUIET_KEPT = Dictation.RATE, LONGEST = Dictation.RATE * 14;
-        static final float VOICE = 0.035f; // About -45 dBFS: speech at arm's length, well above a quiet room.
-        int start, lastVoice = -1, scanned; boolean voiced; float loudest;
+        static final float VOICE = Speech.VOICE;
+        int start, lastVoice = -1, scanned, voicedChunks, voicedTotal; boolean voiced; float loudest;
 
         /** One 100 ms chunk's level, ending at sample {@code end}. */
         void chunk(float level, int end) {
             scanned = end; loudest = Math.max(loudest, level);
-            if (level >= VOICE) { voiced = true; lastVoice = end; }
+            if (level >= VOICE) { voiced = true; lastVoice = end; voicedChunks++; voicedTotal++; }
             else if (!voiced && end - start > QUIET_KEPT) start = end - PREROLL; // Quiet before speech: keep only a little of it.
         }
         /** Where to end the phrase now, or -1 to keep listening. */
@@ -133,6 +143,8 @@ final class Listen {
             if (length - lastVoice >= PAUSE) return Math.min(length, lastVoice + TAIL);
             return length - start >= LONGEST ? length : -1;
         }
-        void cutAt(int at) { start = at; voiced = false; lastVoice = -1; }
+        void cutAt(int at) { start = at; voiced = false; lastVoice = -1; voicedChunks = 0; }
+        /** Whether the phrase in progress has enough voice to transcribe ({@link Speech#MIN_CHUNKS}). */
+        boolean speech() { return voicedChunks >= Speech.MIN_CHUNKS; }
     }
 }

@@ -24,6 +24,11 @@ import java.util.concurrent.Executor;
  * app list does (through the block gate); holding one opens Settings › Shortcuts. With no shortcuts yet it explains how
  * to add some.
  *
+ * <p>Above the shortcuts sits a small find field (report b311c0c6: typing a few letters to open an app took listening
+ * and then T). It isn't focused when the sheet opens, so the shortcuts stay one tap away; tapping it brings up the
+ * keyboard, and as you type the shortcuts give way to the matching apps from everything installed ({@link AppMatch},
+ * recently opened first), each opened through the same block gate. Go opens the first.
+ *
  * <p>The swipe is watched from {@link Activity#dispatchTouchEvent} before home's own views see it: until the finger has
  * clearly travelled upward nothing is taken, so taps, the pebble, the long-press for Settings and touches on the water
  * behave as before; once it has, they get a cancel and the sheet follows the finger. Touches that start in the system's
@@ -42,7 +47,9 @@ final class ShortcutSheet {
     private static final int SHORTCUTS_ACTION = View.generateViewId();
     private final Activity activity; private final Ink ink; private final Host host; private final Executor worker;
     private final int slop;
+    private static final int MATCHES = 5;
     private Overlay overlay; private View dim; private LinearLayout sheet; private OnBackInvokedCallback back;
+    private EditText find; private LinearLayout grid, matches; private int barsBottom;
     private boolean closing;
     // The swipe up from home.
     private boolean tracking, dragging; private float downX, downY; private VelocityTracker velocity;
@@ -112,6 +119,7 @@ final class ShortcutSheet {
     /** Puts it away at once, with no motion (a shortcut opening, or the page changing). */
     void closeNow() {
         if (overlay == null) return; Overlay o = overlay; overlay = null; sheet = null; dim = null;
+        if (find != null && find.hasFocus()) activity.getWindow().getInsetsController().hide(WindowInsets.Type.ime()); find = null; grid = null; matches = null;
         if (back != null) { activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(back); back = null; }
         if (o.getParent() instanceof ViewGroup p) p.removeView(o);
     }
@@ -129,11 +137,17 @@ final class ShortcutSheet {
         sheet = new LinearLayout(c); sheet.setOrientation(LinearLayout.VERTICAL); sheet.setClickable(true); sheet.setAccessibilityPaneTitle("Shortcuts");
         GradientDrawable bg = new GradientDrawable(); bg.setColor(ink.sheet); float r = ink.dp(32); bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); sheet.setBackground(bg);
         WindowInsets wi = content.getRootWindowInsets(); Insets bars = wi == null ? Insets.NONE : wi.getInsets(WindowInsets.Type.systemBars());
-        sheet.setPadding(ink.dp(24) + bars.left, ink.dp(10), ink.dp(24) + bars.right, ink.dp(18) + bars.bottom);
+        barsBottom = bars.bottom; sheet.setPadding(ink.dp(24) + bars.left, ink.dp(10), ink.dp(24) + bars.right, ink.dp(18) + bars.bottom);
         View handle = new View(c); handle.setBackground(ink.shape(ink.rule, 3, false)); handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ink.dp(36), ink.dp(5)); hl.gravity = Gravity.CENTER_HORIZONTAL; hl.bottomMargin = ink.dp(18); sheet.addView(handle, hl);
-        fill(sheet);
+        findField(sheet);
+        grid = new LinearLayout(c); grid.setOrientation(LinearLayout.VERTICAL); grid.setClipChildren(false); grid.setClipToPadding(false); fill(grid); sheet.addView(grid);
+        matches = new LinearLayout(c); matches.setOrientation(LinearLayout.VERTICAL); matches.setVisibility(View.GONE); sheet.addView(matches);
         overlay.addView(sheet, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        overlay.setOnApplyWindowInsetsListener((v, insets) -> { // The keyboard, once you tap the find field: the sheet sits on it.
+            LinearLayout s = sheet; if (s != null) { int ime = insets.getInsets(WindowInsets.Type.ime()).bottom; s.setPadding(s.getPaddingLeft(), s.getPaddingTop(), s.getPaddingRight(), ink.dp(18) + Math.max(barsBottom, ime)); }
+            return insets;
+        });
         overlay.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() { // A new page replaced home under it.
             public void onViewAttachedToWindow(View v) {}
             public void onViewDetachedFromWindow(View v) { if (overlay == v) closeNow(); }
@@ -162,7 +176,7 @@ final class ShortcutSheet {
         if (sheet == null) return; sheet.animate().cancel(); dim.animate().cancel();
         if (!Motion.on()) { sheet.setTranslationY(0); dim.setAlpha(dimMax()); }
         else { sheet.animate().translationY(0).setDuration(320).setInterpolator(Motion.SETTLE).start(); dim.animate().alpha(dimMax()).setDuration(320).start(); }
-        sheet.post(() -> { if (sheet != null && sheet.getChildCount() > 1) sheet.getChildAt(1).sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED); });
+        sheet.post(() -> { if (grid != null && grid.getChildCount() > 0) grid.getChildAt(0).sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED); });
     }
 
     /** Slides away, a little quicker than it came. */
@@ -173,6 +187,39 @@ final class ShortcutSheet {
         d.animate().alpha(0).setDuration(220).start();
         s.animate().translationY(height()).setDuration(220).setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f)).withEndAction(() -> { closing = false; if (sheet == s) closeNow(); }).start();
     }
+
+    /** "Find an app": not focused on open; typing swaps the shortcuts for the matching apps. */
+    private void findField(LinearLayout into) {
+        Context c = activity; List<String> recent = AppMatch.recent(c); // Read once per sheet, not per keystroke.
+        find = ink.search("Find an app"); find.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        find.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int n) {} public void onTextChanged(CharSequence s, int a, int b, int n) {}
+            public void afterTextChanged(android.text.Editable e) { showMatches(AppMatch.match(host.apps(), e.toString(), MATCHES, recent), e.toString()); }
+        });
+        find.setOnEditorActionListener((v, action, event) -> {
+            List<Actions.App> found = AppMatch.match(host.apps(), v.getText().toString(), 1, recent);
+            if (!found.isEmpty()) open(found.get(0), "go"); return true;
+        });
+        find.setOnFocusChangeListener((v, focused) -> { if (focused) Diagnostics.action("shortcuts_find", ""); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = ink.dp(14); into.addView(find, lp);
+    }
+
+    /** While there's text: up to {@link #MATCHES} apps by name in place of the shortcuts (blocked ones quieter), or a quiet line. */
+    private void showMatches(List<Actions.App> found, String text) {
+        if (grid == null || matches == null) return; boolean typing = !text.isBlank();
+        grid.setVisibility(typing ? View.GONE : View.VISIBLE); matches.setVisibility(typing ? View.VISIBLE : View.GONE); matches.removeAllViews();
+        if (!typing) return;
+        if (found.isEmpty()) { TextView none = ink.text("No app by that name.", 17, ink.soft, ink.sans); none.setMinHeight(ink.dp(56)); none.setGravity(Gravity.CENTER_VERTICAL); matches.addView(none); return; }
+        Blocks blocks = Blocks.get(activity);
+        for (Actions.App app : found) {
+            boolean quiet = blocks.isLockedNow(app.packageName()) && !BlockWatch.never(activity, app.packageName());
+            TextView row = ink.text(app.label(), 22, quiet ? ink.soft : ink.ink, ink.casual); row.setMinHeight(ink.dp(52)); row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setSingleLine(true); row.setEllipsize(TextUtils.TruncateAt.END); row.setContentDescription(quiet ? app.label() + ", blocked" : app.label());
+            row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Ink.alpha(ink.night ? ink.paper : ink.ink, 0.14f)), null, ink.shape(Color.WHITE, 12, false))); row.setOnClickListener(v -> open(app, "tap"));
+            matches.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+    private void open(Actions.App app, String how) { Diagnostics.action("shortcuts_find_open", how); closeNow(); host.launch(app); }
 
     /** The shortcuts, four to a row, or the hint when there are none. */
     private void fill(LinearLayout into) {

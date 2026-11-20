@@ -38,12 +38,12 @@ public class LongDictationTest {
         for (int i = 0; i < 20; i++) { at += C; cutter.chunk(0.3f, at); }
         for (int i = 0; i < 8; i++) { at += C; cutter.chunk(0.005f, at); }
         cutter.cutAt(cutter.cut(at));
-        assertEquals(cutter.start, Listen.forgettable(cutter, true, at));
-        assertTrue("keeps quiet audio for the last try while nothing is heard", Listen.forgettable(cutter, false, at) <= 0);
-        assertEquals(at + 300 * S - Listen.UNHEARD_KEPT, Listen.forgettable(farAlong(cutter, at), false, at + 300 * S));
+        assertEquals(cutter.start, Listen.forgettable(cutter));
+        at = feed(cutter, at, 3000); // Five minutes of quiet after it: never transcribed, so not kept either.
+        assertTrue("quiet is let go", at - Listen.forgettable(cutter) <= Listen.Cutter.QUIET_KEPT + C);
     }
-    private static Listen.Cutter farAlong(Listen.Cutter cutter, int at) {
-        for (int i = 0; i < 3000; i++) { at += C; cutter.chunk(0.005f, at); } cutter.voiced = false; return cutter;
+    private static int feed(Listen.Cutter cutter, int at, int quietChunks) {
+        for (int i = 0; i < quietChunks; i++) { at += C; cutter.chunk(0.005f, at); } return at;
     }
 
     @Test public void cleanupWaitsLongerForLongText() {
