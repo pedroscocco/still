@@ -18,7 +18,7 @@ final class Listen {
         void ready();
         /** Everything heard so far (finished phrases, then the guess at the one in progress). */
         void words(String text);
-        /** Two minutes: the recorder stopped by itself. */
+        /** The recorder reached its limit and stopped by itself. */
         void full();
     }
     interface Done { void done(String raw); } // null if transcription failed
@@ -52,6 +52,7 @@ final class Listen {
                 else if (cutter.voiced && System.currentTimeMillis() - lastGuess >= GUESS_MS) {
                     lastGuess = System.currentTimeMillis(); publish(Dictation.transcribe(context, recorder.samples(cutter.start, length), false));
                 }
+                recorder.forget(forgettable(cutter, heard.length() > 0, recorder.length()));
                 if (!full && recorder.full()) { full = true; post(ui::full); }
                 try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { break; }
             }
@@ -94,6 +95,17 @@ final class Listen {
         post(() -> ui.words(text));
     }
     private void post(Runnable r) { main.post(() -> { if (!cancelled) r.run(); }); }
+
+    /**
+     * Audio before this is done with: phrases already transcribed, and quiet already scanned. While nothing has been
+     * heard, the last {@link #UNHEARD_KEPT} stays for the one try at a quiet microphone at the end. So a long recording
+     * holds about one phrase, never the whole of it.
+     */
+    static int forgettable(Cutter cutter, boolean heardSomething, int length) {
+        int done = Math.min(cutter.start, cutter.scanned);
+        return heardSomething ? done : Math.min(done, length - UNHEARD_KEPT);
+    }
+    static final int UNHEARD_KEPT = Dictation.RATE * 120;
 
     static String join(String a, String b) { return a.isEmpty() ? b : b.isEmpty() ? a : a + " " + b; }
 

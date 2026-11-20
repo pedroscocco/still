@@ -33,7 +33,11 @@ final class Dictation {
         {"encoder.int8.onnx", "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479", "652282294"},
     };
     static final long TOTAL_BYTES = 670_576_784L;
-    static final int RATE = 16000; private static final int MAX_SECONDS = 120;
+    static final int RATE = 16000;
+    /** The default recording limit (the composer and dictate-anywhere transcribe the whole clip at once). */
+    static final int MAX_SECONDS = 120;
+    /** The report's limit: it transcribes phrase by phrase ({@link Listen}), so a long account fits. */
+    static final int LONG_SECONDS = 600;
 
     interface Progress { void update(long done, long total); void finished(String error); }
     private static volatile boolean downloading; private static volatile long downloaded;
@@ -132,7 +136,7 @@ final class Dictation {
 
     /**
      * Optional LLM clean-up of a transcript (see {@link Cleanup}): calls {@code done} once on the main thread with the
-     * cleaned text, or the raw transcript when it's off, signed out, slow (~3 s) or failing. Returns a canceller.
+     * cleaned text, or the raw transcript when it's off, signed out, slow (3 s, longer for long text; see Cleanup.budget) or failing. Returns a canceller.
      */
     static Runnable cleanUp(Context c, String raw, String fieldBefore, Cleanup.Done done) { return Cleanup.run(c, raw, fieldBefore, done); }
 
@@ -148,29 +152,36 @@ final class Dictation {
         throw new Exception("Not a WAV file.");
     }
 
-    /** Records 16 kHz mono until stopped (or two minutes), reporting a 0–1 level for the button. */
+    /**
+     * Records 16 kHz mono until stopped (or {@link #MAX_SECONDS} by default), reporting a 0–1 level for the button. Sample
+     * positions count from the start of the recording; a caller that transcribes as it goes ({@link Listen}) can
+     * {@link #forget} what it's done with, so a long recording holds only the phrase in progress.
+     */
     static final class Recorder {
         interface Level { void level(float value); }
-        private final AudioRecord record; private final Thread thread; private volatile boolean running = true;
-        private short[] audio = new short[RATE * 10]; private volatile int length;
+        private final AudioRecord record; private final Thread thread; private volatile boolean running = true; private final int max;
+        private final Buffer audio = new Buffer();
+        Recorder(Level level) { this(MAX_SECONDS, level); }
         @SuppressLint("MissingPermission") // Callers check RECORD_AUDIO first.
-        Recorder(Level level) {
+        Recorder(int maxSeconds, Level level) {
+            max = RATE * maxSeconds;
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
             if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); throw new IllegalStateException("Microphone unavailable."); }
             record.startRecording();
             thread = new Thread(() -> {
                 short[] chunk = new short[RATE / 10];
-                while (running && length < RATE * MAX_SECONDS) { int n = record.read(chunk, 0, chunk.length); if (n > 0) add(chunk, n, level); }
+                while (running && audio.length() < max) { int n = record.read(chunk, 0, chunk.length); if (n > 0) add(chunk, n, level); }
             }, "still-recorder");
             thread.start();
         }
+        Recorder(float[] samples, Level level) { this(samples, MAX_SECONDS, level); }
         /** Debug builds only: plays {@code samples} in as if spoken into the microphone, in real time, then silence. */
-        Recorder(float[] samples, Level level) {
-            record = null;
+        Recorder(float[] samples, int maxSeconds, Level level) {
+            record = null; max = RATE * maxSeconds;
             thread = new Thread(() -> {
                 short[] chunk = new short[RATE / 10]; int at = 0;
-                while (running && length < RATE * MAX_SECONDS) {
+                while (running && audio.length() < max) {
                     for (int i = 0; i < chunk.length; i++, at++) chunk[i] = at < samples.length ? (short) Math.max(-32768, Math.min(32767, samples[at] * 32768)) : 0;
                     add(chunk, chunk.length, level); try { Thread.sleep(100); } catch (InterruptedException e) { return; }
                 }
@@ -178,23 +189,44 @@ final class Dictation {
             thread.start();
         }
         private void add(short[] chunk, int n, Level level) {
-            synchronized (this) { if (length + n > audio.length) audio = java.util.Arrays.copyOf(audio, audio.length * 2); System.arraycopy(chunk, 0, audio, length, n); length += n; }
+            audio.add(chunk, n);
             double sum = 0; for (int i = 0; i < n; i++) sum += chunk[i] * (double) chunk[i];
             level.level((float) Math.min(1, Math.sqrt(sum / n) / 6000));
         }
-        /** Samples recorded so far (16 kHz). */
-        int length() { return length; }
-        /** Whether it stopped by itself at the two-minute limit. */
-        boolean full() { return length >= RATE * MAX_SECONDS; }
-        /** A copy of samples [from, to) as floats, while recording goes on. */
-        synchronized float[] samples(int from, int to) {
-            from = Math.max(0, Math.min(from, length)); to = Math.max(from, Math.min(to, length));
-            float[] out = new float[to - from]; for (int i = 0; i < out.length; i++) out[i] = audio[from + i] / 32768f; return out;
-        }
+        /** Samples recorded so far (16 kHz), including any forgotten. */
+        int length() { return audio.length(); }
+        /** Whether it stopped by itself at its limit. */
+        boolean full() { return audio.length() >= max; }
+        /** A copy of samples [from, to) as floats, while recording goes on (forgotten ones are left out). */
+        float[] samples(int from, int to) { return audio.samples(from, to); }
+        /** Drops the samples before {@code before}; they're no longer needed. */
+        void forget(int before) { audio.forget(before); }
         float[] stop() {
             running = false; try { thread.join(1000); } catch (InterruptedException ignored) {}
             if (record != null) { record.stop(); record.release(); }
-            return samples(0, length);
+            return samples(0, length());
+        }
+    }
+
+    /** Recorded audio, addressed by position since the start; the start can be dropped. Pure, for tests. */
+    static final class Buffer {
+        private short[] audio = new short[RATE * 10]; private volatile int length; private int first; // audio[0] is sample `first`.
+        synchronized void add(short[] chunk, int n) {
+            int held = length - first;
+            if (held + n > audio.length) audio = java.util.Arrays.copyOf(audio, Math.max(audio.length * 2, held + n));
+            System.arraycopy(chunk, 0, audio, held, n); length += n;
+        }
+        int length() { return length; }
+        /** The first sample still held. */
+        synchronized int first() { return first; }
+        synchronized float[] samples(int from, int to) {
+            from = Math.max(first, Math.min(from, length)); to = Math.max(from, Math.min(to, length));
+            float[] out = new float[to - from]; for (int i = 0; i < out.length; i++) out[i] = audio[from - first + i] / 32768f; return out;
+        }
+        synchronized void forget(int before) {
+            int drop = Math.min(before, length) - first; if (drop <= 0) return;
+            int held = length - first - drop; System.arraycopy(audio, drop, audio, 0, held); first += drop;
+            if (audio.length > RATE * 20 && held < audio.length / 4) audio = java.util.Arrays.copyOf(audio, Math.max(RATE * 10, held * 2)); // Give back what a long phrase grew.
         }
     }
 }

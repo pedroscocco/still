@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * The optional clean-up pass after on-device transcription, Wispr Flow style: a small, fast ChatGPT model fixes
  * misheard words and names, punctuation, filler words and spoken self-corrections without changing the meaning.
  * Only text is sent (never audio): the transcript, the text already in the field around it, and the user's
- * vocabulary list. Any error, a slow answer (over {@link #BUDGET_MS}), being signed out, or a suspicious result
+ * vocabulary list. Any error, a slow answer (over {@link #budget}), being signed out, or a suspicious result
  * gives back the raw transcript instead. The result is text to insert, never a command.
  *
  * <p>Callers show the raw transcript right away, call {@link #run}, and swap in the cleaned text if the field
@@ -23,14 +23,15 @@ import java.util.concurrent.atomic.AtomicReference;
 final class Cleanup {
     /** The fastest model on the ChatGPT Codex endpoint that cleans reliably (~1.4 s total vs ~2 s for gpt-6.1-terra). */
     static final String MODEL = "gpt-6-luna", EFFORT = "low";
-    static final long BUDGET_MS = 3000;
+    static final long BUDGET_MS = 3000, BUDGET_PER_CHAR_MS = 4, LONGEST_BUDGET_MS = 25_000;
     static final String PREF_ON = "dictationCleanup", PREF_VOCABULARY = "dictationVocabulary";
     static final int MAX_VOCABULARY = 600, MAX_FIELD = 1000;
 
     /** Called exactly once, on the main thread. {@code cleaned} is false when {@code text} is the raw transcript. */
     interface Done { void done(String text, boolean cleaned); }
 
-    private static final Handler main = new Handler(Looper.getMainLooper());
+    /** The main thread, created on first use so the pure helpers here run in unit tests. */
+    private static final class Main { static final Handler HANDLER = new Handler(Looper.getMainLooper()); }
 
     private static android.content.SharedPreferences prefs(Context c) { return c.getSharedPreferences("still", 0); }
     /** The Settings toggle (on by default). */
@@ -74,27 +75,33 @@ final class Cleanup {
         return text;
     }
 
+    /**
+     * How long to wait for the cleaned text: 3 s for a sentence, more for a long dictation, since the model writes the
+     * whole transcript back (a streamed ~1,800-character, two-minute account takes ~6 s), capped at 25 s.
+     */
+    static long budget(int chars) { return Math.min(LONGEST_BUDGET_MS, BUDGET_MS + Math.max(0, chars - 200) * BUDGET_PER_CHAR_MS); }
+
     /** {@link #run(Context, String, String, String, Done)} with only the text before the insertion point. */
     static Runnable run(Context context, String raw, String fieldBefore, Done done) { return run(context, raw, fieldBefore, "", done); }
 
     /**
      * Cleans {@code raw} (a transcript about to go between {@code fieldBefore} and {@code fieldAfter}) and calls
-     * {@code done} once on the main thread, within about {@link #BUDGET_MS}. Returns a canceller: after it runs,
+     * {@code done} once on the main thread, within about {@link #budget}. Returns a canceller: after it runs,
      * {@code done} is never called. Safe to call from any thread; works without an Activity (e.g. a service).
      */
     static Runnable run(Context context, String raw, String fieldBefore, String fieldAfter, Done done) {
         Context c = context.getApplicationContext();
         AtomicBoolean finished = new AtomicBoolean(); AtomicReference<HttpURLConnection> connection = new AtomicReference<>();
-        long started = System.currentTimeMillis();
-        java.util.function.BiConsumer<String, Boolean> finish = (text, cleaned) -> { if (finished.compareAndSet(false, true)) main.post(() -> done.done(text, cleaned)); };
+        long started = System.currentTimeMillis(), budget = budget(raw == null ? 0 : raw.length());
+        java.util.function.BiConsumer<String, Boolean> finish = (text, cleaned) -> { if (finished.compareAndSet(false, true)) Main.HANDLER.post(() -> done.done(text, cleaned)); };
         Runnable timeout = () -> {
             if (finished.get()) return;
-            Diagnostics.action("dictation_cleanup", "timeout " + BUDGET_MS + " ms, " + raw.length() + " chars");
+            Diagnostics.action("dictation_cleanup", "timeout " + budget + " ms, " + raw.length() + " chars");
             finish.accept(raw, false); HttpURLConnection conn = connection.get(); if (conn != null) new Thread(conn::disconnect, "still-cleanup-cancel").start();
         };
-        Runnable cancel = () -> { if (finished.compareAndSet(false, true)) { main.removeCallbacks(timeout); HttpURLConnection conn = connection.get(); if (conn != null) new Thread(conn::disconnect, "still-cleanup-cancel").start(); } };
+        Runnable cancel = () -> { if (finished.compareAndSet(false, true)) { Main.HANDLER.removeCallbacks(timeout); HttpURLConnection conn = connection.get(); if (conn != null) new Thread(conn::disconnect, "still-cleanup-cancel").start(); } };
         if (raw == null || raw.isBlank()) { finish.accept(raw == null ? "" : raw, false); return cancel; }
-        main.postDelayed(timeout, BUDGET_MS);
+        Main.HANDLER.postDelayed(timeout, budget);
         new Thread(() -> {
             try {
                 if (!switchedOn(c)) { finish.accept(raw, false); return; }
@@ -116,7 +123,7 @@ final class Cleanup {
             } catch (Exception e) {
                 if (!finished.get()) Diagnostics.error("dictation_cleanup", e.getClass().getSimpleName() + " after " + (System.currentTimeMillis() - started) + " ms");
                 finish.accept(raw, false);
-            } finally { main.removeCallbacks(timeout); }
+            } finally { Main.HANDLER.removeCallbacks(timeout); }
         }, "still-cleanup").start();
         return cancel;
     }
