@@ -379,7 +379,7 @@ public class MainActivity extends Activity {
                 updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
                 suggestions.removeAllViews();
                 for (Actions.App app : AppMatch.match(apps, e.toString(), 3, recentApps)) { // Names only; tapping opens it through the block gate like the app list.
-                    Button row = ink.pill(app.label(), false, () -> launch(app)); row.setMinHeight(dp(48)); row.setMinimumHeight(dp(48)); row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    String typed = e.toString().trim(); Button row = ink.pill(app.label(), false, () -> { RequestLog.start(spoken.length() > 0 ? RequestLog.COMPOSER_DICTATED : RequestLog.COMPOSER_TYPED, typed, spoken.toString(), null).opened(app.packageName()); launch(app); }); // Logged like an exact-name open, so suggestion taps show up in `inspect requests`. row.setMinHeight(dp(48)); row.setMinimumHeight(dp(48)); row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48)); lp.topMargin = dp(8); suggestions.addView(row, lp);
                 }
             }
