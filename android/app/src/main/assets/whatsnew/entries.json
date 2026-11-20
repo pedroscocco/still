@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.9.3-typed-app-suggestions",
+      "version": "0.9.3",
+      "date": "2026-11-20",
+      "title": "Apps appear as you type",
+      "points": [
+        "Type a few letters in the composer and up to three matching apps show under it. Tap one to open it.",
+        "A name can match at its start, at any word or in the middle: “castle” finds an app with Castle anywhere in its name.",
+        "Case and accents don’t matter, and apps you opened lately come first.",
+        "Blocked apps still show their block screen."
+      ],
+      "image": "typed-app-suggestions.jpg",
+      "reports": ["084e652f-4315-407d-b8bd-1e766ef5e4fb"]
+    },
+    {
       "id": "0.9.2-talk-on-home",
       "version": "0.9.2",
       "date": "2026-11-18",

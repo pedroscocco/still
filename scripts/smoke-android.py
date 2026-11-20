@@ -69,7 +69,7 @@ def main():
 
         tap('Talk to the assistant'); time.sleep(1); assert has('Dictate'), 'without the speech model, the home button opens the composer, which offers dictation'
         type_text('Cloc')
-        assert 'Open Clock' in texts() and has('Send'), 'app suggestions or send button missing'
+        assert 'Clock' in texts() and has('Send'), 'app suggestions or send button missing'
         type_text('k'); run('shell', 'input', 'keyevent', '66'); time.sleep(3)
         assert 'deskclock' in top(), 'typing an app name should open it without the model: ' + top()
         run('shell', 'input', 'keyevent', '3'); time.sleep(1)

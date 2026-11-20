@@ -215,7 +215,7 @@ Sizes are sp so they follow the system font scale. Base line spacing is 1.12; th
 
 ## Layout
 
-A single column on a wide paper margin: 28dp gutters on every full screen (plus system-bar insets), 20dp in the report dialog, 24dp inside the What's new sheet. Home is sparse: clock, date and weather at the top; empty paper; then the water line (40dp tall, edge to edge past the gutters), and under it the greeting left and the 64dp ink pebble right. The assistant composer puts the input high, app suggestions as tonal pills under it (48dp, 8dp apart), and the talk/send pebble (76dp) centred at the bottom. Answer and retry rows end in a tonal pill left and a link or filled pill right. Settings stacks casual section headings over wash panels (26dp above each heading). Touch targets are 48dp minimum.
+A single column on a wide paper margin: 28dp gutters on every full screen (plus system-bar insets), 20dp in the report dialog, 24dp inside the What's new sheet. Home is sparse: clock, date and weather at the top; empty paper; then the water line (40dp tall, edge to edge past the gutters), and under it the greeting left and the 64dp ink pebble right. The assistant composer puts the input high, app suggestions as tonal pills under it (48dp, 8dp apart, the app’s name only, at most three, gone when nothing matches), and the talk/send pebble (76dp) centred at the bottom. Answer and retry rows end in a tonal pill left and a link or filled pill right. Settings stacks casual section headings over wash panels (26dp above each heading). Touch targets are 48dp minimum.
 
 ## Elevation & Depth
 
@@ -242,7 +242,7 @@ Plain accent text in sans medium 16sp, 48dp tall, a system ripple. For secondary
 
 ### Pills
 - **Filled:** accent fill, on-accent label, 52dp tall, 96dp minimum width, 22dp side padding, lifted. One per screen, for the action that finishes (Done, Got it, Send).
-- **Tonal:** wash fill, accent label, flat. For alternatives (Try something else, Continue in ChatGPT, Open <app> suggestions at 48dp).
+- **Tonal:** wash fill, accent label, flat. For alternatives (Try something else, Continue in ChatGPT, app-name suggestions under the composer at 48dp).
 - **Pressed:** a ripple of the ink (paper at night) at 14%, clipped to the shape.
 
 ### Pebble
