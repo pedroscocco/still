@@ -15,7 +15,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** One request, one outcome: a short answer, or one validated action. There is no conversation. */
 final class Assistant {
-    interface Listener { void text(String soFar); void action(Intent intent, String description); void answered(String text); void failed(String message); }
+    interface Listener {
+        void text(String soFar); void action(Intent intent, String description); void answered(String text); void failed(String message);
+        /** After an action, the stream's end: {@code error} is null if it completed, or why it was cut. Not shown: the action already happened. */
+        default void streamEnded(String error) {}
+    }
 
     private final AtomicReference<HttpURLConnection> connection = new AtomicReference<>();
     private final AtomicBoolean cancelled = new AtomicBoolean();
@@ -55,12 +59,20 @@ final class Assistant {
                         catch (Exception e) { invalid.set(e); Diagnostics.error("assistant_action_invalid", tool + ": " + e.getMessage()); }
                     }
                 }, connection);
-                if (cancelled.get() || acted.get()) return;
+                if (acted.get()) { listener.streamEnded(null); return; }
+                if (cancelled.get()) return;
                 if (answer.length() > 0) listener.answered(answer.toString().trim());
                 else listener.failed(invalid.get() != null ? invalid.get().getMessage() : "No answer came back. Try again.");
-            } catch (Exception e) { if (!cancelled.get()) listener.failed(e.getMessage()); }
+            } catch (Exception e) {
+                // Once the app has opened, Still goes to the background and Android may cut the rest of the stream
+                // ("Software caused connection abort"). The request already did what it was for, so that isn't an error.
+                if (acted.get()) { String why = cause(e); Diagnostics.action("assistant_tail_cut", why); listener.streamEnded(why); }
+                else if (!cancelled.get()) listener.failed(e.getMessage());
+            }
         }, "still-assistant").start();
     }
+
+    private static String cause(Exception e) { Throwable t = e.getCause() != null ? e.getCause() : e; return t.getClass().getSimpleName() + ": " + t.getMessage(); }
 
     static String retryNote(String previous) {
         return previous == null ? "" : "\n\n(Still already tried this request with " + previous + ", and they came straight back, so that was probably not what they meant."

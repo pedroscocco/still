@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     static final long RETURN_WINDOW_MS = 30_000;
     private String actedPrompt, actedDescription, actedLabel; private long actedAt, stoppedAt; // The last action, until Still is back in view.
     private String retryPrompt, retryDescription; private View retryRow; // "Not what you wanted?" on the assistant page.
+    private RequestLog.Entry asking; private final StringBuilder spoken = new StringBuilder(); // The request in flight, and raw transcripts dictated into the composer (see RequestLog).
     // Motion (see Motion and DESIGN.md): the home water line, the listening rings, and the breaths while thinking or transcribing.
     private Ink.WaterLine water; private Motion.Listening rings; private android.animation.ValueAnimator thinking, transcribingBreath; private boolean shown;
     private Habits.Listener habitWatch; // Keeps the page on screen in step with today's habits (see Habits).
@@ -274,21 +275,21 @@ public class MainActivity extends Activity {
             if (!listenSending) return;
             if (raw == null || raw.isEmpty()) { listenSending = false; targets(false); hint(null, false); heardText = ""; notice(raw == null ? "Couldn’t transcribe that." : "Didn’t catch anything."); return; }
             if (!raw.equals(heardText)) { heardText = raw; showHello(tail(raw), ink.ink, false); }
-            if (!Cleanup.enabled(this)) { sendFromHome(raw); return; }
+            if (!Cleanup.enabled(this)) { sendFromHome(raw, raw); return; }
             hint("Tidying up…", true);
             homeTidy = Dictation.cleanUp(this, raw, "", (text, cleaned) -> {
                 homeTidy = null; if (!listenSending) return;
                 if (cleaned && !text.equals(raw)) { heardText = text; showHello(tail(text), ink.ink, false); }
-                sendFromHome(text);
+                sendFromHome(text, raw);
             });
         });
     }
     /** As the composer sends: an exact app name opens it, anything else goes to the assistant, its answer on the answer page. */
-    private void sendFromHome(String prompt) {
+    private void sendFromHome(String prompt, String raw) {
         listenSending = false;
-        if (openByName(prompt)) return;
-        if (!ChatGpt.signedIn(this)) { draft = prompt; assistant(false); ask(prompt, null); return; } // The composer explains signing in, with the words kept.
-        status = homeHint; targets(false); ask(prompt, null);
+        if (openByName(prompt, RequestLog.HOME_LISTEN, raw)) return;
+        if (!ChatGpt.signedIn(this)) { draft = prompt; spoken.setLength(0); spoken.append(raw); assistant(false); ask(prompt, null, RequestLog.HOME_LISTEN, raw); return; } // The composer explains signing in, with the words kept.
+        status = homeHint; targets(false); ask(prompt, null, RequestLog.HOME_LISTEN, raw);
     }
     /**
      * T: stop listening and open the composer with the keyboard and the words heard so far. Once the last phrase is
@@ -296,7 +297,7 @@ public class MainActivity extends Activity {
      */
     private void typeInstead() {
         Listen l = listen; listen = null; endListening(); Diagnostics.action("home_listen_type", "");
-        String soFar = heardText; draft = soFar; assistant(true);
+        String soFar = heardText; draft = soFar; spoken.setLength(0); spoken.append(soFar); assistant(true);
         transcribing = true; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
         l.finish(raw -> {
             if (!page.equals("assistant") || input == null) return;
@@ -373,6 +374,7 @@ public class MainActivity extends Activity {
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(Editable e) {
+                if (e.toString().isBlank()) spoken.setLength(0);
                 updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
                 suggestions.removeAllViews();
                 for (Actions.App app : Actions.match(apps, e.toString(), 3)) {
@@ -418,7 +420,7 @@ public class MainActivity extends Activity {
     /** Dismisses the block screen, so it can't open its app by itself once you've left it. */
     private void putAwayBlock() { if (blockScreen != null && blockScreen.isShowing()) blockScreen.dismiss(); blockScreen = null; }
     /** Done with this request: the composer starts empty next time (screen() would otherwise keep its text as the draft). */
-    private void forget() { draft = ""; if (input != null) input.setText(""); }
+    private void forget() { draft = ""; spoken.setLength(0); if (input != null) input.setText(""); }
     /** Remembers a request that opened something, in case you come straight back (see cameBack). */
     private void acted(String prompt, String description, String label) {
         actedPrompt = prompt; actedDescription = description; actedLabel = label; actedAt = SystemClock.elapsedRealtime();
@@ -441,7 +443,7 @@ public class MainActivity extends Activity {
         draft = prompt; assistant(false); retryPrompt = prompt; retryDescription = previous;
         status.setText("Opened " + actedLabel + ". Not what you wanted?");
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(6), 0, 0); row.addView(ink.pill("Try something else", false, () -> { clearRetry(); ask(prompt, previous); }), new LinearLayout.LayoutParams(-2, dp(52)));
+        row.setPadding(0, dp(6), 0, 0); row.addView(ink.pill("Try something else", false, () -> { clearRetry(); ask(prompt, previous, RequestLog.RETRY, null); }), new LinearLayout.LayoutParams(-2, dp(52)));
         row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         row.addView(button("Clear", () -> { Diagnostics.action("assistant_return_clear", ""); input.setText(""); showKeyboard(); }));
         root.addView(row, root.indexOfChild(status) + 1); retryRow = row;
@@ -455,31 +457,33 @@ public class MainActivity extends Activity {
         if (input == null || running != null || recorder != null || transcribing) return;
         String prompt = input.getText().toString().trim(); if (prompt.isEmpty()) return;
         if (tidying != null) { tidying.run(); tidying = null; } // Sent as it stands.
-        if (!openByName(prompt)) ask(prompt, null);
+        String mode = spoken.length() > 0 ? RequestLog.COMPOSER_DICTATED : RequestLog.COMPOSER_TYPED, transcript = spoken.toString();
+        if (!openByName(prompt, mode, transcript)) ask(prompt, null, mode, transcript);
     }
     /** An app's exact name (or "open <name>") opens it instantly, offline, without the model. */
-    private boolean openByName(String prompt) {
+    private boolean openByName(String prompt, String mode, String transcript) {
         if (apps.isEmpty()) apps = Actions.installed(this); // Only if you send before the background load finished.
         String bare = prompt.replaceFirst("(?i)^open\\s+", "").replaceAll("[.!]+$", "");
-        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { Motion.confirm(root); launch(app, () -> acted(prompt, "open_app → " + app.packageName(), app.label())); return true; } // Remembered only once it opens: Back from its block screen isn't "Opened X".
+        for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { RequestLog.start(mode, prompt, transcript, null).opened(app.packageName()); Motion.confirm(root); launch(app, () -> acted(prompt, "open_app → " + app.packageName(), app.label())); return true; } // Remembered only once it opens: Back from its block screen isn't "Opened X".
         return false;
     }
     /** Sends a prompt to the model. {@code previous} describes the action it took last time, when retrying. */
-    private void ask(String prompt, String previous) {
+    private void ask(String prompt, String previous, String mode, String transcript) {
         if (status == null || running != null || recorder != null || transcribing) return; // From the composer, or from home after listening (status is home's hint line).
-        if (!ChatGpt.signedIn(this)) { status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
+        RequestLog.Entry entry = RequestLog.start(mode, prompt, transcript, previous);
+        if (!ChatGpt.signedIn(this)) { entry.signedOut(); status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
         Diagnostics.action(previous == null ? "assistant_submit" : "assistant_retry", prompt.length() + " chars");
         if (input != null) input.setEnabled(false); status.setText("Thinking…"); thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
-        Assistant assistant = new Assistant(); running = assistant; long started = System.currentTimeMillis();
+        Assistant assistant = new Assistant(); running = assistant; asking = entry; long started = System.currentTimeMillis();
         assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
             TextView answer;
             public void text(String soFar) { ui(() -> { if (running != assistant) return; if (answer == null) answer = answerScreen(prompt); answer.setText(soFar); }); }
             public void action(Intent intent, String description) {
                 ui(() -> {
                     if (running != assistant) return; running = null;
-                    Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms");
+                    Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms"); entry.action(description);
                     ComponentName target = intent.resolveActivity(getPackageManager()); // A blocked app's block screen comes first (over home), as from the app list.
-                    if (target != null && Blocks.get(MainActivity.this).isLockedNow(target.getPackageName())) { forget(); home(); }
+                    if (target != null && Blocks.get(MainActivity.this).isLockedNow(target.getPackageName())) { entry.blocked(); forget(); home(); }
                     blocked(Blocks.gate(MainActivity.this, target == null ? null : target.getPackageName(), () -> {
                         try { Actions.start(MainActivity.this, intent); Motion.confirm(root); acted(prompt, description, label(intent)); forget(); home(); } catch (Exception e) { failed(e.getMessage()); }
                     }));
@@ -488,19 +492,20 @@ public class MainActivity extends Activity {
             public void answered(String text) {
                 ui(() -> {
                     if (running != assistant) return; running = null; forget();
-                    Diagnostics.action("assistant_answer", text.length() + " chars in " + (System.currentTimeMillis() - started) + " ms");
+                    Diagnostics.action("assistant_answer", text.length() + " chars in " + (System.currentTimeMillis() - started) + " ms"); entry.answered(text);
                     if (answer == null) answer = answerScreen(prompt); answer.setText(text);
                 });
             }
             public void failed(String message) {
                 ui(() -> {
                     if (running != assistant && running != null) return; running = null;
-                    Diagnostics.error("assistant_failed", message == null ? "" : message);
+                    Diagnostics.error("assistant_failed", message == null ? "" : message); entry.failed(message);
                     draft = prompt; if (!page.equals("assistant")) assistant();
                     Motion.stop(thinking); thinking = null; status.setAlpha(1); Motion.reject(root);
                     input.setEnabled(true); status.setText(message == null ? "Something went wrong. Try again." : message);
                 });
             }
+            public void streamEnded(String error) { entry.streamEnded(error); } // After an action; a cut tail is logged, never shown.
         });
     }
 
@@ -522,7 +527,8 @@ public class MainActivity extends Activity {
         return answer;
     }
     private void cancelAssistant() {
-        if (running != null) { running.cancel(); running = null; }
+        if (running != null) { running.cancel(); running = null; if (asking != null) asking.cancelled(); }
+        asking = null;
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
         if (tidying != null) { tidying.run(); tidying = null; }
     }
@@ -555,6 +561,7 @@ public class MainActivity extends Activity {
         if (text == null) { status.setText("Couldn’t transcribe that. Try again."); return; }
         status.setText(text.isEmpty() ? "Didn’t catch anything." : "");
         if (!text.isEmpty()) {
+            spoken.append(spoken.length() > 0 ? " " : "").append(text); // The raw words, for the request log; the clean-up may change what's sent.
             String before = input.getText().toString().trim(); input.setText(before.isEmpty() ? text : before + " " + text); input.setSelection(input.length());
             tidy(input.length() - text.length(), text, before);
         }
