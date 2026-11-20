@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.9.3-shortcuts",
+      "version": "0.9.3",
+      "date": "2026-11-20",
+      "title": "Shortcuts, a swipe up from home",
+      "points": [
+        "Swipe up anywhere on home for the few apps you open all day. Tap one to open it.",
+        "Choose up to eight in Settings › Shortcuts, or hold an app in All apps. Hold and drag to reorder.",
+        "Each is drawn in Still’s ink from the app’s own monochrome icon.",
+        "Blocked apps look quieter and still show their block screen. Back or a swipe down closes the sheet."
+      ],
+      "image": "shortcuts.jpg",
+      "reports": ["084e652f-4315-407d-b8bd-1e766ef5e4fb"]
+    },
+    {
       "id": "0.9.3-request-log",
       "version": "0.9.3",
       "date": "2026-11-20",

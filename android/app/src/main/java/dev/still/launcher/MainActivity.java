@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     // Motion (see Motion and DESIGN.md): the home water line, the listening rings, and the breaths while thinking or transcribing.
     private Ink.WaterLine water; private Motion.Listening rings; private android.animation.ValueAnimator thinking, transcribingBreath; private boolean shown;
     private Habits.Listener habitWatch; // Keeps the page on screen in step with today's habits (see Habits).
+    private ShortcutSheet shortcuts; // Swipe up on home (see ShortcutSheet).
     private BlockScreen blockScreen; // The block screen up over Still, if any: Home and leaving put it away (it would otherwise open its app by itself later).
     // Talking on home (see listenOnHome): the greeting becomes the words, the water the voice, the pebble a T for typing.
     private TextView hello, homeHint; private ImageButton homeTalk; private Listen listen; private boolean listenSending, fading;
@@ -56,11 +57,19 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); ink = new Ink(this); prefs = getSharedPreferences("still", 0); Diagnostics.init(this);
         shake = new Shake(getSystemService(SensorManager.class), this::openReport);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (!page.equals("home")) home(); else cancelListening(); });
+        shortcuts = new ShortcutSheet(this, ink, new ShortcutSheet.Host() {
+            public boolean ready() { return page.equals("home") && listen == null && !listenSending && running == null && !destroyed; }
+            public List<Actions.App> apps() { if (apps.isEmpty()) apps = Actions.installed(MainActivity.this); return apps; }
+            public void launch(Actions.App app) { MainActivity.this.launch(app); }
+            public void edit() { shortcutsPage(); }
+        }, worker);
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (page.equals("shortcuts")) settings(); else if (!page.equals("home")) home(); else cancelListening(); });
         if (state != null && "settings".equals(state.getString("page"))) { // Recreated by a theme change (Appearance): stay in Settings, where you were.
             settings(); int y = state.getInt("scroll"); ScrollView s = scroller; s.post(() -> s.scrollTo(0, y));
         } else if (!handle(getIntent())) home();
     }
+    /** The swipe up for shortcuts is watched before home's own views see the touch (see ShortcutSheet). */
+    @Override public boolean dispatchTouchEvent(MotionEvent e) { return (shortcuts != null && shortcuts.dispatch(e)) || super.dispatchTouchEvent(e); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putString("page", page); if (scroller != null) out.putInt("scroll", scroller.getScrollY()); }
 
     // ---- Building blocks ----
@@ -133,7 +142,7 @@ public class MainActivity extends Activity {
         cancelAssistant(); screen("home"); refreshName();
         root.setOnLongClickListener(v -> { settings(); return true; });
         root.setClipChildren(false); root.setClipToPadding(false); // The pebble's shadow may fall past its row; home has nothing that scrolls.
-        root.setContentDescription("Home. Long-press for settings.");
+        root.setContentDescription("Home. Swipe up for shortcuts, long-press for settings."); shortcuts.attach(root);
         TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(84); clock.setTextColor(ink.ink);
         clock.setTypeface(ink.mono); clock.setFontFeatureSettings("'tnum'"); clock.setLetterSpacing(-0.03f); clock.setIncludeFontPadding(false); clock.setPadding(0, dp(36), 0, dp(10)); root.addView(clock);
         TextView date = ink.text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, ink.soft, ink.mono); root.addView(date);
@@ -651,6 +660,7 @@ public class MainActivity extends Activity {
             if (manager.isRoleAvailable(RoleManager.ROLE_HOME)) startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_HOME), 1);
             else startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         }));
+        homePanel.addView(button("Shortcuts", this::shortcutsPage));
         homePanel.addView(button("Habits", this::habits));
         homePanel.addView(button("Blocked apps", this::blocks));
         homePanel.addView(button("All apps", this::allApps));
@@ -678,6 +688,13 @@ public class MainActivity extends Activity {
         gap(content, 24);
     }
 
+    private void shortcutsPage() {
+        screen("shortcuts"); heading("Shortcuts", this::settings);
+        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setClipChildren(false); scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
+        ShortcutsPage.build(this, ink, content, Actions.installed(this));
+    }
+
     private void allApps() {
         screen("apps"); heading("Apps", this::settings); EditText search = ink.field("Find an app", false); search.setSingleLine(true); root.addView(search);
         root.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(10)));
@@ -687,7 +704,7 @@ public class MainActivity extends Activity {
             list.removeAllViews();
             for (Actions.App app : entries) if (app.label().toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))) {
                 TextView row = ink.text(app.label(), 22, ink.ink, ink.casual); row.setMinHeight(dp(56)); row.setGravity(Gravity.CENTER_VERTICAL); row.setOnClickListener(v -> launch(app));
-                row.setOnLongClickListener(v -> { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.packageName()))); return true; });
+                row.setOnLongClickListener(v -> { appMenu(app, entries); return true; });
                 list.addView(row);
             }
             if (list.getChildCount() == 0) list.addView(text("No matching apps.", 17, ink.soft));
@@ -695,6 +712,17 @@ public class MainActivity extends Activity {
         render.accept(""); search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) { render.accept(s.toString()); } public void afterTextChanged(Editable e) {}
         });
+    }
+
+    /** Holding an app in the list: add it to (or take it off) the shortcuts, or its Android app info. */
+    private void appMenu(Actions.App app, List<Actions.App> entries) {
+        boolean has = Shortcuts.contains(this, app, entries), full = !has && Shortcuts.full(this, entries);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(app.label())
+            .setMessage(has ? "On your shortcuts. Swipe up on home to open it." : full ? "Your shortcuts are full (" + Shortcuts.MAX + "). Remove one in Settings › Shortcuts first." : "Add it to the shortcuts you open with a swipe up on home?")
+            .setNegativeButton("App info", (d, w) -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.packageName()))));
+        if (has) b.setPositiveButton("Remove from shortcuts", (d, w) -> { Shortcuts.remove(this, app, entries); toast("Removed from shortcuts."); });
+        else if (!full) b.setPositiveButton("Add to shortcuts", (d, w) -> { Shortcuts.add(this, app, entries); toast("Added to shortcuts."); });
+        Ink.show(b, ink);
     }
 
     // ---- Companion, updates, reports ----
