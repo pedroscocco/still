@@ -18,19 +18,21 @@ final class Listen {
         void ready();
         /** Everything heard so far (finished phrases, then the guess at the one in progress). */
         void words(String text);
-        /** Two minutes: the recorder stopped by itself. */
+        /** The recorder reached its limit and stopped by itself. */
         void full();
     }
     interface Done { void done(String raw); } // null if transcription failed
 
     private static final long GUESS_MS = 1200, STEP_MS = 150;
-    private final Context context; private final Dictation.Recorder recorder; private final Ui ui;
+    private final Context context; private final Dictation.Recorder recorder; private final Ui ui; private final String name;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Cutter cutter = new Cutter(); private final StringBuilder heard = new StringBuilder();
     private volatile boolean cancelled; private volatile Done finishing; private String shown = "";
 
-    Listen(Context context, Dictation.Recorder recorder, Ui ui) {
-        this.context = context.getApplicationContext(); this.recorder = recorder; this.ui = ui;
+    Listen(Context context, Dictation.Recorder recorder, Ui ui) { this(context, recorder, "home_listen", ui); }
+    /** {@code name} is the diagnostics name: errors log under it, and {@code <name>_heard} sums up each listen. */
+    Listen(Context context, Dictation.Recorder recorder, String name, Ui ui) {
+        this.context = context.getApplicationContext(); this.recorder = recorder; this.ui = ui; this.name = name;
         new Thread(this::run, "still-listen").start();
     }
 
@@ -52,10 +54,11 @@ final class Listen {
                 else if (cutter.voiced && System.currentTimeMillis() - lastGuess >= GUESS_MS) {
                     lastGuess = System.currentTimeMillis(); publish(Dictation.transcribe(context, recorder.samples(cutter.start, length), false));
                 }
+                recorder.forget(forgettable(cutter, heard.length() > 0, recorder.length()));
                 if (!full && recorder.full()) { full = true; post(ui::full); }
                 try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { break; }
             }
-        } catch (Exception | OutOfMemoryError e) { Diagnostics.error("home_listen", e); failure = "error"; }
+        } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); failure = "error"; }
         recorder.stop();
         if (cancelled) return;
         while (finishing == null && !cancelled) { try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { return; } } // An error before finish: wait for the tap.
@@ -68,9 +71,9 @@ final class Listen {
                 if (cutter.voiced || length - cutter.start > Dictation.RATE / 2) phrase(length);
                 if (heard.length() == 0 && cutter.start > 0 && cutter.loudest >= Cutter.VOICE / 4) heard.append(Dictation.transcribe(context, recorder.samples(0, length), false).trim());
                 raw = heard.toString().trim();
-            } catch (Exception | OutOfMemoryError e) { Diagnostics.error("home_listen", e); }
+            } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); }
         }
-        Diagnostics.action("home_listen_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars", recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length()));
+        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars", recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length()));
         String result = raw; Done done = finishing; post(() -> done.done(result));
     }
 
@@ -94,6 +97,17 @@ final class Listen {
         post(() -> ui.words(text));
     }
     private void post(Runnable r) { main.post(() -> { if (!cancelled) r.run(); }); }
+
+    /**
+     * Audio before this is done with: phrases already transcribed, and quiet already scanned. While nothing has been
+     * heard, the last {@link #UNHEARD_KEPT} stays for the one try at a quiet microphone at the end. So a long recording
+     * holds about one phrase, never the whole of it.
+     */
+    static int forgettable(Cutter cutter, boolean heardSomething, int length) {
+        int done = Math.min(cutter.start, cutter.scanned);
+        return heardSomething ? done : Math.min(done, length - UNHEARD_KEPT);
+    }
+    static final int UNHEARD_KEPT = Dictation.RATE * 120;
 
     static String join(String a, String b) { return a.isEmpty() ? b : b.isEmpty() ? a : a + " " + b; }
 
