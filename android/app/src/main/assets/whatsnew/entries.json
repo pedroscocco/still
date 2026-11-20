@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.4-keyboard-search",
+      "version": "0.9.4",
+      "date": "2026-11-20",
+      "title": "Reports open ready to type; search fields look like fields",
+      "points": [
+        "The report page opens with the keyboard up, so you can start typing straight away.",
+        "It stays down while you mark the screenshot or dictate, and comes back when you tap Done.",
+        "Find an app in Shortcuts and All apps now has a magnifier and a fine edge, so it reads as a place to type."
+      ],
+      "image": "search-field.jpg",
+      "reports": ["276ab823-5a2f-4a87-9d34-977c82839c18", "face2f64-5df5-4c29-81b5-5b53971341c0"]
+    },
+    {
       "id": "0.9.3-report-text-first",
       "version": "0.9.3",
       "date": "2026-11-20",
