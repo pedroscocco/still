@@ -124,7 +124,7 @@ final class ReportDialog extends Dialog {
             tools.setPadding(0, dp(10), 0, 0); marking.addView(tools);
         }
         root.addView(marking, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root); root.requestApplyInsets();
+        setContentView(root); root.requestApplyInsets(); note.requestFocus(); // The words come first (the keyboard waits for a tap).
     }
 
     // ---- Kind: one chip with the current kind; tapping it shows the four as a small segmented choice above it. ----

@@ -36,25 +36,43 @@ ui.run('install', '-r', str(root/'android/app/build/outputs/apk/debug/app-debug.
 ui.run('shell', 'pm', 'clear', app); ui.no_prompts()
 ui.run('shell', 'am', 'start', '-n', app+'/dev.still.launcher.MainActivity'); time.sleep(3); ui.dismiss_whats_new()
 ui.open_settings(); ui.tap_scrolling('https://your-mac.ts.net:8444'); ui.type_text(f'http://10.0.2.2:{port}'); ui.run('shell', 'input', 'keyevent', '4')
-ui.tap('Pairing token (leave blank to keep)'); ui.type_text(token); ui.run('shell', 'input', 'keyevent', '4')
+ui.tap_scrolling('Pairing token (leave blank to keep)'); time.sleep(1); ui.type_text(token); ui.run('shell', 'input', 'keyevent', '4')
 ui.tap_scrolling('Save connection'); ui.run('shell', 'input', 'keyevent', '4'); time.sleep(1)
 
+def type_slowly(text):
+    # A busy emulator's keyboard drops keys from one long `input text`; a word at a time lands.
+    for i, word in enumerate(text.split(' ')): ui.type_text((' ' if i else '') + word); time.sleep(0.6)
+def open_report():
+    for attempt in range(3):
+        shake(); time.sleep(1.5)
+        if any(n.get('content-desc', '').startswith('Kind:') for n in ui.tree().iter('node')): return
+    raise AssertionError('Shake did not open the report screen')
+def new_report(before, kind):
+    return wait(lambda: next((r for r in api('/v1/reports')['reports'] if r['id'] not in before and r['kind'] == kind), None), 'report upload')
+
 before = {r['id'] for r in api('/v1/reports')['reports']}
-for attempt in range(3):
-    shake(); time.sleep(1.5)
-    if any(n.get('text') == 'Design' for n in ui.tree().iter('node')): break
-else: raise AssertionError('Shake did not open the report screen')
-ui.tap('Request'); ui.tap('Circle')
+open_report()
+assert not any(n.get('content-desc') == 'Screenshot. Tap to mark it.' for n in ui.tree().iter('node')), 'the screenshot should start off'
+ui.tap('Kind: Bug. Change'); time.sleep(0.5); ui.tap('Request'); time.sleep(0.5)
+ui.tap('Add screenshot'); time.sleep(0.5); ui.tap('Screenshot. Tap to mark it.'); time.sleep(0.8); ui.tap('Circle')
 x1, y1, x2, y2 = bounds('Screenshot. Draw to mark it.')
 ui.run('shell', 'input', 'swipe', str(x1+(x2-x1)//4), str(y1+(y2-y1)//4), str(x1+(x2-x1)//2), str(y1+(y2-y1)//2), '400')
-ui.tap('What happened, or what should change?'); ui.type_text('Smoke test: make the app list larger'); ui.run('shell', 'input', 'keyevent', '4')
+ui.tap('Done'); time.sleep(0.8)
+ui.tap('What happened, or what should change?'); time.sleep(2); type_slowly('Smoke test: make the app list larger'); time.sleep(2); ui.run('shell', 'input', 'keyevent', '4')
 ui.tap('Send')
-report = wait(lambda: next((r for r in api('/v1/reports')['reports'] if r['id'] not in before and r['kind'] == 'request'), None), 'report upload')
+report = new_report(before, 'request')
 full = api('/v1/reports/'+report['id'])
 assert full['note'] == 'Smoke test: make the app list larger' and full['screen'] == 'home', full
 assert full['images'] == ['screen', 'marked'], full['images']
 assert any(e['name'] == 'settings' and e['kind'] == 'screen' for e in full['events']), 'activity trail missing'
 assert 'Still' in full['log'], 'own logcat missing'
+
+# Without a screenshot (the default): the note alone.
+time.sleep(2); open_report()
+ui.tap('What happened, or what should change?'); time.sleep(2); type_slowly('Smoke test: words only'); time.sleep(2); ui.run('shell', 'input', 'keyevent', '4')
+ui.tap('Send')
+plain = api('/v1/reports/'+new_report(before | {report['id']}, 'bug')['id'])
+assert plain['note'] == 'Smoke test: words only' and plain['images'] == [], plain.get('images')
 
 ui.run('shell', 'am', 'crash', app); time.sleep(2)
 # The crash is already on disk; end the dying process (as dismissing Android's crash dialog would) before relaunching.
@@ -62,5 +80,5 @@ ui.run('shell', 'am', 'force-stop', app); time.sleep(1)
 ui.run('shell', 'am', 'start', '-n', app+'/dev.still.launcher.MainActivity')
 crash = wait(lambda: next((r for r in api('/v1/reports')['reports'] if r['kind'] == 'crash' and r['id'] not in before), None), 'crash upload', 30)
 assert api('/v1/reports/'+crash['id'])['events'][0]['stack'], 'crash stack missing'
-print('PASS: shake opened report, markup + note uploaded with screenshot/trail/logs; forced crash reported after relaunch.')
-print('Report', report['id'], 'crash', crash['id'])
+print('PASS: shake opened report; markup + note uploaded with screenshot/trail/logs; a note alone uploaded without images; forced crash reported after relaunch.')
+print('Report', report['id'], 'plain', plain['id'], 'crash', crash['id'])
