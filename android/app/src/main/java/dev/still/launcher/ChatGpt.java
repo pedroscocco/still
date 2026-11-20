@@ -219,7 +219,7 @@ final class ChatGpt {
             } catch (SignedOut e) { throw e; }
             catch (java.io.IOException e) {
                 Diagnostics.network("POST chatgpt/responses", code, System.currentTimeMillis() - started, "", e);
-                throw new Exception("Couldn’t reach ChatGPT. Check your connection.");
+                throw new Exception("Couldn’t reach ChatGPT. Check your connection.", e);
             } finally { conn.disconnect(); if (handle != null) handle.set(null); }
         }
     }

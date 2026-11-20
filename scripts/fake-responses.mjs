@@ -19,6 +19,11 @@ http.createServer((req, res) => {
     if (/came straight back/.test(prompt)) return sse(res, [{ type: 'response.output_text.delta', delta: 'The Barbican is a 10 minute walk from Moorgate.' }, { type: 'response.completed' }]);
     if (/directions/i.test(prompt)) return sse(res, [{ type: 'response.created' }, { type: 'response.output_item.done', item: { type: 'function_call', name: 'open_link',
       arguments: JSON.stringify({ url: 'https://www.google.com/maps/dir/?api=1&destination=Barbican%20Centre%2C%20London&travelmode=transit', package: 'com.google.android.apps.maps' }) } }, { type: 'response.completed' }]);
+    if (/cut the line/i.test(prompt)) { // The app opens, then the connection drops before the stream ends (as when Android cuts it once Still is in the background).
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: ' + JSON.stringify({ type: 'response.output_item.done', item: { type: 'function_call', name: 'open_app', arguments: JSON.stringify({ package: 'com.google.android.deskclock' }) } }) + '\n\n');
+      return setTimeout(() => res.socket.resetAndDestroy(), 1500);
+    }
     if (/evil/i.test(prompt)) return sse(res, [{ type: 'response.output_item.done', item: { type: 'function_call', name: 'open_link', arguments: JSON.stringify({ url: 'intent://x#Intent;end', package: null }) } }, { type: 'response.completed' }]);
     const words = 'A marathon at five minutes per kilometre takes about 3 hours 31 minutes.'.split(' ');
     sse(res, [{ type: 'response.created' }, ...words.map((w, i) => ({ type: 'response.output_text.delta', delta: (i ? ' ' : '') + w })), { type: 'response.completed' }]);

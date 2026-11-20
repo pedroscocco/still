@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "0.9.3-request-log",
+      "version": "0.9.3",
+      "date": "2026-11-20",
+      "title": "Fewer false “Couldn’t reach ChatGPT”",
+      "points": [
+        "When the assistant has already opened the app you asked for, coming back no longer shows a connection error.",
+        "Each request you send is now kept on your Mac with what came of it, so requests that took several tries can be found and fixed."
+      ],
+      "icon": "wave",
+      "reports": ["084e652f-4315-407d-b8bd-1e766ef5e4fb"]
+    },
+    {
       "id": "0.9.3-typed-app-suggestions",
       "version": "0.9.3",
       "date": "2026-11-20",

@@ -39,6 +39,7 @@ final class Diagnostics {
 
     static void init(Context context) {
         synchronized (lock) { if (app != null) return; app = (android.app.Application) context.getApplicationContext(); }
+        RequestLog.init(app);
         SharedPreferences prefs = app.getSharedPreferences("still", 0);
         device = prefs.getString("device", "");
         if (device.isEmpty()) { device = UUID.randomUUID().toString(); prefs.edit().putString("device", device).apply(); }
@@ -133,6 +134,7 @@ final class Diagnostics {
                 synchronized (lock) { List<String> all = lines(); write(all.subList(Math.min(batch.size(), all.size()), all.size())); }
             }
         } catch (Exception e) { ok = false; }
+        try { RequestLog.send(api); } catch (Exception e) { ok = false; } // What was asked of the assistant (text included), to the paired Mac only.
         File[] files = reports().listFiles((d, n) -> n.endsWith(".json"));
         if (files != null) for (File file : files) {
             try {
