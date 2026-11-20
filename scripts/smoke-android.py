@@ -93,6 +93,18 @@ def main():
         assert not any(n.get('class') == 'android.widget.EditText' for n in tree().iter('node')), 'answers must be single-turn (no reply box)'
         tap('Done'); time.sleep(1)
 
+        # The stream is cut after the action: the app still opens, coming back shows no connection error, and the request log has it all.
+        start(app, *hook, "'Open the clock and cut the line'"); time.sleep(5)
+        assert 'deskclock' in top(), 'the action should run before the stream is cut: ' + top()
+        start(); assert not any('reach ChatGPT' in t for t in texts()), 'a cut stream after an action must not show a connection error'
+        log_lines = [json.loads(l) for l in run('shell', 'run-as', app, 'cat', 'files/requests.jsonl').splitlines() if l.strip()]
+        latest = {}
+        for r in log_lines: latest[r['id']] = r
+        cut = [r for r in latest.values() if r['text'] == 'Open the clock and cut the line'][-1]
+        assert cut['mode'] == 'composer_typed' and cut['outcome'] == 'action' and 'deskclock' in cut['target'] and cut.get('tailError'), f'request log: {cut}'
+        assert any(r['outcome'] == 'opened_by_name' and r['text'] == 'Clock' for r in latest.values()), 'opening by name should be logged'
+        assert any(r['mode'] == 'retry' and r.get('retryOf') for r in latest.values()), 'Try something else should be logged as a retry'
+
         start(app, *hook, "'evil link please'"); time.sleep(4)
         assert 'That link can’t be opened.' in texts() and app in top(), 'unsafe link was not refused'
 
@@ -121,7 +133,7 @@ def main():
             start(app, '--es', 'debugTranscribe', 'dictation.wav'); time.sleep(25)
             composer = [n.get('text', '') for n in tree().iter('node') if n.get('class') == 'android.widget.EditText']
             assert any('spotify' in t.lower() for t in composer), f'unexpected transcription: {composer}'
-        print('PASS: home, hidden settings, instant app launch, model action (Maps), send button, retry after coming straight back, single-turn answer, unsafe link refused, dictation clean-up (applied, timeout, rejected answer)'
+        print('PASS: home, hidden settings, instant app launch, model action (Maps), send button, retry after coming straight back, single-turn answer, cut stream after an action, request log, unsafe link refused, dictation clean-up (applied, timeout, rejected answer)'
               + (', on-device dictation' if os.environ.get('STILL_TEST_DICTATION') == '1' else '') + '.')
     finally:
         fake.terminate()

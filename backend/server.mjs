@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './observability.mjs';
+import { RequestLog } from './requests.mjs';
 import { runCodex } from './runner.mjs';
 import { HabitValues, GitHubError, createGitHub, scriptSecret, localDay, macZone, validZone, dayAllowed, KEY, DAY, MAX_VALUE } from './habits.mjs';
 
@@ -26,7 +27,7 @@ async function body(req, max = 200000) {
 }
 export function createServer({ token, runner = runCodex, releaseDir, dataDir, ttl = 3600000, habitsFile, github = createGitHub() } = {}) {
   if (!token || token.length < 32) throw new Error('A token of at least 32 characters is required.');
-  const store = dataDir ? new Store(dataDir) : null;
+  const store = dataDir ? new Store(dataDir) : null, requestLog = dataDir ? new RequestLog(dataDir) : null;
   const record = (...args) => { try { store?.record(...args); } catch { console.error("Diagnostic storage failed."); } };
   const jobs = new Map(); let running = false;
   const expected = Buffer.from('Bearer '+token);
@@ -42,7 +43,17 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
       if (!paired) return json(res, 401, { error: 'Pair this phone with the companion service.' });
       const started=Date.now();
       // Successful GETs are mostly chat polling; keep the trail to writes and failures.
-      if (!path.startsWith('/v1/diagnostics') && !path.startsWith('/v1/reports')) res.on('finish',()=>{ if(req.method!=='GET'||res.statusCode>=400) record('server_request',res.statusCode>=400?'error':'info',req.method+' '+path.replace(/\/v1\/jobs\/[^/]+/, '/v1/jobs/:id'),{status:res.statusCode,durationMs:Date.now()-started,requestId:typeof req.headers['x-still-request-id']==='string'?req.headers['x-still-request-id'].slice(0,80):''}); });
+      if (!path.startsWith('/v1/diagnostics') && !path.startsWith('/v1/reports') && !path.startsWith('/v1/requests')) res.on('finish',()=>{ if(req.method!=='GET'||res.statusCode>=400) record('server_request',res.statusCode>=400?'error':'info',req.method+' '+path.replace(/\/v1\/jobs\/[^/]+/, '/v1/jobs/:id'),{status:res.statusCode,durationMs:Date.now()-started,requestId:typeof req.headers['x-still-request-id']==='string'?req.headers['x-still-request-id'].slice(0,80):''}); });
+      // The assistant request log (see requests.mjs): what was asked, with its text, for finding repeated tries.
+      if (requestLog && path.startsWith('/v1/requests')) {
+        try {
+          const since = Number(url.searchParams.get('since') || 0);
+          if (req.method === 'POST' && path === '/v1/requests') return json(res, 200, requestLog.ingest((await body(req, 600000)).requests));
+          if (req.method === 'GET' && path === '/v1/requests') return json(res, 200, { requests: requestLog.list({ since, device: url.searchParams.get('device') }) });
+          if (req.method === 'GET' && path === '/v1/requests/repeats') return json(res, 200, { groups: requestLog.repeats({ since, window: Number(url.searchParams.get('window')) || undefined }) });
+          return json(res, 404, { error: 'Not found.' });
+        } catch (e) { return e?.code ? json(res, 503, { error: 'Request log unavailable on the Mac.' }) : json(res, 400, { error: 'Invalid request log payload.' }); }
+      }
       if (store && (path.startsWith('/v1/diagnostics') || path.startsWith('/v1/reports'))) {
         try {
           if(req.method==='POST'&&path==='/v1/diagnostics') return json(res,200,store.ingest((await body(req,600000)).events));
