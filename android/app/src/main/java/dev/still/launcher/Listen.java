@@ -24,13 +24,15 @@ final class Listen {
     interface Done { void done(String raw); } // null if transcription failed
 
     private static final long GUESS_MS = 1200, STEP_MS = 150;
-    private final Context context; private final Dictation.Recorder recorder; private final Ui ui;
+    private final Context context; private final Dictation.Recorder recorder; private final Ui ui; private final String name;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Cutter cutter = new Cutter(); private final StringBuilder heard = new StringBuilder();
     private volatile boolean cancelled; private volatile Done finishing; private String shown = "";
 
-    Listen(Context context, Dictation.Recorder recorder, Ui ui) {
-        this.context = context.getApplicationContext(); this.recorder = recorder; this.ui = ui;
+    Listen(Context context, Dictation.Recorder recorder, Ui ui) { this(context, recorder, "home_listen", ui); }
+    /** {@code name} is the diagnostics name: errors log under it, and {@code <name>_heard} sums up each listen. */
+    Listen(Context context, Dictation.Recorder recorder, String name, Ui ui) {
+        this.context = context.getApplicationContext(); this.recorder = recorder; this.ui = ui; this.name = name;
         new Thread(this::run, "still-listen").start();
     }
 
@@ -56,7 +58,7 @@ final class Listen {
                 if (!full && recorder.full()) { full = true; post(ui::full); }
                 try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { break; }
             }
-        } catch (Exception | OutOfMemoryError e) { Diagnostics.error("home_listen", e); failure = "error"; }
+        } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); failure = "error"; }
         recorder.stop();
         if (cancelled) return;
         while (finishing == null && !cancelled) { try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { return; } } // An error before finish: wait for the tap.
@@ -69,9 +71,9 @@ final class Listen {
                 if (cutter.voiced || length - cutter.start > Dictation.RATE / 2) phrase(length);
                 if (heard.length() == 0 && cutter.start > 0 && cutter.loudest >= Cutter.VOICE / 4) heard.append(Dictation.transcribe(context, recorder.samples(0, length), false).trim());
                 raw = heard.toString().trim();
-            } catch (Exception | OutOfMemoryError e) { Diagnostics.error("home_listen", e); }
+            } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); }
         }
-        Diagnostics.action("home_listen_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars", recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length()));
+        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars", recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length()));
         String result = raw; Done done = finishing; post(() -> done.done(result));
     }
 

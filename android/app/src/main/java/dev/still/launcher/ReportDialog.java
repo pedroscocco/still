@@ -196,7 +196,7 @@ final class ReportDialog extends Dialog {
         getContext().getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(note.getWindowToken(), 0);
         note.setEnabled(false); keepScreenOn(true); styleTalk(true); listening.start();
         status(Dictation.loaded() ? "Listening…" : "Getting ready…");
-        listen = new Listen(activity, r, new Listen.Ui() {
+        listen = new Listen(activity, r, "report_listen", new Listen.Ui() {
             public void ready() { if (recorder != null) status("Listening…"); }
             public void words(String text) { showWords(Listen.join(dictatedBefore, text)); }
             public void full() { if (recorder != null) { stopDictation(); Diagnostics.action("report_dictation_full", Dictation.LONG_SECONDS + " s"); } }
@@ -252,7 +252,9 @@ final class ReportDialog extends Dialog {
         float[] samples; try { samples = Dictation.readWav(new java.io.File(activity.getFilesDir(), wav)); } catch (Exception e) { Diagnostics.error("dictation", e); status("Couldn’t read " + wav); return; }
         Motion.Listening listening = rings(); Dictation.Recorder r = new Dictation.Recorder(samples, Dictation.LONG_SECONDS, listening::level);
         startDictation(r, listening);
-        talk.postDelayed(() -> { if (recorder == r) stopDictation(); }, samples.length * 1000L / Dictation.RATE + 1500);
+        Runnable[] check = new Runnable[1]; // Stops by the samples played, not the clock: a busy emulator plays them in slower than real time.
+        check[0] = () -> { if (recorder != r) return; if (r.length() >= samples.length + Dictation.RATE) stopDictation(); else talk.postDelayed(check[0], 500); };
+        talk.postDelayed(check[0], 500);
     }
 
     private void submit(String text) {
