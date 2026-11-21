@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.6-home-habit-numbers",
+      "version": "0.9.6",
+      "date": "2026-11-21",
+      "title": "Home shows how far each habit has got",
+      "points": [
+        "Under the weather, each habit now shows today’s number against its goal, like Steps 6,240 / 8,000 or Meditate 5 / 10 min.",
+        "Finished habits step back and get a check. With more than four, the open ones come first and the rest fold into “+2 more”.",
+        "The numbers catch up whenever you come back to home. Tap them to open Habits."
+      ],
+      "image": "home-habit-numbers.jpg",
+      "reports": ["080303c8-76c5-4b1c-9862-d88f47dbadf6"]
+    },
+    {
       "id": "0.9.5-typing-wins",
       "version": "0.9.5",
       "date": "2026-11-20",

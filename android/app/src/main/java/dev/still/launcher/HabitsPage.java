@@ -27,23 +27,51 @@ import java.util.function.Consumer;
 final class HabitsPage {
     private HabitsPage() {}
 
-    /** Home's habit line ("1 of 3 habits done"), or null when there are no habits, so home stays as it was. */
+    /**
+     * Home's habit lines: each habit's number against its goal ("Steps   6,240 / 8,000"), done ones quieter with a
+     * check, a long list folded into "+2 more" (see {@link HomeHabits}). Null when there are no habits, so home stays
+     * as it was. Tapping opens Habits; {@link #renderHome} redraws it when habits change.
+     */
     static TextView homeLine(Activity a, Ink ink, Habits habits, Runnable open) {
         if (habits.count() == 0) return null;
-        TextView line = ink.text(summary(habits, true), 16, ink.soft, ink.mono);
-        line.setPadding(0, 0, 0, 0); line.setMinHeight(ink.dp(48)); line.setGravity(Gravity.CENTER_VERTICAL); line.setOnClickListener(v -> open.run());
-        line.setContentDescription(summary(habits, true) + ". Open habits.");
-        line.addTextChangedListener(new android.text.TextWatcher() { // Whoever updates the text (MainActivity on habitsChanged), the spoken label follows.
-            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
-            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
-            @Override public void afterTextChanged(android.text.Editable s) { line.setContentDescription(s + ". Open habits."); }
-        });
-        return line;
+        TextView line = ink.text("", 16, ink.soft, ink.mono);
+        line.setPadding(0, ink.dp(4), 0, ink.dp(4)); line.setMinHeight(ink.dp(48)); line.setGravity(Gravity.CENTER_VERTICAL); line.setOnClickListener(v -> open.run());
+        line.setFontFeatureSettings("'tnum'"); line.setLineSpacing(ink.dp(3), 1.12f); // Numbers line up from row to row.
+        renderHome(line, ink, habits); return line;
     }
-    static String summary(Habits habits, boolean home) {
+    /** Fills home's habit lines from today's progress. */
+    static void renderHome(TextView line, Ink ink, Habits habits) {
+        List<HomeHabits.Item> items = new ArrayList<>();
+        for (Habit h : habits.all()) items.add(new HomeHabits.Item(h, habits.progressToday(h.id), habits.isDoneToday(h.id), h.kind == Habit.Kind.MANUAL || habits.available(h.kind)));
+        if (items.isEmpty()) { line.setText(""); line.setContentDescription("Open habits."); return; }
+        HomeHabits.Shown shown = HomeHabits.of(items, Locale.getDefault());
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
+        int quiet = Ink.alpha(ink.soft, 0.62f);
+        if (shown.summary() != null) { span(b, shown.summary(), ink.ink); check(b, line, ink); }
+        for (HomeHabits.Line l : shown.lines()) {
+            if (b.length() > 0) b.append('\n');
+            span(b, l.name() + "  ", l.done() ? quiet : ink.soft); // Open: the name soft, the number in ink. Done: the whole line steps back; the check carries it.
+            if (!l.value().isEmpty()) span(b, l.value(), l.done() ? quiet : ink.ink);
+            if (l.done()) check(b, line, ink);
+        }
+        if (shown.more() != null) { b.append('\n'); span(b, shown.more(), ink.soft); }
+        line.setText(b); line.setContentDescription(shown.spoken() + " Open habits.");
+    }
+    private static void span(android.text.SpannableStringBuilder b, String text, int color) {
+        int at = b.length(); b.append(text); b.setSpan(new android.text.style.ForegroundColorSpan(color), at, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+    /** The hand-drawn check in the accent (Recursive has no ✓), sized to the line. */
+    private static void check(android.text.SpannableStringBuilder b, TextView line, Ink ink) {
+        Drawable d = line.getContext().getDrawable(R.drawable.ic_check).mutate(); d.setTint(ink.accent); int size = ink.dp(15); d.setBounds(0, 0, size, size);
+        if (b.length() > 0 && b.charAt(b.length() - 1) != ' ') b.append(' ');
+        int at = b.length(); b.append('\u2713'); // A real character underneath, so copied text still reads.
+        b.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BASELINE), at, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+    /** The Habits page's and widget's count ("1 of 3 done today"). */
+    static String summary(Habits habits) {
         int done = habits.doneCount(), total = habits.count();
-        if (total > 0 && done == total) return home ? "Habits done for today" : "All done for today.";
-        return home ? done + " of " + total + " habit" + (total == 1 ? "" : "s") + " done" : done + " of " + total + " done today";
+        if (total > 0 && done == total) return "All done for today.";
+        return done + " of " + total + " done today";
     }
 
     // ---- Today ----
@@ -79,7 +107,7 @@ final class HabitsPage {
         rows.addView(foot);
         Runnable history = HabitHistoryViews.history(a, ink, foot, habits), screenTime = HabitHistoryViews.screenTime(a, ink, foot); // The last weeks, then the week's screen time.
         foot.addView(new View(a), new LinearLayout.LayoutParams(-1, ink.dp(24)));
-        Runnable render = () -> { summary.setText(summary(habits, false)); for (Row r : built) r.render(false); history.run(); screenTime.run(); };
+        Runnable render = () -> { summary.setText(summary(habits)); for (Row r : built) r.render(false); history.run(); screenTime.run(); };
         render.run(); return render::run;
     }
 
