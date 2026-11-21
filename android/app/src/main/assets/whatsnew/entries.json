@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.9-hear-whispers",
+      "version": "0.9.9",
+      "date": "2026-11-21",
+      "title": "Hears you when you speak quietly",
+      "points": [
+        "Talking on home and in the report now catches whispers and soft words that used to be lost.",
+        "When you finish, everything you said is transcribed again as a whole, so the words come out more complete.",
+        "Silence, taps and breaths still give nothing, never invented words."
+      ],
+      "icon": "wave",
+      "reports": []
+    },
+    {
       "id": "0.9.8-report-screenshot-if-marked",
       "version": "0.9.8",
       "date": "2026-11-21",

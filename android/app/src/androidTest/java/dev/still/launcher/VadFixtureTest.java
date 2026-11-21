@@ -10,8 +10,8 @@ import java.nio.file.StandardCopyOption;
 /**
  * The real Silero model on recorded fixtures (assets/vad, 16 kHz mono, made with macOS `say` and synthetic noise):
  * a whisper around -50 dBFS peak is speech, and pink noise at -50 dBFS RMS, digital silence and a tap on the glass are
- * not (report b311c0c6: near-silence must give nothing, or Parakeet invents words). Run on your own emulator:
- * ./android/gradlew -p android :app:connectedDebugAndroidTest
+ * not (report b311c0c6: near-silence must give nothing, or Parakeet invents words). Run on your own emulator only
+ * (see docs/implementation.md, Dictation), with adb shell am instrument, never connectedDebugAndroidTest.
  */
 @SuppressWarnings("deprecation") // The platform's own test runner, so the build needs no test libraries.
 public class VadFixtureTest extends InstrumentationTestCase {

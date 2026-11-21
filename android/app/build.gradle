@@ -28,8 +28,9 @@ android {
         release { signingConfig signingConfigs.release }
     }
     packaging { jniLibs { useLegacyPackaging true } } // Compress the ~24 MB speech engine so OTA updates stay small.
-    // On-device tests (app/src/androidTest): the real Silero model on recorded fixtures. Run on your own emulator with
-    // ./android/gradlew -p android :app:connectedDebugAndroidTest
+    // On-device tests (app/src/androidTest): the real Silero model on recorded fixtures. Build with
+    // :app:assembleDebugAndroidTest, install both debug APKs on your own emulator, then
+    // adb shell am instrument -w dev.still.launcher.debug.test/android.test.InstrumentationTestRunner
     useLibrary 'android.test.runner'; useLibrary 'android.test.base'
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
