@@ -889,14 +889,14 @@ public class MainActivity extends Activity {
     /**
      * Debug builds only: runs a 16 kHz WAV from the files directory through {@link Transcribe} and writes the text, tier and
      * fallback reason to {@code files/tier-transcribe.json} for scripts/smoke-transcribe.py. Speech seconds come from the
-     * {@code debugVoiceSeconds} extra, or the level count ({@link Speech}) until the voice detector replaces it.
+     * {@code debugVoiceSeconds} extra, or Silero ({@link Vad#trim}).
      */
     private void debugTierTranscribe(String wav, float voiceSeconds) {
         File result = new File(getFilesDir(), "tier-transcribe.json"); result.delete();
         worker.execute(() -> {
             float[] samples; try { samples = Dictation.readWav(new File(getFilesDir(), wav)); } catch (Exception e) { Diagnostics.error("tier_transcribe", e); return; }
             float voice = voiceSeconds;
-            if (voice < 0) { Speech s = new Speech(); for (int at = 0; at < samples.length; at += Speech.CHUNK) s.level(Speech.level(samples, at, Math.min(samples.length, at + Speech.CHUNK))); voice = s.voiced() / 10f; }
+            if (voice < 0) voice = Vad.trim(this, samples).speechSeconds; // Silero, as the real paths will.
             Transcribe.transcribe(this, samples, voice, r -> worker.execute(() -> {
                 try { java.nio.file.Files.write(result.toPath(), new JSONObject().put("text", r.text).put("tier", r.tier.name()).put("fallback", r.fallback == null ? JSONObject.NULL : r.fallback).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
                 catch (Exception e) { Diagnostics.error("tier_transcribe", e); }
