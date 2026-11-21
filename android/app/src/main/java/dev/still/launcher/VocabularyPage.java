@@ -24,7 +24,7 @@ final class VocabularyPage {
     static final int FIND_FROM = 8;
 
     static void build(Activity a, Ink ink, ScrollView scroll, LinearLayout content) {
-        TextView intro = ink.text("Names and words to spell your way. Add what each one sounds like when dictation gets it wrong, and it’s fixed as you dictate, with or without tidying up.", 15, ink.soft, ink.sans);
+        TextView intro = ink.text("Names and words to spell your way. Add what each one sounds like when dictation gets it wrong, and it’s fixed as you dictate, with or without tidying up. Tap a word to change it.", 15, ink.soft, ink.sans);
         intro.setPadding(0, ink.dp(4), 0, ink.dp(4)); content.addView(intro);
 
         TextView formTitle = ink.text("Add a word", 20, ink.ink, ink.casual); formTitle.setPadding(0, ink.dp(22), 0, ink.dp(8)); formTitle.setAccessibilityHeading(true); content.addView(formTitle);
@@ -96,8 +96,10 @@ final class VocabularyPage {
                 LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(ink.dp(60));
                 LinearLayout words = new LinearLayout(a); words.setOrientation(LinearLayout.VERTICAL); words.setPadding(0, ink.dp(8), 0, ink.dp(8));
                 TextView name = ink.text(entry.term, 20, ink.ink, ink.casual); name.setSingleLine(true); name.setEllipsize(android.text.TextUtils.TruncateAt.END); words.addView(name);
-                TextView like = ink.text(entry.aliases.isEmpty() ? "Tap to add what it sounds like" : "sounds like " + String.join(", ", entry.aliases), 14, ink.soft, ink.sans);
-                like.setMaxLines(2); like.setEllipsize(android.text.TextUtils.TruncateAt.END); like.setPadding(0, ink.dp(2), 0, 0); words.addView(like);
+                if (!entry.aliases.isEmpty()) {
+                    TextView like = ink.text("sounds like " + String.join(", ", entry.aliases), 14, ink.soft, ink.sans);
+                    like.setMaxLines(2); like.setEllipsize(android.text.TextUtils.TruncateAt.END); like.setPadding(0, ink.dp(2), 0, 0); words.addView(like);
+                }
                 row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
                 Button remove = ink.link("Remove", () -> {
                     List<Vocabulary.Entry> now = new ArrayList<>(Vocabulary.entries(a)); now.removeIf(x -> x.term.equals(entry.term)); Vocabulary.save(a, now);

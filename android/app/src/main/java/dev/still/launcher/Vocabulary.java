@@ -87,7 +87,7 @@ final class Vocabulary {
     static String apply(Context c, String text) {
         if (text == null || text.isEmpty()) return text;
         try { return corrector(c).apply(text); }
-        catch (RuntimeException e) { Diagnostics.error("vocabulary", e.getClass().getSimpleName()); return text; } // Never lose the words over a correction.
+        catch (RuntimeException | LinkageError e) { Diagnostics.error("vocabulary", e.getClass().getSimpleName()); return text; } // Never lose the words over a correction.
     }
     private static synchronized UnaryOperator<String> corrector(Context c) {
         String json = json(c);
@@ -163,12 +163,12 @@ final class Vocabulary {
     private static final String UNSPACED = "\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}";
     private static final String LETTER = "[\\p{L}\\p{M}\\p{N}&&[^" + UNSPACED + "]]";
     private static final String WORD_CHARACTER = "[\\p{L}\\p{M}\\p{N}\\p{Pc}&&[^" + UNSPACED + "]]";
-    private static final Pattern TOKEN = Pattern.compile(LETTER + "(?:[^\\s" + UNSPACED + "]*" + LETTER + ")?", Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern TOKEN = Pattern.compile(LETTER + "(?:[^\\s\\p{Z}" + UNSPACED + "]*" + LETTER + ")?"); // \p{Z}: Unicode spaces, as JS \s; Android's ICU regex has no UNICODE_CHARACTER_CLASS.
     private static final Pattern WORDLIKE = Pattern.compile("[\\p{L}\\p{M}\\p{N}'’-]+");
     private static final Pattern JOINER = Pattern.compile("[\\t\\p{Zs}]+");
     private static final Pattern ASCII_KEY = Pattern.compile("[a-z0-9]+", Pattern.CASE_INSENSITIVE), ALPHA = Pattern.compile("[a-z]+", Pattern.CASE_INSENSITIVE);
     private static final Pattern POSSESSIVE = Pattern.compile("['’]s$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    private static final Pattern INNER_POSSESSIVE = Pattern.compile("['’]s(?=\\s)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS);
+    private static final Pattern INNER_POSSESSIVE = Pattern.compile("['’]s(?=[\\s\\p{Z}])", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     /** {@code text} through the vocabulary {@code entries}. */
     static String apply(List<Entry> entries, String text) { return corrector(entries).apply(text); }
