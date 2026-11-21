@@ -32,7 +32,7 @@ final class ChatGpt {
     static final String MODEL = "gpt-6.1-terra", EFFORT = "low";
     private static final String CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann", ISSUER = "https://auth.openai.com";
     private static final int PORT = 1455; private static final String REDIRECT = "http://127.0.0.1:" + PORT + "/auth/callback";
-    private static final String RESPONSES = "https://chatgpt.com/backend-api/codex/responses";
+    private static final String RESPONSES = "https://chatgpt.com/backend-api/codex/responses", TRANSCRIBE = "https://chatgpt.com/backend-api/transcribe";
     private static final SecureRandom random = new SecureRandom();
     private static final Object tokenLock = new Object();
     private static ServerSocket callbackServer;
@@ -57,6 +57,8 @@ final class ChatGpt {
         JSONObject t = tokens(c); if (t == null) return "";
         String name = claims(t.optString("id_token")).optString("name").trim(); return name.isEmpty() ? "" : name.split("\\s+")[0];
     }
+    /** The full name on the ChatGPT profile; Transcribe drops a cloud transcript that is only this (made up from near-silence). */
+    static String fullName(Context c) { JSONObject t = tokens(c); return t == null ? "" : claims(t.optString("id_token")).optString("name").trim(); }
     static void signOut(Context c) { try { Secrets.put(c, "chatgpt", ""); } catch (Exception ignored) {} }
 
     // ---- Sign-in: browser + loopback callback, as the Codex CLI does ----
@@ -221,6 +223,74 @@ final class ChatGpt {
                 Diagnostics.network("POST chatgpt/responses", code, System.currentTimeMillis() - started, "", e);
                 throw new Exception("Couldn’t reach ChatGPT. Check your connection.", e);
             } finally { conn.disconnect(); if (handle != null) handle.set(null); }
+        }
+    }
+
+    // ---- Transcription (Settings › Dictation › Better transcription; see Transcribe) ----
+
+    /**
+     * Why a transcription request failed, as a short code for diagnostics and fallback: {@code signed_out},
+     * {@code http 429}, {@code http 5xx}-style codes, {@code timeout}, {@code network}, {@code bad_response}.
+     */
+    static final class TranscribeFailed extends Exception { final String reason; TranscribeFailed(String reason) { super(reason); this.reason = reason; } }
+
+    /** File extension the endpoint expects for a MIME type, as Codex maps them; null for an unsupported type. */
+    static String audioExtension(String mime) {
+        return switch (mime) { case "audio/wav" -> "wav"; case "audio/mpeg" -> "mp3"; case "audio/mp4" -> "m4a"; case "audio/webm" -> "webm"; case "audio/ogg" -> "ogg"; default -> null; };
+    }
+
+    /** The multipart body: one {@code file} field named {@code audio.<ext>}, byte for byte as Codex builds it. Pure, for tests. */
+    static byte[] multipart(String boundary, String mime, byte[] audio) {
+        String extension = audioExtension(mime); if (extension == null) throw new IllegalArgumentException("Unsupported audio type " + mime);
+        byte[] head = ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio." + extension + "\"\r\nContent-Type: " + mime + "\r\n\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        byte[] body = new byte[head.length + audio.length + tail.length];
+        System.arraycopy(head, 0, body, 0, head.length); System.arraycopy(audio, 0, body, head.length, audio.length); System.arraycopy(tail, 0, body, head.length + audio.length, tail.length);
+        return body;
+    }
+
+    static String transcribe(Context c, byte[] audio, String mime) throws TranscribeFailed { return transcribe(c, audio, mime, 30_000, null); }
+
+    /**
+     * Transcribes one clip with ChatGPT's dictation endpoint, the one the Codex app uses for voice input with the same
+     * sign-in: {@code POST https://chatgpt.com/backend-api/transcribe}, multipart with a single {@code file} field,
+     * answering {@code {"text": …}}. Request shape from openai/codex {@code codex-rs/backend-client/src/client.rs},
+     * {@code transcribe_audio} (commit 83c46d0, 2026-11). Undocumented: it may change or stop working, so every failure
+     * is a {@link TranscribeFailed} for the caller to fall back on, never a crash. The audio is kept by OpenAI as a
+     * ChatGPT file asset for 30 days. {@code timeoutMs} bounds connecting and reading; {@code handle} lets a caller
+     * disconnect early. Returns the text, possibly empty.
+     */
+    static String transcribe(Context c, byte[] audio, String mime, int timeoutMs, java.util.concurrent.atomic.AtomicReference<HttpURLConnection> handle) throws TranscribeFailed {
+        String boundary = UUID.randomUUID().toString(); byte[] body = multipart(boundary, mime, audio);
+        for (int attempt = 0; ; attempt++) {
+            JSONObject t;
+            try { t = fresh(c, attempt > 0); }
+            catch (SignedOut e) { throw new TranscribeFailed("signed_out"); }
+            catch (java.io.IOException e) { throw new TranscribeFailed("network"); }
+            catch (Exception e) { throw new TranscribeFailed("signed_out"); } // A refresh the sign-in service refused.
+            long started = System.currentTimeMillis(); int code = 0; HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URI(fake() ? URI.create(debugEndpoint).resolve("/backend-api/transcribe").toString() : TRANSCRIBE).toURL().openConnection();
+                if (handle != null) handle.set(conn);
+                conn.setConnectTimeout(timeoutMs); conn.setReadTimeout(timeoutMs); conn.setRequestMethod("POST"); conn.setDoOutput(true); conn.setFixedLengthStreamingMode(body.length);
+                conn.setRequestProperty("Authorization", "Bearer " + t.getString("access_token"));
+                conn.setRequestProperty("ChatGPT-Account-Id", t.optString("account_id")); conn.setRequestProperty("User-Agent", "codex-cli"); conn.setRequestProperty("originator", "codex_cli_rs");
+                conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary); conn.setRequestProperty("Accept", "application/json");
+                try (var out = conn.getOutputStream()) { out.write(body); }
+                code = conn.getResponseCode();
+                if (code == 401 && attempt == 0) continue; // The token may have just expired; refresh once.
+                if (code != 200) {
+                    var err = conn.getErrorStream(); if (err != null) try (err) { err.readNBytes(4000); } // Drained, not logged: it could echo account details.
+                    Diagnostics.network("POST chatgpt/transcribe", code, System.currentTimeMillis() - started, "", new Exception("HTTP " + code));
+                    throw new TranscribeFailed("http " + code);
+                }
+                String text; try (var in = conn.getInputStream()) { text = new String(in.readNBytes(64 * 1024), StandardCharsets.UTF_8); }
+                Diagnostics.network("POST chatgpt/transcribe", code, System.currentTimeMillis() - started, "", null);
+                try { return new JSONObject(text).getString("text").trim(); } catch (Exception e) { throw new TranscribeFailed("bad_response"); }
+            } catch (TranscribeFailed e) { throw e; }
+            catch (java.net.SocketTimeoutException e) { Diagnostics.network("POST chatgpt/transcribe", code, System.currentTimeMillis() - started, "", e); throw new TranscribeFailed("timeout"); }
+            catch (Exception e) { Diagnostics.network("POST chatgpt/transcribe", code, System.currentTimeMillis() - started, "", e); throw new TranscribeFailed("network"); }
+            finally { if (conn != null) conn.disconnect(); if (handle != null) handle.set(null); }
         }
     }
 
