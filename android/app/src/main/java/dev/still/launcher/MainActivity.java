@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
     // Talking on home (see listenOnHome): the greeting becomes the words, the water the voice, the pebble a T for typing.
     private TextView hello, homeHint; private ImageButton homeTalk; private Listen listen; private boolean listenSending, fading;
     private String heardText = ""; private CharSequence helloText; private int helloColor; private boolean helloBreathing;
-    private Runnable homeTidy; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
+    private Runnable homeTidy, untraceHome = () -> {}; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
     private long listenStartedAt; // Since when home has been listening (whether speech was heard is Listen.heard: Silero, even before the model has loaded).
     private String lateSoFar; private View heardRow; // T before the last phrase was transcribed: the words carried over, and the quiet offer of the rest once you've typed.
     /** T this soon after starting, or before any speech, means "I want to type": the audio is dropped unheard. */
@@ -223,6 +223,9 @@ public class MainActivity extends Activity {
             public void full() { sendHeard(); } // Two minutes: as if you'd tapped the words.
         });
         r.start(); if (water != null) water.listen(true);
+        TextView helloView = hello, hintView = homeHint; untraceHome.run(); // check-motion: the words' and the hint's alpha (x1000) while listening, sending and swapping.
+        untraceHome = Motion.trace(root, new String[]{"hello_alpha", "hint_alpha"}, new java.util.function.IntSupplier[]{
+            () -> Math.round(helloView.getAlpha() * 1000), () -> hintView == null ? 0 : Math.round(hintView.getAlpha() * 1000)});
         swapIcon(R.drawable.ic_type, false, "Type instead");
         hello.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); // "Getting ready", "Listening"; the words themselves aren't read out (the microphone would hear them).
         showHello(Dictation.loaded() ? "Listening…" : "Getting ready…", ink.soft, !Dictation.loaded());
@@ -410,6 +413,7 @@ public class MainActivity extends Activity {
     }
     /** Silently, when the page changes. */
     private void stopHomeListening() {
+        untraceHome.run(); untraceHome = () -> {};
         if (listen != null) { listen.cancel(); listen = null; } if (homeTidy != null) { homeTidy.run(); homeTidy = null; }
         unwatchCalls(); listenSending = false; fading = false; heardText = ""; Motion.stop(helloBreath); Motion.stop(hintBreath); if (inking != null) inking.cancel();
         helloBreath = null; hintBreath = null; inking = null; hello = null; homeHint = null; homeTalk = null;
@@ -559,7 +563,9 @@ public class MainActivity extends Activity {
         RequestLog.Entry entry = RequestLog.start(mode, prompt, transcript, previous);
         if (!ChatGpt.signedIn(this)) { entry.signedOut(); status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
         Diagnostics.action(previous == null ? "assistant_submit" : "assistant_retry", prompt.length() + " chars");
-        if (input != null) input.setEnabled(false); status.setText("Thinking…"); thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
+        if (input != null) input.setEnabled(false); status.setText("Thinking…");
+        if (status == homeHint && hintBreath != null) { thinking = hintBreath; hintBreath = null; } // From home: "Transcribing…", "Tidying up…" and "Thinking…" are one breath, never restarted at full ink.
+        else thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
         Assistant assistant = new Assistant(); running = assistant; asking = entry; long started = System.currentTimeMillis();
         assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
             TextView answer;
