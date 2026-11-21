@@ -26,8 +26,8 @@ async function setup(t) {
   const data = await mkdtemp(join(tmpdir(), 'still-obs-')); t.after(() => rm(data, { recursive: true, force: true }));
   const server = createServer({ token, dataDir: data, samplesDir: join(dir, 'voice-samples') }); await new Promise(r => server.listen(0, '127.0.0.1', r));
   t.after(() => { server.close(); server.closeAllConnections(); });
-  const call = async (method, body, auth = token) => {
-    const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/voice-samples`, { method, headers: { Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const call = async (method, body, auth = token, query = '') => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/v1/voice-samples${query}`, { method, headers: { Authorization: 'Bearer ' + auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, body: await res.json() };
   };
   return { call, dir: join(dir, 'voice-samples'), data };
@@ -50,6 +50,7 @@ test('a sample is stored as its raw WAV and a private sidecar, and listed', asyn
   assert.equal(side.audio, s.id + '.wav'); // The sidecar names the WAV beside it; it holds no audio.
   assert.equal((await stat(dir)).mode & 0o777, 0o700); assert.equal((await stat(join(dir, s.id + '.wav'))).mode & 0o777, 0o600);
   const list = await call('GET'); assert.equal(list.body.count, 1); assert.equal(list.body.samples[0].id, s.id);
+  assert.deepEqual((await call('GET', null, token, '?summary=1')).body, { count: 1 });
   assert.equal((await call('POST', s)).body.duplicate, true); assert.equal((await call('GET')).body.count, 1);
   // Nothing about samples reaches diagnostics.
   const events = await readFile(join(data, 'events.json'), 'utf8').catch(() => '[]');

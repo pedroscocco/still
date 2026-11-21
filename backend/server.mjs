@@ -59,6 +59,7 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, sa
       if (samples && path === '/v1/voice-samples') {
         try {
           if (req.method === 'POST') return json(res, 200, samples.add(await body(req, SAMPLE_BODY)));
+          if (req.method === 'GET' && url.searchParams.has('summary')) return json(res, 200, { count: samples.count() }); // The phone's page: just the count.
           if (req.method === 'GET') { const list = samples.list(); return json(res, 200, { count: list.length, samples: list }); }
           return json(res, 404, { error: 'Not found.' });
         } catch (e) {

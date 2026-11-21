@@ -31,7 +31,7 @@ final class Api {
         String requestId = path.startsWith("/v1/jobs/") ? path.substring(9) : data != null && path.equals("/v1/jobs") ? data.optString("id") : UUID.randomUUID().toString();
         long started = System.currentTimeMillis(); int code = 0;
         HttpURLConnection conn = connection(path); conn.setRequestProperty("X-Still-Request-Id", requestId);
-        if (path.equals("/v1/reports")) conn.setReadTimeout(60000);
+        if (path.equals("/v1/reports") || path.equals("/v1/voice-samples")) conn.setReadTimeout(60000); // Both carry a few MB.
         try {
             if (data != null) {
                 conn.setRequestMethod("POST"); conn.setDoOutput(true); conn.setRequestProperty("Content-Type", "application/json");
