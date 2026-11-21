@@ -236,6 +236,7 @@ Each task is self-contained. Check every visible change on the emulator, and rec
   - Backend tests.
 - Risks: private audio, so it's never in Git or diagnostics; the size limit (2 minutes per clip).
 - Validate: backend tests; a round trip from the emulator; one bench run on Pedro's first batch.
+- *Delivered in 0.10.0* (Settings › Dictation › Record voice samples, `scripts/voice-bench.mjs`; see [implementation](../implementation.md#voice-samples-and-the-benchmark)). The bench run on Pedro's first batch is still to do.
 
 ### Later or optional
 
