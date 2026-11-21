@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * What home's habit lines say: each habit's name over today's number against its goal ("Steps   6,240 / 8,000",
+ * What home's habit lines say: each habit's name beside today's number against its goal ("Steps   6,240 / 8,000",
  * "Meditate   5 / 10 min", "Read   not yet"), done habits as their number and a check, and a "+2 more" when the list
  * is long. Pure, so the wording is unit-tested; {@link HabitsPage#homeLines} draws it. See DESIGN.md, Habits.
  */

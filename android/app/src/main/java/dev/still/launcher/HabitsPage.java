@@ -62,10 +62,10 @@ final class HabitsPage {
     }
     /** The hand-drawn check in the accent (Recursive has no ✓), sized to the line. */
     private static void check(android.text.SpannableStringBuilder b, TextView line, Ink ink) {
-        Drawable d = line.getContext().getDrawable(R.drawable.ic_check).mutate(); d.setTint(ink.accent); int size = ink.dp(17); d.setBounds(0, 0, size, size);
+        Drawable d = line.getContext().getDrawable(R.drawable.ic_check).mutate(); d.setTint(ink.accent); int size = ink.dp(15); d.setBounds(0, 0, size, size);
         if (b.length() > 0 && b.charAt(b.length() - 1) != ' ') b.append(' ');
         int at = b.length(); b.append('\u2713'); // A real character underneath, so copied text still reads.
-        b.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), at, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_BASELINE), at, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
     /** The Habits page's and widget's count ("1 of 3 done today"). */
     static String summary(Habits habits) {
