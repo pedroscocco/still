@@ -2,6 +2,7 @@ package dev.still.launcher;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
@@ -58,6 +59,9 @@ final class ShortcutSheet {
     private Overlay overlay; private View dim; private LinearLayout sheet; private OnBackInvokedCallback back;
     private EditText find; private LinearLayout grid, matches; private int barsBottom; private List<String> recent = List.of();
     private boolean closing, keyboardAsked, imeMoving, typed, adding;
+    // Opening with the keyboard as one motion: the sheet keeps room for the keyboard (reserve) from the moment it's asked
+    // for, so it rises once, straight to where it rests on the keyboard, and the keyboard slides up into that room.
+    private int ime, reserve; private Rise rise; private Runnable untrace = () -> {};
     // The swipe up from home.
     private boolean tracking, dragging; private float downX, downY; private VelocityTracker velocity;
 
@@ -105,7 +109,7 @@ final class ShortcutSheet {
             case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 tracking = false; if (!dragging) return false; dragging = false;
                 float vy = 0; if (velocity != null) { velocity.computeCurrentVelocity(1000); vy = velocity.getYVelocity(); velocity.recycle(); velocity = null; }
-                if (action == MotionEvent.ACTION_UP && (progress() > 0.35f || vy < -ink.dp(600))) settle(); else close();
+                if (action == MotionEvent.ACTION_UP && (progress() > 0.35f || vy < -ink.dp(600))) settle(vy, e.getEventTime()); else close();
                 return true;
             }
         }
@@ -121,11 +125,11 @@ final class ShortcutSheet {
     }
 
     /** Opens the sheet all the way (the accessibility action, or a test). */
-    void open() { if (!host.ready() || isOpen()) return; show(); settle(); }
+    void open() { if (!host.ready() || isOpen()) return; show(); settle(Float.NaN, android.os.SystemClock.uptimeMillis()); }
 
     /** Puts it away at once, with no motion (a shortcut opening, or the page changing). */
     void closeNow() {
-        if (overlay == null) return; Overlay o = overlay; overlay = null; sheet = null; dim = null;
+        if (overlay == null) return; stopRise(); untrace.run(); untrace = () -> {}; Overlay o = overlay; overlay = null; sheet = null; dim = null; reserve = 0; ime = 0;
         hideKeyboard(); find = null; grid = null; matches = null; adding = false;
         if (back != null) { activity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(back); back = null; }
         if (o.getParent() instanceof ViewGroup p) p.removeView(o);
@@ -157,10 +161,19 @@ final class ShortcutSheet {
         overlay.setOnApplyWindowInsetsListener((v, insets) -> { if (!imeMoving) rideOn(insets); return insets; });
         overlay.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
             @Override public void onPrepare(WindowInsetsAnimation a) { if ((a.getTypeMask() & WindowInsets.Type.ime()) != 0) imeMoving = true; }
+            @Override public WindowInsetsAnimation.Bounds onStart(WindowInsetsAnimation a, WindowInsetsAnimation.Bounds bounds) {
+                // The keyboard is on its way up and now says how tall it will be: if the room kept for it was a guess
+                // that's off (the first time, or another keyboard), the rise still under way absorbs the difference.
+                int height = bounds.getUpperBound().bottom;
+                if ((a.getTypeMask() & WindowInsets.Type.ime()) != 0 && reserve > 0 && height > barsBottom) { remember(height); reserve(height); }
+                return bounds;
+            }
             @Override public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) { if (imeMoving) rideOn(insets); return insets; }
             @Override public void onEnd(WindowInsetsAnimation a) {
                 if ((a.getTypeMask() & WindowInsets.Type.ime()) == 0) return; imeMoving = false;
-                Overlay o = overlay; WindowInsets now = o == null ? null : o.getRootWindowInsets(); if (now != null) rideOn(now);
+                Overlay o = overlay; WindowInsets now = o == null ? null : o.getRootWindowInsets(); if (now == null) return;
+                rideOn(now); if (now.isVisible(WindowInsets.Type.ime())) remember(ime);
+                reserve(0); // From here the sheet simply rides on the keyboard.
             }
         });
         overlay.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() { // A new page replaced home under it.
@@ -172,15 +185,87 @@ final class ShortcutSheet {
         int w = content.getWidth(), h = content.getHeight();
         sheet.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST));
         sheet.setTranslationY(sheet.getMeasuredHeight());
+        untrace = Motion.trace(overlay, new String[]{"sheet_top", "keyboard_top"}, new java.util.function.IntSupplier[]{
+            () -> { LinearLayout s = sheet; if (s == null) return -1; int[] at = new int[2]; s.getLocationOnScreen(at); return at[1]; },
+            () -> { Overlay o = overlay; return o == null ? -1 : o.getRootView().getHeight() - ime; }});
         back = () -> { if (adding) stopAdding(); else close(); }; activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, back);
         Diagnostics.action("shortcuts_shown", "");
     }
 
     /** The sheet's foot clears the keyboard (or the gesture bar). Not while it slides away, so it leaves with the keyboard. */
-    private void rideOn(WindowInsets insets) {
-        LinearLayout s = sheet; if (s == null || closing) return;
-        int foot = ink.dp(18) + Math.max(barsBottom, insets.getInsets(WindowInsets.Type.ime()).bottom);
-        if (s.getPaddingBottom() != foot) s.setPadding(s.getPaddingLeft(), s.getPaddingTop(), s.getPaddingRight(), foot);
+    private void rideOn(WindowInsets insets) { ime = insets.getInsets(WindowInsets.Type.ime()).bottom; foot(); }
+
+    /** Sets the foot's padding; returns how much taller the sheet got. */
+    private int foot() {
+        LinearLayout s = sheet; if (s == null || closing) return 0;
+        int foot = ink.dp(18) + Math.max(Math.max(barsBottom, ime), reserve), grew = foot - s.getPaddingBottom();
+        if (grew != 0) s.setPadding(s.getPaddingLeft(), s.getPaddingTop(), s.getPaddingRight(), foot);
+        return grew;
+    }
+
+    /**
+     * Keeps {@code px} of room for the keyboard under the shortcuts without moving the sheet this frame: it grows (or
+     * shrinks) at its foot and sits that much lower, and the rise carries it the rest of the way in the same curve.
+     */
+    private void reserve(int px) { reserve(px, true); }
+    /** {@code settle}: once the sheet is at rest, glide to the corrected place (false when a rise is about to start anyway). */
+    private void reserve(int px, boolean settle) {
+        reserve = px; int grew = foot(); LinearLayout s = sheet; if (grew == 0 || s == null) return;
+        s.setTranslationY(s.getTranslationY() + grew);
+        if (!Motion.on()) { s.setTranslationY(0); return; }
+        Rise r = rise; float left = r == null ? 0 : r.left;
+        if (left > 0.08f) r.base += grew / left; // Still rising: the same curve ends at the new place.
+        else if (settle) rise(s.getTranslationY(), Float.NaN, android.os.SystemClock.uptimeMillis()); // Already there: one short settle to the corrected place.
+    }
+
+    /** The keyboard's height on this screen, from the last time it came up (a typical one before that). */
+    private int expectedKeyboard() {
+        int h = activity.getWindow().getDecorView().getHeight();
+        return activity.getSharedPreferences("still", 0).getInt("keyboard_" + h, Math.round(h * 0.37f));
+    }
+    private void remember(int height) {
+        if (height <= barsBottom) return; int h = activity.getWindow().getDecorView().getHeight();
+        activity.getSharedPreferences("still", 0).edit().putInt("keyboard_" + h, height).apply();
+    }
+    private boolean keyboardUp() { Overlay o = overlay; WindowInsets w = o == null ? null : o.getRootWindowInsets(); return w != null && w.isVisible(WindowInsets.Type.ime()); }
+
+    /**
+     * The sheet rises from {@code from} (its translation) to rest, starting at the finger's speed {@code vy} and
+     * slowing to a stop: one curve from the drag to stillness, never a jump in speed as the finger lets go. With no
+     * finger (NaN) it simply decelerates. {@link #reserve} can move where it ends while it runs.
+     */
+    private void rise(float from, float vy, long at) {
+        stopRise(); LinearLayout s = sheet; if (s == null) return;
+        // The curve's starting slope m, in units of the whole distance per whole duration, matches the finger. 3 is a
+        // plain ease-out, the fastest start that doesn't overshoot, so a flick shortens the settle (down to 200 ms)
+        // instead of overshooting; a slow release takes longer (up to 460 ms) so it swells only gently before it slows.
+        float v = Float.isNaN(vy) ? Float.NaN : Math.max(0f, -vy) / 1000f, ms = 380, m = 2.4f; // px per ms
+        if (!Float.isNaN(v) && from > 0) {
+            ms = v > 0 ? Math.max(200f, Math.min(460f, Math.min(1.2f * from / v, 3f * from / v))) : 460f; m = Math.min(3f, v * ms / from);
+            if (3f * from / v < 200f) m = 3f; // A very fast flick over a short way: as quick as an ease-out allows.
+        }
+        rise = new Rise(s, from, m, ms * ValueAnimator.getDurationScale(), at * 1_000_000L); rise.next();
+    }
+    private void stopRise() { Rise r = rise; rise = null; if (r != null) r.stop(); }
+
+    /**
+     * Timed from the moment the finger let go rather than from its first frame (as an animator is), so the frame after
+     * the release has already moved on: no repeated frame at the hand-off. Hermite curve: slope m0 at the start, 0 at the end.
+     */
+    private final class Rise implements android.view.Choreographer.FrameCallback {
+        final LinearLayout s; final float m0, ms; final long start; final boolean away; float base, left = 1f; boolean stopped; Runnable then;
+        Rise(LinearLayout s, float from, float m0, float ms, long startNanos) { this(s, from, m0, ms, startNanos, false); }
+        /** {@code away}: slides down off the screen instead (base is then the distance to go), accelerating from slope m0. */
+        Rise(LinearLayout s, float from, float m0, float ms, long startNanos, boolean away) { this.s = s; base = from; this.m0 = m0; this.ms = Math.max(1f, ms); start = startNanos; this.away = away; }
+        void next() { android.view.Choreographer.getInstance().postFrameCallback(this); }
+        void stop() { stopped = true; android.view.Choreographer.getInstance().removeFrameCallback(this); }
+        @Override public void doFrame(long nanos) {
+            if (stopped || sheet != s) return;
+            float t = Math.min(1f, Math.max(0f, (nanos - start) / 1e6f / ms));
+            if (away) { float from = s.getHeight() - base; s.setTranslationY(from + base * (m0 * t + (1 - m0) * t * t * t)); } // Leaves at the finger's speed, or from rest, and speeds up.
+            else { float h = m0 * (t - 2 * t * t + t * t * t) + 3 * t * t - 2 * t * t * t; left = 1f - h; s.setTranslationY(base * left); }
+            if (t < 1f) next(); else { if (rise == this) rise = null; if (then != null) then.run(); }
+        }
     }
 
     private int height() { return sheet == null ? 1 : Math.max(1, sheet.getHeight() > 0 ? sheet.getHeight() : sheet.getMeasuredHeight()); }
@@ -191,25 +276,45 @@ final class ShortcutSheet {
     private void follow(float risen) {
         if (sheet == null) return; int h = height();
         float over = Math.max(0, risen - h); float y = risen <= h ? h - risen : -Math.min(ink.dp(16), over * 0.25f);
-        sheet.animate().cancel(); sheet.setTranslationY(y); dim.setAlpha(dimMax() * Math.min(1f, risen / h));
+        stopRise(); sheet.animate().cancel(); sheet.setTranslationY(y); dim.setAlpha(dimMax() * Math.min(1f, risen / h));
     }
 
-    private void settle() {
-        if (sheet == null) return; sheet.animate().cancel(); dim.animate().cancel();
-        if (!Motion.on()) { sheet.setTranslationY(0); dim.setAlpha(dimMax()); }
-        else { sheet.animate().translationY(0).setDuration(320).setInterpolator(Motion.SETTLE).start(); dim.animate().alpha(dimMax()).setDuration(320).start(); }
+    /** Settles it open, carrying on from the finger's speed ({@code vy} px/s, up negative; NaN with no finger) from when it let go ({@code at}, uptime ms). */
+    private void settle(float vy, long at) {
+        if (sheet == null) return; stopRise(); sheet.animate().cancel(); dim.animate().cancel();
         // Ready to type: the keyboard starts up as the sheet settles (once per opening; if it's put away it stays away).
-        if (!keyboardAsked) { keyboardAsked = true; showKeyboard(); }
+        // The sheet makes room for it now, so sheet and keyboard arrive together rather than the sheet settling and then
+        // being lifted again. If no keyboard comes (a hardware one, or it's turned off), the room goes again.
+        if (!keyboardAsked) {
+            keyboardAsked = true;
+            if (Motion.on() && !keyboardUp()) {
+                reserve(expectedKeyboard(), false); LinearLayout s = sheet;
+                s.postDelayed(() -> { if (sheet == s && reserve > 0 && !imeMoving && !keyboardUp()) reserve(0); }, 1000);
+            }
+            showKeyboard();
+        }
+        if (!Motion.on()) { sheet.setTranslationY(0); dim.setAlpha(dimMax()); }
+        else { rise(sheet.getTranslationY(), vy, at); dim.animate().alpha(dimMax()).setDuration(380).start(); }
         sheet.post(() -> { if (grid != null && grid.getChildCount() > 0) grid.getChildAt(0).sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED); });
     }
 
     /** Slides away, a little quicker than it came, the keyboard going down with it. */
-    void close() {
+    void close() { close(Float.NaN, android.os.SystemClock.uptimeMillis()); }
+
+    /**
+     * Slides away carrying on from a downward swipe ({@code vy} px/s, down positive, let go at {@code at}): never
+     * stopping where the finger let go and starting again, it leaves at least as fast as the finger and speeds up.
+     */
+    private void close(float vy, long at) {
         if (sheet == null || closing) return;
         if (!Motion.on()) { closeNow(); return; }
-        closing = true; LinearLayout s = sheet; View d = dim; hideKeyboard();
-        d.animate().alpha(0).setDuration(220).start();
-        s.animate().translationY(height()).setDuration(220).setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f)).withEndAction(() -> { closing = false; if (sheet == s) closeNow(); }).start();
+        stopRise(); sheet.animate().cancel(); closing = true; LinearLayout s = sheet; View d = dim; hideKeyboard();
+        float way = Math.max(1f, height() - s.getTranslationY()), v = Float.isNaN(vy) ? 0f : Math.max(0f, vy) / 1000f, ms = 220f; // px per ms
+        if (v * ms > way) ms = Math.max(120f, way / v); // A quick flick: no slower than the finger, over at least 120 ms.
+        float m = Math.min(1f, v * ms / way);
+        d.animate().alpha(0).setDuration((long) ms).start();
+        Rise r = new Rise(s, way, m, ms * ValueAnimator.getDurationScale(), at * 1_000_000L, true);
+        r.then = () -> { closing = false; if (sheet == s) closeNow(); }; rise = r; r.next();
     }
 
     private void showKeyboard() {
@@ -385,6 +490,7 @@ final class ShortcutSheet {
         private float y0, x0, start; private boolean pulling; private VelocityTracker v;
         Overlay(Context c) { super(c); setClipChildren(false); }
         @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (closing) return false; // Already on its way out.
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> { y0 = e.getY(); x0 = e.getX(); pulling = false; if (v != null) v.recycle(); v = VelocityTracker.obtain(); v.addMovement(e); }
                 case MotionEvent.ACTION_MOVE -> { if (v != null) v.addMovement(e); float dy = e.getY() - y0;
@@ -397,10 +503,10 @@ final class ShortcutSheet {
             if (!pulling) return super.onTouchEvent(e);
             if (v != null) v.addMovement(e);
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_MOVE -> { if (sheet != null) { float down = Math.max(0, e.getY() - start); sheet.animate().cancel(); sheet.setTranslationY(down); dim.setAlpha(dimMax() * (1f - Math.min(1f, down / height()))); } }
+                case MotionEvent.ACTION_MOVE -> { if (sheet != null) { float down = Math.max(0, e.getY() - start); stopRise(); sheet.animate().cancel(); sheet.setTranslationY(down); dim.setAlpha(dimMax() * (1f - Math.min(1f, down / height()))); } }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     pulling = false; float vy = 0; if (v != null) { v.computeCurrentVelocity(1000); vy = v.getYVelocity(); v.recycle(); v = null; }
-                    if (progress() < 0.7f || vy > ink.dp(600)) close(); else settle();
+                    if (progress() < 0.7f || vy > ink.dp(600)) close(vy, e.getEventTime()); else settle(vy, e.getEventTime());
                 }
             }
             return true;

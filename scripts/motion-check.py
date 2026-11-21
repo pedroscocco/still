@@ -112,12 +112,13 @@ def gfx_summary(text):
 
 # ---------------------------------------------------------------- analysis
 
-def motions(samples, jitter=2.0, rest_ms=150, scale=1.0):
+def motions(samples, jitter=2.0, rest_ms=150, scale=1.0, split_gaps=False):
     """Splits samples [(t_s, pos or None)] into separate motions: runs of change separated by at least rest_ms of
-    stillness, or by frames where the edge isn't found. A gap in the recording with movement across it stays one motion (and is flagged)."""
+    stillness, or by frames where the edge isn't found. In a video, a gap with movement across it stays one motion (and
+    is flagged); a trace logs every frame while it runs, so a gap there (split_gaps) means it stopped and started again."""
     runs, cur = [], []
     for t, p in samples:
-        if p is None: runs.append(cur); cur = []
+        if p is None or (split_gaps and cur and (t / scale - cur[-1][0]) * 1000 > rest_ms): runs.append(cur); cur = []
         if p is not None: cur.append((t / scale, p))
     runs.append(cur); out = []
     for pts in runs:
@@ -273,6 +274,7 @@ def main():
     ap.add_argument('video', nargs='?', help='a recording to analyse (omit with --record or --trace-only)')
     ap.add_argument('--record', action='store_true', help='record your emulator (ANDROID_SERIAL) while running --do commands')
     ap.add_argument('--trace', action='store_true', help='also collect the debug build\'s StillMotion trace while recording')
+    ap.add_argument('--trace-file', help='analyse a saved trace (NAME-trace.txt from an earlier run, or `adb logcat -v raw -s StillMotion:D` output)')
     ap.add_argument('--trace-only', action='store_true', help='no video: the trace and gfxinfo only')
     ap.add_argument('--do', action='append', default=[], help='a device shell command (repeatable): "input swipe …", "sleep 1", "input keyevent BACK"')
     ap.add_argument('--pkg', default='dev.still.launcher.debug')
@@ -294,6 +296,8 @@ def main():
     video = pathlib.Path(a.video) if a.video else None
     if a.record or a.trace_only:
         video, gfx, trace = record(a, outdir)
+        if trace: (outdir / f'{a.name}-trace.txt').write_text(trace)
+    if a.trace_file: trace = pathlib.Path(a.trace_file).read_text()
     scale = a.slow if (a.record or a.trace_only) else 1
     win = tuple(map(float, a.window.split('-'))) if a.window else None
     all_series = []  # (label, samples)
@@ -311,7 +315,7 @@ def main():
     if win: all_series = [(l, [(t, v) for t, v in s if win[0] <= t <= win[1]]) for l, s in all_series]
     plotted, flag_times, csv_rows, first = [], [], [], None
     for label, samples in all_series:
-        found = motions(samples, a.jitter, a.rest_ms, scale)
+        found = motions(samples, a.jitter, a.rest_ms, scale, split_gaps=label.startswith('trace'))
         if not found: report.append(f'== {label}: no motion found'); continue
         for k, w in enumerate(found, 1):
             s, sm, flags = analyse(w, a.gap_ms, a.jitter); t0 = s['start']; tag = f'{label} #{k}'
