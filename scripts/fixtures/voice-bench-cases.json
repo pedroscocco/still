@@ -1083,5 +1083,325 @@
    "gain": 1.0,
    "peak": 0.00039999998989515007
   }
+ ],
+ "vocabulary": [
+  {
+   "name": "T3 Code exact aliases and boundaries",
+   "entries": [
+    {
+     "term": "AI",
+     "aliases": [
+      "ay eye"
+     ]
+    },
+    {
+     "term": "Bob",
+     "aliases": [
+      "Robert"
+     ]
+    },
+    {
+     "term": "Roberts",
+     "aliases": []
+    },
+    {
+     "term": "O'Reilly",
+     "aliases": [
+      "\"the publisher\""
+     ]
+    },
+    {
+     "term": "GitHub",
+     "aliases": []
+    },
+    {
+     "term": "McDonald’s",
+     "aliases": []
+    },
+    {
+     "term": "King’s Cross",
+     "aliases": []
+    },
+    {
+     "term": "C#",
+     "aliases": []
+    },
+    {
+     "term": "React",
+     "aliases": [
+      "瑞安特"
+     ]
+    },
+    {
+     "term": "Kubernetes",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "a test with a i and ay eye. Robert, Roberts. \"the publisher\" and the publisher. (git hub), git (hub). git hub's API, git hub’s API, git’s hub, mac donald's menu, king's cross. vitamin c and plan c. 我用github和瑞安特，部署到kubernetis上。Robert用git hub。githubで管理する。",
+     "a test with AI and AI. Bob, Roberts. O'Reilly and the publisher. (GitHub), git (hub). GitHub's API, GitHub’s API, git’s hub, McDonald’s menu, King’s Cross. vitamin c and plan c. 我用GitHub和React，部署到Kubernetes上。Bob用GitHub。GitHubで管理する。"
+    ]
+   ]
+  },
+  {
+   "name": "fuzzy terms and aliases",
+   "entries": [
+    {
+     "term": "GitHub",
+     "aliases": []
+    },
+    {
+     "term": "Bob",
+     "aliases": [
+      "Robert"
+     ]
+    },
+    {
+     "term": "T3 Code",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "git hub and Robert on the server",
+     "GitHub and Bob on the server"
+    ],
+    [
+     "git hub Robert",
+     "GitHub Bob"
+    ]
+   ]
+  },
+  {
+   "name": "tail scale",
+   "entries": [
+    {
+     "term": "Tailscale",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "Turn on tail scale, please.",
+     "Turn on Tailscale, please."
+    ],
+    [
+     "Tail scale's on.",
+     "Tailscale's on."
+    ],
+    [
+     "TAIL SCALE",
+     "TAILSCALE"
+    ],
+    [
+     "Is tail-scale up?",
+     "Is Tailscale up?"
+    ],
+    [
+     "Is tailscale up?",
+     "Is tailscale up?"
+    ]
+   ]
+  },
+  {
+   "name": "aliases win",
+   "entries": [
+    {
+     "term": "Tailscale",
+     "aliases": [
+      "tales",
+      "tell scale"
+     ]
+    },
+    {
+     "term": "Cutline",
+     "aliases": [
+      "cut line"
+     ]
+    },
+    {
+     "term": "Still",
+     "aliases": [
+      "steel"
+     ]
+    }
+   ],
+   "cases": [
+    [
+     "Open tales and cut line in steel.",
+     "Open Tailscale and Cutline in Still."
+    ],
+    [
+     "Tell Scale",
+     "Tailscale"
+    ]
+   ]
+  },
+  {
+   "name": "common words left alone",
+   "entries": [
+    {
+     "term": "Still",
+     "aliases": []
+    },
+    {
+     "term": "Porto",
+     "aliases": []
+    },
+    {
+     "term": "Marta",
+     "aliases": []
+    },
+    {
+     "term": "Cutline",
+     "aliases": []
+    },
+    {
+     "term": "Pedro",
+     "aliases": []
+    },
+    {
+     "term": "Tailscale",
+     "aliases": []
+    },
+    {
+     "term": "Wispr",
+     "aliases": []
+    },
+    {
+     "term": "Recursive",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "I still want to go to the port tomorrow.",
+     "I still want to go to the port tomorrow."
+    ],
+    [
+     "Tell Mark about the cut and the line.",
+     "Tell Mark about the cut and the line."
+    ],
+    [
+     "The table is stale.",
+     "The table is stale."
+    ],
+    [
+     "Take a whisper and a wisp of smoke.",
+     "Take a whisper and a wisp of smoke."
+    ],
+    [
+     "It recurs, a cursive hand.",
+     "It recurs, a cursive hand."
+    ],
+    [
+     "Put the pedal down.",
+     "Put the pedal down."
+    ],
+    [
+     "It still hurts a bit.",
+     "It still hurts a bit."
+    ],
+    [
+     "Sale scale tail.",
+     "Sale scale tail."
+    ],
+    [
+     "still",
+     "still"
+    ],
+    [
+     "Open stil",
+     "Open stil"
+    ]
+   ]
+  },
+  {
+   "name": "case of inner capitals",
+   "entries": [
+    {
+     "term": "GitHub",
+     "aliases": []
+    },
+    {
+     "term": "AI",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "github and ai",
+     "GitHub and AI"
+    ]
+   ]
+  },
+  {
+   "name": "short keys exact only",
+   "entries": [
+    {
+     "term": "AI",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "an apple and a pear",
+     "an apple and a pear"
+    ]
+   ]
+  },
+  {
+   "name": "near misses",
+   "entries": [
+    {
+     "term": "Kubernetes",
+     "aliases": []
+    },
+    {
+     "term": "Parakeet",
+     "aliases": []
+    },
+    {
+     "term": "Recursive",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "Deploy to kubernetis with parakeat.",
+     "Deploy to Kubernetes with Parakeet."
+    ],
+    [
+     "recursiv",
+     "Recursive"
+    ]
+   ]
+  },
+  {
+   "name": "Marta",
+   "entries": [
+    {
+     "term": "Marta",
+     "aliases": []
+    }
+   ],
+   "cases": [
+    [
+     "Text Martha.",
+     "Text Marta."
+    ]
+   ]
+  },
+  {
+   "name": "empty vocabulary",
+   "entries": [],
+   "cases": [
+    [
+     "git hub, tail scale",
+     "git hub, tail scale"
+    ]
+   ]
+  }
  ]
 }

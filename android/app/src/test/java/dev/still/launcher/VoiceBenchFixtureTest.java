@@ -11,7 +11,8 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 /**
- * The Mac benchmark (scripts/voice-bench.py) ports Speech, Vad.Tracker/Clip and Conditioning to Python. Both sides
+ * The Mac benchmark ports Speech, Vad.Tracker/Clip and Conditioning to Python (scripts/voice-bench.py) and
+ * Vocabulary to JavaScript (scripts/bench/vocabulary.mjs). All sides
  * check themselves against scripts/fixtures/voice-bench-cases.json, so a change here that the port doesn't follow
  * fails (regenerate the fixture's expectations only together with the port).
  */
@@ -58,6 +59,15 @@ public class VoiceBenchFixtureTest {
             assertEquals(name, k.getDouble("level"), level, 1e-4 * Math.max(1, k.getDouble("level")));
             assertEquals(name, k.getDouble("gain"), gain, 1e-4 * Math.max(1, k.getDouble("gain")));
             assertEquals(name, k.getDouble("peak"), peak, 1e-4);
+        }
+    }
+
+    @Test public void vocabularyMatchesThePort() throws Exception {
+        JSONArray groups = fixture().getJSONArray("vocabulary");
+        for (int g = 0; g < groups.length(); g++) {
+            JSONObject group = groups.getJSONObject(g); List<Vocabulary.Entry> entries = Vocabulary.fromJson(group.getJSONArray("entries").toString());
+            JSONArray cases = group.getJSONArray("cases");
+            for (int c = 0; c < cases.length(); c++) assertEquals(group.getString("name"), cases.getJSONArray(c).getString(1), Vocabulary.apply(entries, cases.getJSONArray(c).getString(0)));
         }
     }
 

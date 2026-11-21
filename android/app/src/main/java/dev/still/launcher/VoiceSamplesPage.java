@@ -57,11 +57,11 @@ final class VoiceSamplesPage {
         LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, -2); pl.topMargin = ink.dp(10); content.addView(places, pl);
 
         // The pebble sits in a roomy row so its rings (drawn on this row's overlay) have space to spread.
-        LinearLayout stage = new LinearLayout(a); stage.setGravity(Gravity.CENTER); stage.setClipChildren(false); stage.setClipToPadding(false); stage.setPadding(0, ink.dp(30), 0, ink.dp(10));
+        LinearLayout stage = new LinearLayout(a); stage.setGravity(Gravity.CENTER); stage.setClipChildren(false); stage.setClipToPadding(false); stage.setPadding(0, ink.dp(30), 0, ink.dp(30)); // Rings spread 26dp.
         pebble = ink.pebble(R.drawable.ic_mic, "Record", true, this::pressed); pebble.setPadding(ink.dp(24), ink.dp(24), ink.dp(24), ink.dp(24));
         stage.addView(pebble, new LinearLayout.LayoutParams(ink.dp(84), ink.dp(84)));
         content.addView(stage, new LinearLayout.LayoutParams(-1, -2));
-        hint = ink.text("Tap to record", 15, ink.soft, ink.sans); hint.setGravity(Gravity.CENTER); hint.setPadding(0, ink.dp(2), 0, ink.dp(6)); content.addView(hint, new LinearLayout.LayoutParams(-1, -2));
+        hint = ink.text("Tap to record", 15, ink.soft, ink.sans); hint.setGravity(Gravity.CENTER); hint.setPadding(0, 0, 0, ink.dp(6)); content.addView(hint, new LinearLayout.LayoutParams(-1, -2));
 
         title(content, "What you said");
         reference = ink.field("Type exactly what you said", false); reference.setMinLines(3); reference.setGravity(Gravity.TOP | Gravity.START);
@@ -202,14 +202,14 @@ final class VoiceSamplesPage {
     /** Brings the hint, the draft and the actions in line with the state. */
     private void refresh() {
         boolean recording = recorder != null, have = take != null;
-        if (!recording) { hint.setTypeface(have ? ink.mono : ink.sans); hint.setTextColor(ink.soft); hint.setText(have ? VoiceSamples.clock(take.length) + " recorded · tap to record again" : "Tap to record"); }
+        if (!recording) { hint.setTypeface(ink.sans); hint.setTextColor(ink.soft); hint.setText(have ? VoiceSamples.clock(take.length) + " recorded. Tap to record again." : "Tap to record"); }
         boolean showDraft = have && !draft.isEmpty();
         if (have && !draft.isEmpty()) draftLine.setText(fromDraft ? "Started from the on-device draft. Fix every word that isn’t what you said." : "On-device draft, not checked: “" + draft + "”");
         else if (!(have && draftLine.getText().toString().startsWith("Getting"))) draftLine.setText("");
         draftLine.setVisibility(draftLine.getText().length() > 0 ? View.VISIBLE : View.GONE);
         useDraft.setVisibility(showDraft && !fromDraft ? View.VISIBLE : View.GONE);
         boolean ready = have && !sending && !recording && reference.getText().toString().trim().length() > 0;
-        send.setEnabled(ready); send.setAlpha(ready ? 1f : 0.45f);
+        send.setEnabled(ready); send.setAlpha(ready ? 1f : 0.45f); if (ready) ink.lift(send, 3); else send.setElevation(0); // Only pressables lift.
         discard.setVisibility(have || recording ? View.VISIBLE : View.INVISIBLE);
         pebble.setEnabled(!sending);
     }
