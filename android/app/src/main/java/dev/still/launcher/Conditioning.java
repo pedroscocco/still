@@ -46,9 +46,14 @@ final class Conditioning {
         float r = 1 - KNEE; return Math.copySign(KNEE + r * (float) Math.tanh((a - KNEE) / r), v);
     }
 
-    /** Frame peaks gathered as audio arrives, so a running level ("the speech so far") is cheap. */
+    /**
+     * Frame peaks gathered as audio arrives, in a histogram of 400 log-spaced bins from {@link #SILENT} to 1 (each
+     * about 1.7% wide), so the level of "everything so far" is cheap to ask for at every 32 ms window, even ten
+     * minutes in. Memory is fixed.
+     */
     static final class Meter {
-        private float[] peaks = new float[256]; private int count;
+        private static final int BINS = 400; private static final double DECADES = 3; // SILENT (1e-3) to 1.
+        private final int[] bins = new int[BINS]; private int count, audible;
         private float hi = Float.NEGATIVE_INFINITY, lo = Float.POSITIVE_INFINITY; private int inFrame;
 
         void add(float[] samples, int from, int to) {
@@ -58,16 +63,15 @@ final class Conditioning {
             }
         }
         private void push(float peak) {
-            if (count == peaks.length) peaks = java.util.Arrays.copyOf(peaks, count * 2);
-            peaks[count++] = peak;
+            count++; if (peak < SILENT) return;
+            int bin = (int) (Math.log10(peak / SILENT) / DECADES * BINS); bins[Math.min(BINS - 1, bin)]++; audible++;
         }
-        /** The 98th percentile of audible frame peaks so far, or 0 when nothing is audible. */
+        /** The 98th percentile of audible frame peaks so far (the middle of its bin), or 0 when nothing is audible. */
         float level() {
-            float[] audible = new float[count]; int n = 0;
-            for (int i = 0; i < count; i++) if (peaks[i] >= SILENT) audible[n++] = peaks[i];
-            if (n == 0) return 0;
-            java.util.Arrays.sort(audible, 0, n);
-            return audible[Math.min(n - 1, (int) Math.floor(PERCENTILE * (n - 1)))];
+            if (audible == 0) return 0;
+            int rank = (int) Math.floor(PERCENTILE * (audible - 1)), seen = 0;
+            for (int b = 0; b < BINS; b++) { seen += bins[b]; if (seen > rank) return (float) (SILENT * Math.pow(10, (b + 0.5) * DECADES / BINS)); }
+            return 1;
         }
         int frames() { return count; }
     }

@@ -43,16 +43,15 @@ final class Vad implements AutoCloseable {
     /**
      * The scorer: Silero, or the level fallback. Silero hears a boosted copy: on its own it scores a whisper at -50 dBFS
      * as silence (it heard 0 s of a 3.5 s whispered sentence; boosted, 3.9 s). The boost is the {@link Conditioning}
-     * gain of everything heard so far, updated each second; noise boosted 8× still scores as noise. The level
-     * fallback is never boosted: it is the old gate, exactly.
+     * gain of everything heard so far, updated every window so a whisper's first word counts; noise boosted 8× still
+     * scores as noise. The level fallback is never boosted: it is the old gate, exactly.
      */
     Scorer scorer() {
         com.k2fsa.sherpa.onnx.Vad s = silero; if (s == null) return LEVEL;
-        Conditioning.Meter meter = new Conditioning.Meter(); float[] gain = {1}; int[] windows = {0};
+        Conditioning.Meter meter = new Conditioning.Meter();
         return w -> {
-            meter.add(w, 0, w.length);
-            if (windows[0]++ % 32 == 0) gain[0] = Conditioning.gain(meter.level());
-            float[] boosted = new float[w.length]; for (int i = 0; i < w.length; i++) boosted[i] = Conditioning.limit(w[i] * gain[0]);
+            meter.add(w, 0, w.length); float gain = Conditioning.gain(meter.level());
+            float[] boosted = new float[w.length]; for (int i = 0; i < w.length; i++) boosted[i] = Conditioning.limit(w[i] * gain);
             return s.compute(boosted);
         };
     }
