@@ -20,6 +20,10 @@
 
 The shared helpers (`open_settings`, `tap_scrolling`, `no_prompts`) are used by the other smoke scripts.
 
+## Better transcription smoke test
+
+`scripts/smoke-transcribe.py` checks `Transcribe`'s tiers without the speech model or any UI wiring, against the fake `/backend-api/transcribe` in `scripts/fake-responses.mjs` (its reply is set with `POST /fake/transcribe-mode`). It copies `scripts/fixtures/dictation.wav` to the debug app's `files/home-listen.wav` and runs it through the `debugTierTranscribe` hook. It checks that with the setting off (the default) nothing is uploaded; that once **Better transcription** is turned on in Settings the clip goes up as AAC in M4A (about 10 KB) with the sign-in headers and the cloud text comes back; that no speech is never uploaded; that a 429, a 500, a non-JSON reply, an implausibly long reply and a reply slower than the budget all fall back to the on-device tier; and that the `dictation_cloud` diagnostics never hold the words. Set `ANDROID_SERIAL` and `FAKE_PORT`. It uses no ChatGPT quota and clears the debug app's data.
+
 ## Observed locally
 
 A real Codex query succeeded directly, then the Android emulator smoke test passed pairing, chat, and history restoration after process restart. The authenticated Tailscale HTTPS health endpoint also returned 200. These are separate checks; the initial emulator chat used host-loopback HTTP in the debug build.

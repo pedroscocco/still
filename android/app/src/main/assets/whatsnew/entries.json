@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.0-better-transcription",
+      "version": "0.10.0",
+      "date": "2026-11-21",
+      "title": "Better transcription, if you want it",
+      "points": [
+        "A new switch in Settings › Dictation sends your speech to ChatGPT's own transcription, which hears whispers far better.",
+        "It uses your ChatGPT sign-in. OpenAI keeps the audio for 30 days.",
+        "It's off unless you turn it on. Off, or offline, or slow, and the phone's own model does it as before."
+      ],
+      "image": "better-transcription.jpg",
+      "reports": []
+    },
+    {
       "id": "0.9.9-hear-whispers",
       "version": "0.9.9",
       "date": "2026-11-21",

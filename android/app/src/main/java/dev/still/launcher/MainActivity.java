@@ -640,7 +640,7 @@ public class MainActivity extends Activity {
         if (Dictation.downloading()) { showDownload(); return; }
         boolean metered = getSystemService(ConnectivityManager.class).isActiveNetworkMetered();
         Ink.show(new AlertDialog.Builder(this).setTitle("Download the speech model?")
-            .setMessage("Dictation runs entirely on this phone. The model is about 670 MB" + (metered ? ". You’re on a metered connection; Wi-Fi is recommended." : ", downloaded once."))
+            .setMessage("The speech model runs on this phone. It’s about 670 MB" + (metered ? ". You’re on a metered connection; Wi-Fi is recommended." : ", downloaded once."))
             .setNegativeButton("Not now", null).setPositiveButton("Download", (d, w) -> startDownload()), ink);
     }
     private void startDownload() {
@@ -681,11 +681,20 @@ public class MainActivity extends Activity {
         assistantPanel.addView(primary(ink.pill("Save", true, () -> { prefs.edit().putString("name", nameField.getText().toString().trim()).putString("about", about.getText().toString().trim()).apply(); toast("Saved."); })));
 
         LinearLayout dictationPanel = section(content, "Dictation");
-        dictationPanel.addView(downloadLine = text(Dictation.ready(this) ? "On-device speech model ready (Parakeet v3, ~670 MB). Audio never leaves the phone."
+        dictationPanel.addView(downloadLine = text(Dictation.ready(this) ? "On-device speech model ready (Parakeet v3, ~670 MB)." + (Transcribe.switchedOn(this) ? "" : " Audio never leaves the phone.")
             : Dictation.downloading() ? "Downloading speech model… " + Dictation.downloaded() * 100 / Dictation.TOTAL_BYTES + "%"
             : "Dictation uses an on-device model (Parakeet v3, ~670 MB, 25 languages).", 15, ink.soft));
         if (Dictation.ready(this)) dictationPanel.addView(button("Delete speech model", () -> { worker.execute(() -> { Dictation.delete(this); ui(this::settings); }); }));
         else if (!Dictation.downloading()) dictationPanel.addView(button("Download speech model", this::offerDownload));
+        android.widget.Switch cloud = new android.widget.Switch(this); cloud.setText("Better transcription"); cloud.setTextSize(16); cloud.setTypeface(ink.sans); cloud.setTextColor(ink.ink);
+        cloud.setChecked(Transcribe.switchedOn(this)); cloud.setMinHeight(dp(48)); cloud.setPadding(0, dp(6), 0, dp(2));
+        cloud.setOnCheckedChangeListener((v, on) -> {
+            Transcribe.switchedOn(this, on); Diagnostics.action("dictation_cloud_setting", on ? "on" : "off");
+            if (downloadLine != null && Dictation.ready(this)) downloadLine.setText("On-device speech model ready (Parakeet v3, ~670 MB)." + (on ? "" : " Audio never leaves the phone."));
+        });
+        gap(dictationPanel, 8); dictationPanel.addView(cloud);
+        dictationPanel.addView(text("Sends your speech to OpenAI with your ChatGPT account, where it’s kept for 30 days. Off keeps everything on the phone."
+            + (signedIn ? "" : " Needs ChatGPT sign-in."), 15, ink.soft));
         android.widget.Switch tidyUp = new android.widget.Switch(this); tidyUp.setText("Tidy up with ChatGPT"); tidyUp.setTextSize(16); tidyUp.setTypeface(ink.sans); tidyUp.setTextColor(ink.ink);
         tidyUp.setChecked(Cleanup.switchedOn(this)); tidyUp.setMinHeight(dp(48)); tidyUp.setPadding(0, dp(6), 0, dp(2));
         tidyUp.setOnCheckedChangeListener((v, on) -> { Cleanup.switchedOn(this, on); Diagnostics.action("dictation_cleanup_setting", on ? "on" : "off"); });
@@ -865,6 +874,8 @@ public class MainActivity extends Activity {
             if (intent.getBooleanExtra("debugReport", false)) { home(); handler.postDelayed(this::openReport, 500); return true; } // motion-check.py: the report page without a shake.
             String dictated = intent.getStringExtra("debugDictation"); // As if transcribed: exercises the clean-up pass without the speech model.
             if (dictated != null) { cancelAssistant(); forget(); assistant(); insertDictation(dictated); return true; }
+            String tierWav = intent.getStringExtra("debugTierTranscribe"); // Transcribe's tiers on a WAV in files/ (no UI): the result goes to files/tier-transcribe.json.
+            if (tierWav != null) { debugTierTranscribe(tierWav, intent.getFloatExtra("debugVoiceSeconds", -1)); return false; }
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
                 assistant(); transcribing = true; status.setText("Transcribing…"); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
@@ -874,6 +885,23 @@ public class MainActivity extends Activity {
             }
         }
         return false;
+    }
+    /**
+     * Debug builds only: runs a 16 kHz WAV from the files directory through {@link Transcribe} and writes the text, tier and
+     * fallback reason to {@code files/tier-transcribe.json} for scripts/smoke-transcribe.py. Speech seconds come from the
+     * {@code debugVoiceSeconds} extra, or the level count ({@link Speech}) until the voice detector replaces it.
+     */
+    private void debugTierTranscribe(String wav, float voiceSeconds) {
+        File result = new File(getFilesDir(), "tier-transcribe.json"); result.delete();
+        worker.execute(() -> {
+            float[] samples; try { samples = Dictation.readWav(new File(getFilesDir(), wav)); } catch (Exception e) { Diagnostics.error("tier_transcribe", e); return; }
+            float voice = voiceSeconds;
+            if (voice < 0) { Speech s = new Speech(); for (int at = 0; at < samples.length; at += Speech.CHUNK) s.level(Speech.level(samples, at, Math.min(samples.length, at + Speech.CHUNK))); voice = s.voiced() / 10f; }
+            Transcribe.transcribe(this, samples, voice, r -> worker.execute(() -> {
+                try { java.nio.file.Files.write(result.toPath(), new JSONObject().put("text", r.text).put("tier", r.tier.name()).put("fallback", r.fallback == null ? JSONObject.NULL : r.fallback).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+                catch (Exception e) { Diagnostics.error("tier_transcribe", e); }
+            }));
+        });
     }
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;

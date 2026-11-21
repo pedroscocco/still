@@ -4,8 +4,35 @@ import { writeFileSync } from 'node:fs';
 const port = Number(process.env.PORT || 9150), log = process.env.FAKE_LOG || '/tmp/still-fake-last.json';
 const sse = (res, events) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); let i = 0;
   const next = () => { if (i >= events.length) return res.end(); res.write('data: ' + JSON.stringify(events[i++]) + '\n\n'); setTimeout(next, 120); }; next(); };
+// Fake of ChatGPT's dictation endpoint (ChatGpt.transcribe, Transcribe.java). It can't hear, so the reply is set by
+// POST /fake/transcribe-mode with one of: ok, slow, 429, 500, long, garbage. Each upload is described in TRANSCRIBE_LOG.
+let transcribeMode = 'ok';
+const transcribeLog = process.env.TRANSCRIBE_LOG || log.replace(/(\.json)?$/, '-transcribe.json');
+const transcribe = (req, res, raw) => {
+  const boundary = (/boundary=(.+)$/.exec(req.headers['content-type'] || '') || [])[1];
+  if (req.headers.authorization !== 'Bearer debug' || req.headers['chatgpt-account-id'] !== 'debug') { res.writeHead(401); return res.end('{}'); }
+  const text = raw.toString('latin1'), head = text.indexOf('\r\n\r\n'), end = text.lastIndexOf(`\r\n--${boundary}--\r\n`);
+  const part = boundary && text.startsWith(`--${boundary}\r\n`) && head > 0 && end > head ? text.slice(0, head) : '';
+  const field = /Content-Disposition: form-data; name="file"; filename="audio\.(\w+)"\r\nContent-Type: (audio\/[\w-]+)$/.exec(part);
+  if (!field) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end('{"error":"bad multipart"}'); }
+  const audio = raw.subarray(head + 4, end);
+  const container = audio.subarray(4, 8).toString('latin1') === 'ftyp' ? 'mp4' : audio.subarray(0, 4).toString('latin1') === 'RIFF' ? 'wav' : 'unknown';
+  writeFileSync(transcribeLog, JSON.stringify({ headers: req.headers, extension: field[1], mime: field[2], bytes: audio.length, container, mode: transcribeMode }, null, 2));
+  const reply = (status, body, delay = 300) => setTimeout(() => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); }, delay);
+  switch (transcribeMode) {
+    case 'slow': return reply(200, { text: 'Too late.' }, 8000);
+    case '429': return reply(429, { detail: 'Too many requests' });
+    case '500': return reply(500, { detail: 'Internal error' });
+    case 'long': return reply(200, { text: 'Lorem ipsum dolor sit amet. '.repeat(40) });
+    case 'garbage': return reply(200, '<html>not json</html>');
+    default: return reply(200, { text: 'Play some jazz on Spotify, please.' });
+  }
+};
 http.createServer((req, res) => {
-  let body = ''; req.on('data', c => body += c); req.on('end', () => {
+  const chunks = []; req.on('data', c => chunks.push(c)); req.on('end', () => {
+    const raw = Buffer.concat(chunks), body = raw.toString('utf8');
+    if (req.url === '/fake/transcribe-mode') { transcribeMode = body.trim(); res.writeHead(204); return res.end(); }
+    if (req.url === '/backend-api/transcribe') return transcribe(req, res, raw);
     const json = JSON.parse(body); writeFileSync(log, JSON.stringify({ headers: req.headers, body: json }, null, 2));
     const prompt = json.input[0].content[0].text;
     if (json.model === 'gpt-6-luna') { // Dictation clean-up (Cleanup.java): a canned tidy-up, a slow reply, or an "answer" that must be rejected.
