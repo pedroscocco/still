@@ -116,7 +116,7 @@ final class Transcribe {
      */
     static Runnable transcribe(Context context, float[] speech, float voiceSeconds, Device device, Done done) {
         Context c = context.getApplicationContext();
-        float seconds = speech.length / (float) Dictation.RATE; long budget = budget(seconds), started = System.currentTimeMillis();
+        float seconds = speech.length / (float) Dictation.RATE; long budget = budget(seconds), started = System.currentTimeMillis(); long[] uploading = {started};
         AtomicBoolean finished = new AtomicBoolean(), settled = new AtomicBoolean(); AtomicReference<HttpURLConnection> connection = new AtomicReference<>();
         java.util.function.Consumer<Result> finish = r -> { if (!finished.get()) Main.HANDLER.post(() -> { if (finished.compareAndSet(false, true)) done.done(r); }); };
         java.util.function.Consumer<String> onDevice = reason -> new Thread(() -> {
@@ -126,7 +126,7 @@ final class Transcribe {
         }, "still-transcribe-device").start();
         Runnable timeout = () -> {
             if (finished.get() || !settled.compareAndSet(false, true)) return;
-            log("fallback: timeout", System.currentTimeMillis() - started, seconds, voiceSeconds, -1, "");
+            log("fallback: timeout", System.currentTimeMillis() - uploading[0], seconds, voiceSeconds, -1, "");
             HttpURLConnection conn = connection.get(); if (conn != null) new Thread(conn::disconnect, "still-transcribe-cancel").start();
             onDevice.accept("timeout");
         };
@@ -140,15 +140,17 @@ final class Transcribe {
                 if (!"off".equals(skipped)) log("skipped: " + skipped, 0, seconds, voiceSeconds, -1, "");
                 settled.set(true); onDevice.accept(skipped); return;
             }
-            Main.HANDLER.postDelayed(timeout, budget);
             String format = "";
             try {
-                Encoded audio = encode(c, speech); format = audio.mime.equals("audio/mp4") ? "m4a" : "wav";
-                int left = (int) Math.max(500, budget - (System.currentTimeMillis() - started));
+                // The budget is for the round trip; encoding is local work (tens of ms on a phone) and is logged separately.
+                Encoded audio = encode(c, speech); format = (audio.mime.equals("audio/mp4") ? "m4a" : "wav") + ", encoded in " + (System.currentTimeMillis() - started) + " ms";
+                if (finished.get()) return;
+                uploading[0] = System.currentTimeMillis(); Main.HANDLER.postDelayed(timeout, budget);
+                int left = (int) budget;
                 String text = ChatGpt.transcribe(c, audio.bytes, audio.mime, left, connection);
                 if (!settled.compareAndSet(false, true)) return; // Timed out meanwhile: the device tier has it.
                 Main.HANDLER.removeCallbacks(timeout);
-                long ms = System.currentTimeMillis() - started;
+                long ms = System.currentTimeMillis() - uploading[0];
                 String rejected = guard(text, voiceSeconds, ChatGpt.fullName(c));
                 if (rejected != null) { log("fallback: rejected " + rejected, ms, seconds, voiceSeconds, text.length(), format); onDevice.accept("rejected " + rejected); return; }
                 log("ok", ms, seconds, voiceSeconds, text.length(), format);
@@ -158,14 +160,14 @@ final class Transcribe {
                 Main.HANDLER.removeCallbacks(timeout);
                 String reason = e instanceof ChatGpt.TranscribeFailed f ? f.reason : "error " + e.getClass().getSimpleName();
                 if (finished.get()) return; // Cancelled: the disconnect caused this.
-                log("fallback: " + reason, System.currentTimeMillis() - started, seconds, voiceSeconds, -1, format);
+                log("fallback: " + reason, System.currentTimeMillis() - uploading[0], seconds, voiceSeconds, -1, format);
                 onDevice.accept(reason);
             }
         }, "still-transcribe").start();
         return cancel;
     }
 
-    /** {@code dictation_cloud}: the outcome, timing, audio and speech seconds, character count and format. Never words or audio. */
+    /** {@code dictation_cloud}: the outcome, the round trip's milliseconds (after encoding), audio and speech seconds, character count and format. Never words or audio. */
     private static void log(String status, long ms, float seconds, float voiceSeconds, int chars, String format) {
         Diagnostics.action("dictation_cloud", String.format(Locale.ROOT, "%s, %d ms, %.1f s audio, %.1f s voice%s%s", status, ms, seconds, voiceSeconds,
             chars >= 0 ? ", " + chars + " chars" : "", format.isEmpty() ? "" : ", " + format));
@@ -213,7 +215,7 @@ final class Transcribe {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); codec.start();
                 muxer = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
                 MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-                int at = 0, track = -1; boolean inputDone = false; long deadline = System.currentTimeMillis() + 10_000;
+                int at = 0, track = -1; boolean inputDone = false; long deadline = System.currentTimeMillis() + 2000 + speech.length / Dictation.RATE * 20L; // Then WAV.
                 while (true) {
                     if (System.currentTimeMillis() > deadline) throw new IllegalStateException("AAC encoder stalled");
                     if (!inputDone) {

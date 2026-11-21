@@ -17,7 +17,7 @@ log = f'/tmp/still-fake-last-{port}.json'; uploads = f'/tmp/still-fake-last-{por
 
 def mode(name):
     urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/fake/transcribe-mode', data=name.encode(), method='POST'))
-def tier(*extras, wait=12):
+def tier(*extras, wait=40):
     """Runs the hook and returns its result."""
     ui.run('shell', 'run-as', app, 'rm', '-f', 'files/tier-transcribe.json')
     ui.start(app, '--es', 'debugResponses', f'http://10.0.2.2:{port}/responses', '--es', 'debugTierTranscribe', 'home-listen.wav', *extras)
@@ -43,7 +43,11 @@ def main():
         r = tier(); assert r['tier'] == 'DEVICE' and r['fallback'] == 'off', r
         assert uploaded() is None, 'audio must not be uploaded while Better transcription is off'
 
-        ui.start(); ui.open_settings(); ui.tap_scrolling('Better transcription'); time.sleep(1)
+        ui.start()
+        for _ in range(10):  # The What's new card opens on home after the install; on a busy machine it can take a while.
+            if 'Got it' in ui.texts(): ui.tap('Got it'); time.sleep(1); break
+            time.sleep(1)
+        ui.open_settings(); ui.tap_scrolling('Better transcription'); time.sleep(1)
         assert 'dictationCloud" value="true"' in ui.run('shell', 'run-as', app, 'cat', 'shared_prefs/still.xml'), 'the setting did not turn on'
         ui.run('shell', 'input', 'keyevent', '4')
 
