@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Run from the deployed checkout. Results contain intentionally submitted private reports and request text.
+// Run from the deployed checkout. Results contain intentionally submitted private reports, request text and voice sample references.
 import { readFile } from 'node:fs/promises';
 const args=[], flags={}; // --json is a switch; --since and --window take a value.
 for(const rest=process.argv.slice(2);rest.length;) { const a=rest.shift(); if(a==='--json')flags.json=true; else if(a.startsWith('--'))flags[a.slice(2)]=rest.shift(); else args.push(a); }
@@ -18,7 +18,8 @@ else if(command==='requests') {
   else if(!id) { path='/v1/requests?since='+since; show=showRequests; }
   else throw Error('Use requests [--since 7d] [--json] | requests repeats [--since 7d] [--window 5m] [--json]');
 }
-else if(command!=='summary')throw Error('Use summary | reports [status] | events [device] | report ID | update ID STATUS [resolution] | requests [repeats] [--since 7d] [--window 5m] [--json]');
+else if(command==='samples') { path='/v1/voice-samples'; show=showSamples; }
+else if(command!=='summary')throw Error('Use summary | reports [status] | events [device] | report ID | update ID STATUS [resolution] | requests [repeats] [--since 7d] [--window 5m] [--json] | samples [--json]');
 const res=await fetch((process.env.STILL_COMPANION||'http://127.0.0.1:9137')+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body});
 if(!res.ok)throw Error('Companion returned '+res.status);
 const result=await res.json();
@@ -46,4 +47,14 @@ function showRepeats({groups}) {
     for(const r of g.requests)line(r,'  ');
   }
   console.log(`\n${groups.length} group${groups.length===1?'':'s'}. For each: what could Still have done better the first time?`);
+}
+function showSamples({count,samples}) {
+  if(!count)return console.log('No voice samples yet. Record them in Settings › Dictation › Record voice samples.');
+  const tags={};
+  for(const s of samples) {
+    const tag=s.voice+'/'+s.place; tags[tag]=(tags[tag]||0)+1;
+    const ref=s.reference.length>90?s.reference.slice(0,90)+'…':s.reference;
+    console.log(`${time(s.at)}  ${s.id.slice(0,8)}  ${(s.durationMs/1000).toFixed(1).padStart(5)} s  ${tag.padEnd(14)} ${s.fromDraft?'(from draft) ':''}${JSON.stringify(ref)}  [${s.build}]`);
+  }
+  console.log(`\n${count} sample${count===1?'':'s'} in .local/voice-samples: `+Object.entries(tags).map(([t,n])=>n+' '+t).join(', ')+'. Score them with node scripts/voice-bench.mjs.');
 }
