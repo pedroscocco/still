@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.7-sheet-one-motion",
+      "version": "0.9.7",
+      "date": "2026-11-21",
+      "title": "The shortcut sheet rises in one calm motion",
+      "points": [
+        "Swipe up and the sheet goes straight to its place above the keyboard, instead of settling and then jumping up again.",
+        "It carries on at the speed of your swipe, then slows to rest.",
+        "Swipe it down and it leaves with your finger, without a pause."
+      ],
+      "icon": "wave",
+      "reports": []
+    },
+    {
       "id": "0.9.6-shortcuts-ready",
       "version": "0.9.6",
       "date": "2026-11-21",

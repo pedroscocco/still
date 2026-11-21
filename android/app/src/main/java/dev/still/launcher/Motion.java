@@ -74,6 +74,51 @@ final class Motion {
         view.animate().alpha(1).scaleX(1).scaleY(1).setDuration(380).setInterpolator(SPRING).start();
     }
 
+    /**
+     * Debug builds only, and only after {@code adb shell setprop log.tag.StillMotion DEBUG}: logs "name frameTimeNanos value"
+     * (tag StillMotion) for each named value on every frame while it runs, read just before the frame is drawn, so
+     * scripts/motion-check.py --trace sees exactly what was drawn at each vsync. Returns what stops it.
+     */
+    static Runnable trace(View view, String[] names, java.util.function.IntSupplier[] values) {
+        if (!BuildConfig.DEBUG || !android.util.Log.isLoggable(TRACE, android.util.Log.DEBUG)) return () -> {};
+        android.view.Choreographer clock = android.view.Choreographer.getInstance(); boolean[] on = {true}; long[] vsync = {0};
+        android.view.ViewTreeObserver.OnPreDrawListener log = () -> {
+            long t = vsync[0]; if (t == 0) return true;
+            for (int i = 0; i < names.length; i++) android.util.Log.d(TRACE, names[i] + " " + t + " " + values[i].getAsInt());
+            return true;
+        };
+        android.view.Choreographer.FrameCallback tick = new android.view.Choreographer.FrameCallback() { // A frame every vsync, even when nothing in the window changes (the keyboard moving).
+            @Override public void doFrame(long nanos) { if (on[0]) { vsync[0] = nanos; view.invalidate(); clock.postFrameCallback(this); } }
+        };
+        android.view.ViewTreeObserver observer = view.getViewTreeObserver(); observer.addOnPreDrawListener(log); clock.postFrameCallback(tick);
+        return () -> { on[0] = false; if (observer.isAlive()) observer.removeOnPreDrawListener(log); };
+    }
+    private static final String TRACE = "StillMotion";
+
+    /**
+     * Debug builds only: a finger swipe from (x, y0) to (x, y1) over {@code ms}, at a steady speed, one move per
+     * frame, delivered through the activity like a real touch, so the release has a real velocity (adb's
+     * {@code input swipe} usually lets go at zero speed). Spec "x,y0,y1,ms". For checking motion with motion-check.py.
+     */
+    static void debugSwipe(android.app.Activity activity, String spec) {
+        if (!BuildConfig.DEBUG) return;
+        String[] v = spec.split(","); float x = Float.parseFloat(v[0]), y0 = Float.parseFloat(v[1]), y1 = Float.parseFloat(v[2]); long ms = Long.parseLong(v[3]);
+        android.view.Choreographer clock = android.view.Choreographer.getInstance(); long[] down = {0};
+        clock.postFrameCallback(new android.view.Choreographer.FrameCallback() {
+            @Override public void doFrame(long nanos) {
+                long now = nanos / 1_000_000L; // The frame's vsync, as a real touch is sampled (uptime and frame times share a clock).
+                if (down[0] == 0) { down[0] = now; touch(activity, down[0], now, MotionEvent.ACTION_DOWN, x, y0); clock.postFrameCallback(this); return; }
+                float f = (now - down[0]) / (float) ms, y = y0 + (y1 - y0) * f; // Steady to the last frame (it may pass y1 by a little), so the release keeps the speed.
+                touch(activity, down[0], now, MotionEvent.ACTION_MOVE, x, y);
+                if (f >= 1) touch(activity, down[0], now, MotionEvent.ACTION_UP, x, y); else clock.postFrameCallback(this);
+            }
+        });
+    }
+    private static void touch(android.app.Activity activity, long down, long now, int action, float x, float y) {
+        MotionEvent e = MotionEvent.obtain(down, now, action, x, y, 0); e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+        activity.dispatchTouchEvent(e); e.recycle();
+    }
+
     /** The phone confirms an outcome you can't see yet (an app opening, a report sent). Follows the system touch-feedback setting. */
     static void confirm(View view) { if (view != null) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); }
     static void reject(View view) { if (view != null) view.performHapticFeedback(HapticFeedbackConstants.REJECT); }

@@ -834,6 +834,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.DEBUG) {
             String endpoint = intent.getStringExtra("debugResponses"); if (endpoint != null) ChatGpt.debugEndpoint = endpoint;
             String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
+            String swipe = intent.getStringExtra("debugSwipe"); if (swipe != null) { Motion.debugSwipe(this, swipe); return true; } // motion-check.py: a swipe with a real release speed.
             String prompt = intent.getStringExtra("debugPrompt");
             if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
             String reportWav = intent.getStringExtra("debugReportTranscribe");
