@@ -319,7 +319,7 @@ public final class DictateService extends AccessibilityService {
             String raw;
             try { raw = Dictation.transcribe(this, debug ? Dictation.readWav(new File(getFilesDir(), DEBUG_WAV)) : r.stop()); }
             catch (Exception e) { Diagnostics.error("dictate_anywhere_transcribe", e); raw = null; }
-            String heard = raw;
+            String heard = Vocabulary.apply(this, raw); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
             handler.post(() -> {
                 if (heard == null) { done("Couldn’t transcribe that. Try again."); return; }
                 if (heard.isEmpty()) { done("Didn’t catch anything."); return; }
