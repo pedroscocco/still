@@ -47,12 +47,16 @@ final class Transcribe {
 
     static final class Result {
         final String text; final Tier tier; final String fallback; // fallback: why the cloud wasn't used (null when it was).
-        Result(String text, Tier tier, String fallback) { this.text = text == null ? "" : text; this.tier = tier; this.fallback = fallback; }
+        final boolean failed; // The on-device tier threw (the model failed to load or decode): "Couldn't transcribe that."
+        Result(String text, Tier tier, String fallback) { this(text, tier, fallback, false); }
+        Result(String text, Tier tier, String fallback, boolean failed) { this.text = text == null ? "" : text.trim(); this.tier = tier; this.fallback = fallback; this.failed = failed; }
+        /** For callers that take null as failure. */
+        String textOrNull() { return failed ? null : text; }
     }
     /** Called exactly once, on the main thread, unless cancelled first. */
     interface Done { void done(Result result); }
     /** The on-device tier, swappable for tests. Called off the main thread. */
-    interface Device { String transcribe(float[] speech); }
+    interface Device { String transcribe(float[] speech) throws Exception; }
 
     private static final class Main { static final Handler HANDLER = new Handler(Looper.getMainLooper()); }
 
@@ -109,6 +113,40 @@ final class Transcribe {
     }
 
     /**
+     * A whole recording (the composer, dictate anywhere): Silero finds the speech ({@link Vad#trim}), then
+     * {@link #transcribe(Context, Vad.Clip, String, Device, Done)}. Run it off the main thread (the voice detector scans
+     * the whole recording); {@code done} still arrives on the main thread.
+     */
+    static Runnable recording(Context context, float[] samples, String name, Done done) {
+        Context c = context.getApplicationContext(); Vad.Clip clip = Vad.trim(c, samples);
+        if (clip.empty()) Diagnostics.action("dictation_silent", String.format(Locale.ROOT, "%.1f s audio, vad %s", samples.length / (float) Dictation.RATE, clip.vad));
+        return transcribe(c, clip, name, null, done);
+    }
+
+    /**
+     * The kept speech of one recording ({@link Vad.Clip}, already trimmed by the voice detector) through the tiers: the
+     * cloud hears the raw clip, the on-device tier decodes the same clip ({@link Dictation#transcribe(Context, Vad.Clip, String)},
+     * logged as {@code name}, or {@code device} when given). A clip without speech comes back empty at once: nothing is
+     * uploaded and the model isn't run. Logs {@code <name>_tier} with the tier and why the cloud wasn't used, never words.
+     */
+    static Runnable transcribe(Context context, Vad.Clip clip, String name, Device device, Done done) {
+        Context c = context.getApplicationContext();
+        Done logged = r -> { logTier(name, r); done.done(r); };
+        if (clip.empty()) {
+            AtomicBoolean cancelled = new AtomicBoolean();
+            Main.HANDLER.post(() -> { if (!cancelled.get()) logged.done(new Result("", Tier.DEVICE, "no_speech")); });
+            return () -> cancelled.set(true);
+        }
+        Device onDevice = device != null ? device : samples -> Dictation.transcribe(c, clip, name);
+        return transcribe(c, clip.samples(0, clip.length()), clip.speechSeconds, onDevice, logged);
+    }
+
+    /** {@code <name>_tier}: which tier gave the text and why the cloud wasn't used ({@code off}, {@code signed_out}, {@code timeout}…). Never words. */
+    static void logTier(String name, Result r) {
+        Diagnostics.action(name + "_tier", r.tier.name().toLowerCase(Locale.ROOT) + (r.fallback == null ? "" : ", " + r.fallback) + (r.failed ? ", failed" : "") + ", " + r.text.length() + " chars");
+    }
+
+    /**
      * Transcribes {@code speech} (speech-only 16 kHz mono, as the voice detector trimmed it) with the best tier available
      * and calls {@code done} once on the main thread. {@code voiceSeconds} is the speech the detector measured; with less
      * than {@link #MIN_VOICE_SECONDS} nothing is uploaded. Returns a canceller: after it runs, {@code done} is never
@@ -121,8 +159,9 @@ final class Transcribe {
         java.util.function.Consumer<Result> finish = r -> { if (!finished.get()) Main.HANDLER.post(() -> { if (finished.compareAndSet(false, true)) done.done(r); }); };
         java.util.function.Consumer<String> onDevice = reason -> new Thread(() -> {
             if (finished.get()) return;
-            String text; try { text = device.transcribe(speech); } catch (Exception e) { Diagnostics.error("dictation", e); text = ""; }
-            finish.accept(new Result(text, Tier.DEVICE, reason));
+            String text; boolean failed = false;
+            try { text = device.transcribe(speech); } catch (Exception | OutOfMemoryError e) { Diagnostics.error("dictation", e); text = ""; failed = true; }
+            finish.accept(new Result(text, Tier.DEVICE, reason, failed));
         }, "still-transcribe-device").start();
         Runnable timeout = () -> {
             if (finished.get() || !settled.compareAndSet(false, true)) return;

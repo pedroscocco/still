@@ -276,7 +276,9 @@ public class MainActivity extends Activity {
     private void landHello() { size(helloText); hello.setText(helloText); hello.setTextColor(helloColor); hello.setAlpha(1); hello.setTranslationY(0); if (!Motion.on() && helloBreathing) helloBreath = Motion.breathe(hello, 0.45f, 1f); }
     /** The small line under the words: how to send, then what's happening. Null hides it. */
     private void hint(String text, boolean breathing) {
-        if (homeHint == null) return; Motion.stop(hintBreath); hintBreath = null; Motion.stop(thinking); thinking = null; homeHint.setAlpha(1);
+        if (homeHint == null) return;
+        if (text != null && breathing && hintBreath != null && homeHint.getVisibility() == View.VISIBLE) { homeHint.setText(text); return; } // "Transcribing…" becomes "Tidying up…" in the same breath: one wait.
+        Motion.stop(hintBreath); hintBreath = null; Motion.stop(thinking); thinking = null; homeHint.setAlpha(1);
         if (text == null) { homeHint.setVisibility(View.GONE); homeHint.setText(""); return; }
         boolean arriving = homeHint.getVisibility() != View.VISIBLE; homeHint.setText(text); homeHint.setVisibility(View.VISIBLE);
         if (breathing) hintBreath = Motion.breathe(homeHint, 0.5f, 1f);
@@ -299,20 +301,22 @@ public class MainActivity extends Activity {
     private void sendHeard() {
         if (listen == null) return; Listen l = listen; listen = null; listenSending = true;
         endListening(); targets(false); hint("Transcribing…", true); Diagnostics.action("home_listen_send", "");
+        // One wait ("Transcribing…", then "Tidying up…") and one swap: the preview stays until the final words are known
+        // (the tier's transcript, tidied when clean-up is on), then changes once.
         l.finish(heard -> {
             if (!listenSending) return;
             String raw = Vocabulary.apply(this, heard); // The vocabulary pass, right after speech-to-text.
             if (raw == null || raw.isEmpty()) { listenSending = false; targets(false); hint(null, false); heardText = ""; notice(raw == null ? "Couldn’t transcribe that." : "Didn’t catch anything."); return; }
-            if (!raw.equals(heardText)) { heardText = raw; showHello(tail(raw), ink.ink, false); }
-            if (!Cleanup.enabled(this)) { sendFromHome(raw, raw); return; }
+            if (!Cleanup.enabled(this)) { landHeard(raw); sendFromHome(raw, raw); return; }
             hint("Tidying up…", true);
             homeTidy = Dictation.cleanUp(this, raw, "", (text, cleaned) -> {
                 homeTidy = null; if (!listenSending) return;
-                if (cleaned && !text.equals(raw)) { heardText = text; showHello(tail(text), ink.ink, false); }
-                sendFromHome(text, raw);
+                landHeard(text); sendFromHome(text, raw);
             });
         });
     }
+    /** The final words replace the preview in one change (nothing when they're the same). */
+    private void landHeard(String text) { if (!text.equals(heardText)) { heardText = text; showHello(tail(text), ink.ink, false); } }
     /** As the composer sends: an exact app name opens it, anything else goes to the assistant, its answer on the answer page. */
     private void sendFromHome(String prompt, String raw) {
         listenSending = false;
@@ -333,20 +337,48 @@ public class MainActivity extends Activity {
         if (!words) { l.cancel(); Diagnostics.action("home_listen_type", "empty"); heardText = ""; draft = ""; spoken.setLength(0); assistant(true); return; }
         Diagnostics.action("home_listen_type", "words");
         String soFar = heardText; draft = soFar; spoken.setLength(0); spoken.append(soFar); assistant(true);
-        transcribing = true; lateSoFar = soFar; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); EditText field = input;
+        transcribing = true; lateSoFar = soFar; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); EditText field = input; status.setText("Transcribing…");
         l.finish(raw -> {
             if (!page.equals("assistant") || input != field) return;
-            boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false;
             Listen.Late late = Listen.late(soFar, field.getText().toString(), raw);
-            if (late.fill() != null) { field.setText(""); spoken.setLength(0); insertDictation(late.fill()); return; } // Untouched: the whole transcript goes in, then tidies.
+            if (late.fill() != null) { fillLate(field, soFar, Vocabulary.apply(this, late.fill())); return; } // Untouched: the transcript (tidied) replaces the words, once.
+            boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false; clearStatus("Transcribing…");
             if (waiting) { settleTalk(); if (raw == null && field.getText().toString().equals(soFar)) status.setText("Couldn’t transcribe the rest."); }
             if (late.offer() != null) offerHeard(late.offer());
         });
     }
+    /**
+     * The composer still holds exactly the words carried over from home: they change once, to the final text. With
+     * clean-up on, the wait goes on as "Tidying up…" (typing still ends it at once) and the tidied text lands; typed
+     * meanwhile, only the rest is offered.
+     */
+    private void fillLate(EditText field, String soFar, String fill) {
+        java.util.function.BiConsumer<String, Boolean> land = (text, cleaned) -> {
+            if (input != field) return;
+            boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false; if (waiting) settleTalk();
+            String now = field.getText().toString();
+            if (now.equals(soFar)) {
+                spoken.setLength(0); spoken.append(fill); // The raw words, for the request log.
+                if (!text.equals(now)) { field.setText(text); field.setSelection(field.length()); fadeIn(field); }
+                if (status != null) status.setText(cleaned && !text.equals(fill) ? "Tidied up." : "");
+                if (status != null && "Tidied up.".contentEquals(status.getText())) handler.postDelayed(() -> clearStatus("Tidied up."), 2500);
+                return;
+            }
+            clearStatus("Transcribing…"); clearStatus("Tidying up…");
+            Listen.Late late = Listen.late(soFar, now, fill); if (late.offer() != null) offerHeard(late.offer());
+        };
+        if (!Cleanup.enabled(this)) { land.accept(fill, false); return; }
+        if (tidying != null) tidying.run();
+        if (status != null && "Transcribing…".contentEquals(status.getText())) status.setText("Tidying up…");
+        tidying = Dictation.cleanUp(this, fill, "", (text, cleaned) -> { tidying = null; land.accept(text, cleaned); });
+    }
+    private void clearStatus(String text) { if (status != null && text.contentEquals(status.getText())) status.setText(""); }
+    /** The words in a field changed under you: they arrive softly instead of in a flash. */
+    private static void fadeIn(View field) { if (!Motion.on()) return; field.setAlpha(0.55f); field.animate().alpha(1f).setDuration(260).start(); }
     /** You typed while the last of a home listen was transcribed: the composer is yours at once (send works), and the late words can only be offered. */
     private void typedOverLate() {
         if (lateSoFar == null || input == null || input.getText().toString().equals(lateSoFar)) return;
-        lateSoFar = null; transcribing = false; settleTalk();
+        lateSoFar = null; transcribing = false; settleTalk(); clearStatus("Transcribing…");
     }
     private void settleTalk() { Motion.stop(transcribingBreath); transcribingBreath = null; if (talk != null) Motion.settle(talk); updateTalk(); }
     /** The rest of what was heard, as a quiet link under the composer; tapping it adds the words after yours. */
@@ -603,10 +635,12 @@ public class MainActivity extends Activity {
         Dictation.Recorder r = recorder; recorder = null; transcribing = true;
         if (rings != null) rings.stop(); // The last rings spread out and fade.
         talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); ink.paintPebble(talk, false); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); status.setText("Transcribing…");
-        worker.execute(() -> {
-            String text; try { text = Dictation.transcribe(this, r.stop()); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
-            String result = text; ui(() -> { transcribing = false; insertDictation(result); });
-        });
+        worker.execute(() -> transcribeRecording(r.stop()));
+    }
+    /** A finished composer recording, off the main thread: the tier's text goes in (then the vocabulary pass and the clean-up swap). */
+    private void transcribeRecording(float[] samples) {
+        try { Transcribe.recording(this, samples, "dictation", r -> { if (destroyed) return; transcribing = false; insertDictation(r.textOrNull()); }); }
+        catch (Exception | OutOfMemoryError e) { Diagnostics.error("dictation", e); ui(() -> { transcribing = false; insertDictation(null); }); }
     }
     private void insertDictation(String text) {
         text = Vocabulary.apply(this, text); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
@@ -879,8 +913,8 @@ public class MainActivity extends Activity {
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
                 assistant(); transcribing = true; status.setText("Transcribing…"); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
-                worker.execute(() -> { String text; try { text = Dictation.transcribe(this, Dictation.readWav(new File(getFilesDir(), wav))); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
-                    String result = text; ui(() -> { transcribing = false; insertDictation(result); }); });
+                worker.execute(() -> { float[] samples; try { samples = Dictation.readWav(new File(getFilesDir(), wav)); } catch (Exception e) { Diagnostics.error("dictation", e); ui(() -> { transcribing = false; insertDictation(null); }); return; }
+                    transcribeRecording(samples); }); // The same path as the microphone: the tiers, then the vocabulary and clean-up.
                 return true;
             }
         }

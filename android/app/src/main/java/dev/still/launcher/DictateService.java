@@ -42,7 +42,7 @@ import java.util.concurrent.Executors;
  * Dictate anywhere: a small paper pebble with an ink wave over other apps, shown only while you're typing into an
  * editable, non-password text field (the keyboard is up and that field, in the window you're using, has input focus).
  * Tap it and it opens into a pill and listens: cancel on the left, your voice as a moving wave, confirm on the right.
- * Confirm transcribes on the phone ({@link Dictation}) and inserts the words at the field's cursor. It never records or
+ * Confirm transcribes ({@link Transcribe}: on the phone, or by ChatGPT when Better transcription is on) and inserts the words at the field's cursor. It never records or
  * acts without that tap, and reads nothing on screen beyond the focused field's own text (needed to insert without
  * losing it) and which windows are showing (only their type and bounds, to know whether a keyboard is up and where).
  * Diagnostics hold app packages, lengths and timings, never text. See docs/implementation.md#dictate-anywhere.
@@ -66,7 +66,7 @@ public final class DictateService extends AccessibilityService {
     private FrameLayout frame; private Pebble pebble; private WindowManager.LayoutParams params; private int margin;
     private boolean added, dragging, left; private State state = State.HIDDEN; private AccessibilityNodeInfo field; private Dictation.Recorder recorder; private long startedAt;
     private float[] debugAudio; private Runnable debugLevels; // Debug builds: the test WAV stands in for the microphone, levels included.
-    private Runnable cancelTidy;
+    private Runnable cancelTidy, cancelTranscribe; // A pending clean-up pass; a pending transcription (Transcribe).
     /** True while the pill is open and recording, so Still's home doesn't open the microphone a second time. */
     static volatile boolean listening;
     private BlockWatch blockWatch; // Blocked apps opened outside Still; independent of the pebble.
@@ -99,7 +99,7 @@ public final class DictateService extends AccessibilityService {
     private void teardown() {
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(themeWatch);
         if (blockWatch != null) { blockWatch.stop(); blockWatch = null; }
-        handler.removeCallbacksAndMessages(null); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; }
+        handler.removeCallbacksAndMessages(null); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; } if (cancelTranscribe != null) { cancelTranscribe.run(); cancelTranscribe = null; }
         if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; worker.execute(r::stop); }
         detach(); frame = null; pebble = null; state = State.HIDDEN; listening = false; field = null; debugAudio = null;
     }
@@ -316,16 +316,19 @@ public final class DictateService extends AccessibilityService {
         state = State.WORKING; listening = false; pebble.setContentDescription("Transcribing"); pebble.mode(Pebble.Mode.FLOWING); close(null);
         AccessibilityNodeInfo target = field; String app = String.valueOf(target.getPackageName());
         worker.execute(() -> {
-            String raw;
-            try { raw = Dictation.transcribe(this, debug ? Dictation.readWav(new File(getFilesDir(), DEBUG_WAV)) : r.stop()); }
-            catch (Exception e) { Diagnostics.error("dictate_anywhere_transcribe", e); raw = null; }
-            String heard = Vocabulary.apply(this, raw); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
-            handler.post(() -> {
+            java.util.function.Consumer<String> land = raw -> {
+                cancelTranscribe = null;
+                String heard = Vocabulary.apply(this, raw); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
                 if (heard == null) { done("Couldn’t transcribe that. Try again."); return; }
                 if (heard.isEmpty()) { done("Didn’t catch anything."); return; }
                 Placed placed = insert(target, heard, app); done(null);
                 if (placed != null) tidy(target, placed, app);
-            });
+            };
+            try {
+                float[] samples = debug ? Dictation.readWav(new File(getFilesDir(), DEBUG_WAV)) : r.stop();
+                Runnable cancel = Transcribe.recording(this, samples, "dictate_anywhere", result -> land.accept(result.textOrNull())); // The tier's text: the cloud when Better transcription is on and available, else Parakeet.
+                handler.post(() -> { if (state == State.WORKING) cancelTranscribe = cancel; });
+            } catch (Exception | OutOfMemoryError e) { Diagnostics.error("dictate_anywhere_transcribe", e); handler.post(() -> land.accept(null)); }
         });
     }
     private void done(String message) {

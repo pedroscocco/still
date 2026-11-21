@@ -284,31 +284,36 @@ final class ReportDialog extends Dialog {
         Listen l = listen; boolean full = recorder != null && recorder.full(); recorder = null; listen = null; transcribing = true;
         if (rings != null) rings.stop(); talk.setScaleX(1); talk.setScaleY(1); styleTalk(false); breath = Motion.breathe(talk, 0.4f, 0.75f);
         status(full ? "Ten minutes is the most at once. Transcribing…" : "Transcribing…");
-        l.finish(raw -> { transcribing = false; keepScreenOn(false); note.setEnabled(true); Motion.stop(breath); Motion.settle(talk); insertDictation(raw); });
+        l.finish(this::insertDictation);
     }
     private void keepScreenOn(boolean on) {
         Window window = getWindow(); if (window == null) return;
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
+    /**
+     * The final words of a dictation (the tier's transcript): the vocabulary pass, then, with clean-up on, "Tidying up…"
+     * while the preview stays (the note is still locked, as while transcribing), then one change to the final text.
+     * One wait and one swap, never the raw transcript flashing before the tidied one.
+     */
     private void insertDictation(String text) {
         text = Vocabulary.apply(activity, text); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
-        if (text == null) { status("Couldn’t transcribe that. Try again."); return; }
-        String before = dictatedBefore; dictatedBefore = "";
+        String before = dictatedBefore;
+        if (text == null) { landWords(before, null, false); status("Couldn’t transcribe that. Try again."); return; }
         Diagnostics.action("report_dictation", text.length() + " chars");
-        if (text.isEmpty()) { showWords(before); status("Didn’t catch anything."); return; }
-        status(""); showWords(Listen.join(before, text)); tidy(note.length() - text.length(), text, before);
-    }
-    /** As in the assistant: the raw transcript is in the note; swap in the cleaned-up text if it arrives in time and is still untouched. */
-    private void tidy(int start, String raw, String before) {
-        if (!Cleanup.enabled(activity)) return;
-        if (tidying != null) tidying.run();
-        status("Tidying up…");
-        tidying = Dictation.cleanUp(activity, raw, before, (text, cleaned) -> {
+        if (text.isEmpty()) { landWords(before, null, false); status("Didn’t catch anything."); return; }
+        if (!Cleanup.enabled(activity) || !isShowing()) { landWords(before, text, true); status(""); return; }
+        status("Tidying up…"); String raw = text;
+        tidying = Dictation.cleanUp(activity, raw, before, (tidied, cleaned) -> {
             tidying = null; if (!isShowing()) return;
-            boolean swapped = cleaned && Cleanup.replace(note, start, raw, text);
-            if (swapped) { note.setAlpha(0.55f); note.animate().alpha(1f).setDuration(260).start(); }
-            if ("Tidying up…".contentEquals(status.getText())) status(swapped ? "Tidied up." : "");
+            boolean swapped = cleaned && !tidied.equals(raw);
+            landWords(before, tidied, true); status(swapped ? "Tidied up." : "");
         });
+    }
+    /** The wait ends: the note shows what was there plus the final words (softly, if they differ from the preview) and unlocks. */
+    private void landWords(String before, String words, boolean soft) {
+        transcribing = false; dictatedBefore = ""; keepScreenOn(false); note.setEnabled(true); Motion.stop(breath); Motion.settle(talk);
+        String text = words == null ? before : Listen.join(before, words);
+        if (!text.equals(note.getText().toString())) { showWords(text); if (soft && Motion.on()) { note.setAlpha(0.55f); note.animate().alpha(1f).setDuration(260).start(); } }
     }
     @Override protected void onStop() {
         if (listen != null) { listen.cancel(); listen = null; } recorder = null; transcribing = false; keepScreenOn(false);
