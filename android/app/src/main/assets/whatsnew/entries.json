@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.8-report-screenshot-if-marked",
+      "version": "0.9.8",
+      "date": "2026-11-21",
+      "title": "Report screenshots are sent only if you mark them",
+      "points": [
+        "The report page always shows the screen you were on, small, under your note.",
+        "Tap it and mark what you mean. Only a marked screenshot is sent; clear the marks and it stays on your phone.",
+        "No more Bug list: just say what you want in the note."
+      ],
+      "image": "report-screenshot-only-if-marked.jpg",
+      "reports": ["d431c780-8563-4f04-bee2-ea96a5059555"]
+    },
+    {
       "id": "0.9.8-weather-range",
       "version": "0.9.8",
       "date": "2026-11-21",

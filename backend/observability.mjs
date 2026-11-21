@@ -45,11 +45,14 @@ export class Store {
   report(input) {
     const reportId=id(input.id); const folder=join(this.dir,'reports',reportId), path=join(folder,'report.json');
     if(existsSync(path))return {id:reportId,status:this.read(path).status,duplicate:true};
-    if(!['bug','request','design','other','crash','incident'].includes(input.kind))throw Error('Invalid report type.');
+    // From 0.9.8 the phone sends kind 'report' (the note says what it is); a missing kind means the same. Older builds'
+    // bug/request/design/other still validate, so their queued reports arrive and stored ones keep their kind.
+    const kind=input.kind??'report';
+    if(!['report','bug','request','design','other','crash','incident'].includes(kind))throw Error('Invalid report type.');
     if(typeof input.note!=='string'||!input.note.trim()||input.note.length>4000)throw Error('Add a note under 4000 characters.');
     if(!Array.isArray(input.events)||input.events.length>50)throw Error('Invalid activity trail.');
     const events=input.events.map(e=>this.normalize(e));
-    const record={id:reportId,at:at(input.at),receivedAt:Date.now(),kind:input.kind,note:input.note,device:id(input.device),session:id(input.session),build:str(input.build,40),screen:str(input.screen,40),log:str(input.log,100000),events,status:'new',resolution:'',images:[]};
+    const record={id:reportId,at:at(input.at),receivedAt:Date.now(),kind,note:input.note,device:id(input.device),session:id(input.session),build:str(input.build,40),screen:str(input.screen,40),log:str(input.log,100000),events,status:'new',resolution:'',images:[]};
     const images={screen:this.image(input.screenshot),marked:this.image(input.annotated)};
     if(this.list().length>=300)throw Error('Report queue full. Archive old reports on the Mac.');
     mkdirSync(folder,{recursive:true,mode:0o700});

@@ -107,7 +107,7 @@ test('reports store screenshots, context, and a status queue', async t => {
   const { call } = await observed(t);
   const trail = [event({ kind: 'screen', name: 'chat' })];
   await call('/v1/diagnostics', { method: 'POST', body: { events: [event({ kind: 'network', level: 'error', name: 'POST /v1/jobs', status: 0 })] } });
-  const report = { id: randomUUID(), at: Date.now(), kind: 'bug', note: 'Send button stuck', device: 'phone-1', session: 'session-1', build: '0.2.0', screen: 'chat', events: trail, screenshot: jpeg, annotated: jpeg, log: 'I/Still: hello' };
+  const report = { id: randomUUID(), at: Date.now(), kind: 'report', note: 'Send button stuck', device: 'phone-1', session: 'session-1', build: '0.2.0', screen: 'chat', events: trail, screenshot: jpeg, annotated: jpeg, log: 'I/Still: hello' };
   assert.equal((await call('/v1/reports', { method: 'POST', body: report })).body.duplicate, false);
   assert.equal((await call('/v1/reports', { method: 'POST', body: report })).body.duplicate, true);
   for (const bad of [{ ...report, id: randomUUID(), kind: 'rm -rf' }, { ...report, id: randomUUID(), note: ' ' }, { ...report, id: randomUUID(), screenshot: Buffer.from('not a jpeg').toString('base64') }, { ...report, id: '../escape' }])
@@ -123,6 +123,14 @@ test('reports store screenshots, context, and a status queue', async t => {
   assert.deepEqual(picked.map(r => [r.id, r.note]), [[report.id, report.note]]);
   assert.equal((await call('/v1/reports?ids=missing')).body.reports.length, 0);
   assert.equal((await call('/v1/reports/'+report.id, { method: 'PATCH', body: { status: 'deleted' } })).status, 400);
+  // 0.9.8+ reports have no chosen kind: a missing one is stored as 'report', with no images unless marked.
+  const { kind, screenshot, annotated, ...plain } = { ...report, id: randomUUID(), note: 'Words only' };
+  assert.equal((await call('/v1/reports', { method: 'POST', body: plain })).status, 200);
+  const words = (await call('/v1/reports/'+plain.id)).body; assert.equal(words.kind, 'report'); assert.deepEqual(words.images, []);
+  // Older builds' kinds still arrive (queued on the phone) and keep their kind.
+  const old = { ...report, id: randomUUID(), kind: 'request' };
+  assert.equal((await call('/v1/reports', { method: 'POST', body: old })).status, 200);
+  assert.equal((await call('/v1/reports/'+old.id)).body.kind, 'request');
 });
 test('diagnostics persist across companion restarts', async t => {
   const dataDir = await mkdtemp(join(tmpdir(),'still-observe-')); t.after(() => rm(dataDir,{recursive:true,force:true}));
