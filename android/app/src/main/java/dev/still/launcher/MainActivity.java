@@ -508,10 +508,10 @@ public class MainActivity extends Activity {
         worker.execute(() -> { List<Actions.App> found = Actions.installed(this); ui(() -> apps = found); });
     }
     private void showKeyboard() {
-        if (input == null) return; input.requestFocus();
-        input.post(() -> { if (input != null) getWindow().getInsetsController().show(WindowInsets.Type.ime()); });
+        if (input == null) return; input.requestFocus(); EditText field = input;
+        input.post(() -> { if (input == field) Keyboard.show(field, "composer"); }); // Raised once the window has focus, and checked (Keyboard).
     }
-    private void hideKeyboard() { getWindow().getInsetsController().hide(WindowInsets.Type.ime()); }
+    private void hideKeyboard() { Keyboard.hide(input != null ? input : getWindow().getDecorView()); }
 
     private void launch(Actions.App app) { launch(app, null); }
     /** {@code opened} runs only if the app really opens (not while its block screen shows instead). */
@@ -935,6 +935,7 @@ public class MainActivity extends Activity {
             String endpoint = intent.getStringExtra("debugResponses"); if (endpoint != null) ChatGpt.debugEndpoint = endpoint;
             String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
             if (intent.hasExtra("debugCloud")) Transcribe.switchedOn(this, intent.getBooleanExtra("debugCloud", false)); // Better transcription on or off, for smoke-transcribe.py.
+            if (intent.hasExtra("debugImeDrop")) { Keyboard.debugDrop = intent.getIntExtra("debugImeDrop", 0); return true; } // smoke-keyboard.py: lose the next keyboard requests, to test the recovery.
             String swipe = intent.getStringExtra("debugSwipe"); if (swipe != null) { Motion.debugSwipe(this, swipe); return true; } // motion-check.py: a swipe with a real release speed.
             String prompt = intent.getStringExtra("debugPrompt");
             if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
@@ -985,7 +986,7 @@ public class MainActivity extends Activity {
         else if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
-        super.onResume(); shake.start(); refreshApps(); if (blockScreen != null) blockScreen.returned(); Diagnostics.flushSoon(); cameBack();
+        super.onResume(); Keyboard.resumed(this, true); shake.start(); refreshApps(); if (blockScreen != null) blockScreen.returned(); Diagnostics.flushSoon(); cameBack();
         Habits habits = Habits.get(this); if (!habits.checkDay()) habits.refresh(); // A new day refreshes by itself.
         if (habitWatch != null) habitWatch.habitsChanged(); // The habit line or page catches up with anything missed while away (access granted in settings, say).
         if (water != null && page.equals("home")) water.stir(); // Home comes into view: the water moves a little, then settles.
@@ -1002,7 +1003,7 @@ public class MainActivity extends Activity {
             handler.post(() -> { if (page.equals("home")) showWhatsNew(true); });
         }
     }
-    @Override protected void onPause() { shake.stop(); if (samplesPage != null) samplesPage.pause(); if (listen != null || listenSending) cancelListening(); if (water != null) water.rest(); super.onPause(); } // Leaving home mid-listen drops what was heard.
+    @Override protected void onPause() { Keyboard.resumed(this, false); Keyboard.cancel(); shake.stop(); if (samplesPage != null) samplesPage.pause(); if (listen != null || listenSending) cancelListening(); if (water != null) water.rest(); super.onPause(); } // Leaving home mid-listen drops what was heard.
     @Override protected void onStop() {
         super.onStop(); stoppedAt = SystemClock.elapsedRealtime();
         if (blockScreen != null) { if (blockScreen.askingAccess()) blockScreen.hostStopped(); else putAwayBlock(); } // Left (another app, recents, screen off): no surprise self-open later. A habit's access screen comes back to it.

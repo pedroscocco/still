@@ -143,8 +143,7 @@ final class VoiceSamplesPage {
     }
     private void startFromDraft() {
         if (draft.isEmpty()) return;
-        reference.setText(draft); reference.setSelection(reference.length()); fromDraft = true; reference.requestFocus();
-        android.view.inputmethod.InputMethodManager imm = a.getSystemService(android.view.inputmethod.InputMethodManager.class); if (imm != null) imm.showSoftInput(reference, 0);
+        reference.setText(draft); reference.setSelection(reference.length()); fromDraft = true; Keyboard.show(reference, "voice_samples");
         refresh();
     }
 
@@ -179,7 +178,7 @@ final class VoiceSamplesPage {
     private void discard() { if (sending) return; if (recorder != null) { Dictation.Recorder r = recorder; recorder = null; stopQuietly(r); } generation++; clear(); status.setText(""); }
     private void clear() {
         take = null; draft = ""; fromDraft = false; reference.setText(""); reference.clearFocus();
-        android.view.inputmethod.InputMethodManager imm = a.getSystemService(android.view.inputmethod.InputMethodManager.class); if (imm != null) imm.hideSoftInputFromWindow(reference.getWindowToken(), 0);
+        Keyboard.hide(reference);
         pebble.setContentDescription("Record"); refresh();
     }
 
