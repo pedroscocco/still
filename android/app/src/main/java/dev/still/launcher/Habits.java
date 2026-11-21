@@ -173,13 +173,18 @@ final class Habits {
      * negative, or the day is in the future, before the habit's first day or past the kept history. Progress for a
      * day only rises: a lower value (an out-of-order or partial answer) never lowers what's recorded.
      */
-    synchronized void report(Habit asked, LocalDate day, int value) {
+    synchronized void report(Habit asked, LocalDate day, int value) { report(asked, day, value, false); }
+    /**
+     * As {@link #report(Habit, LocalDate, int)}; with {@code exact} the value is the day's whole current total from
+     * its source ({@link HabitSource.Reporter#total}) and replaces what's recorded, even when lower.
+     */
+    synchronized void report(Habit asked, LocalDate day, int value, boolean exact) {
         if (asked == null || day == null || value < 0) return;
         Habit h = find(asked.id); if (h == null || h.kind == Habit.Kind.MANUAL || h.measuresDifferently(asked)) return;
         LocalDate now = today();
         if (day.isAfter(now) || day.isBefore(now.minusDays(KEEP_DAYS)) || (h.created != null && day.isBefore(h.created))) return;
         Entry before = entries(day).get(h.id);
-        int progress = before == null ? value : Math.max(before.progress, value);
+        int progress = before == null || exact ? value : Math.max(before.progress, value);
         put(day, h, progress, day.equals(now) || before == null ? h.target : before.target);
     }
     private void put(LocalDate day, Habit h, int progress, int target) {
@@ -202,11 +207,15 @@ final class Habits {
         Runnable finish = () -> { if (finished.compareAndSet(false, true) && whenDone != null) main.execute(whenDone); };
         if (bySource.isEmpty()) { finish.run(); return; }
         AtomicInteger pending = new AtomicInteger(bySource.size());
+        HabitSource.Reporter reporter = new HabitSource.Reporter() {
+            @Override public void progress(Habit asked, LocalDate day, int value) { report(asked, day, value, false); }
+            @Override public void total(Habit asked, LocalDate day, int value) { report(asked, day, value, true); }
+        };
         later.after(REFRESH_TIMEOUT_MS, finish);
         for (Map.Entry<HabitSource, List<Habit>> e : bySource.entrySet()) {
             AtomicBoolean once = new AtomicBoolean();
             Runnable done = () -> { if (once.compareAndSet(false, true) && pending.decrementAndGet() == 0) finish.run(); };
-            try { e.getKey().refresh(context, List.copyOf(e.getValue()), this::report, done); }
+            try { e.getKey().refresh(context, List.copyOf(e.getValue()), reporter, done); }
             catch (RuntimeException failure) { errors.accept("habit_source", failure); done.run(); }
         }
     }

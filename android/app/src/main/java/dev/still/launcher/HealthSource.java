@@ -9,8 +9,11 @@ import android.health.connect.AggregateRecordsRequest;
 import android.health.connect.AggregateRecordsResponse;
 import android.health.connect.HealthConnectException;
 import android.health.connect.HealthConnectManager;
+import android.health.connect.ReadRecordsRequestUsingFilters;
+import android.health.connect.ReadRecordsResponse;
 import android.health.connect.TimeInstantRangeFilter;
 import android.health.connect.datatypes.AggregationType;
+import android.health.connect.datatypes.DataOrigin;
 import android.health.connect.datatypes.ExerciseSessionRecord;
 import android.health.connect.datatypes.MindfulnessSessionRecord;
 import android.health.connect.datatypes.StepsRecord;
@@ -25,7 +28,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -43,8 +48,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       permissions on 14+, so the check is {@link Context#checkSelfPermission} (served from the platform's
  *       in-process cache); the answer is cached here too and re-checked on every refresh and access result.</li>
  * </ul>
- * Values are Health Connect's aggregates (it de-duplicates overlapping data from several apps): today since local
- * midnight of {@link Habits#today()}, and yesterday's final total as a backfill. Health Connect lets an app read only
+ * Values are Health Connect's aggregates (it de-duplicates overlapping data from several apps by its priority list,
+ * but still adds up every app in that list): today since local midnight of {@link Habits#today()}, and yesterday's
+ * final total as a backfill. A steps habit can count one app instead ({@link StepSources}). Health Connect lets an app read only
  * while it's in the foreground, which is when Habits refreshes; a background read fails and is ignored.
  */
 final class HealthSource implements HabitSource {
@@ -168,34 +174,48 @@ final class HealthSource implements HabitSource {
 
     // ---- Counting ----
 
+    /**
+     * Today since local midnight and yesterday's final total, as Health Connect aggregates. Workouts, meditation and
+     * steps habits that count every app share one request per day; each steps habit that counts one app
+     * ({@link Habit#app}) gets its own, filtered to that app's data origin (a filter applies to the whole request).
+     * Values are reported as {@link Reporter#total}s, so a total Health Connect lowers (de-duplicating data that
+     * arrived later) lowers the habit too. Steps habits also log where today's steps came from ({@link #logSources}).
+     */
     @Override public void refresh(Context context, List<Habit> habits, Reporter report, Runnable done) {
         AtomicBoolean once = new AtomicBoolean();
         Runnable finish = () -> { if (once.compareAndSet(false, true)) done.run(); };
         try {
             HealthConnectManager manager = manager(context);
             if (manager == null) { finish.run(); return; }
-            Set<Habit.Kind> allowed = recheck(context), wanted = EnumSet.noneOf(Habit.Kind.class);
-            for (Habit h : habits) if (allowed.contains(h.kind)) wanted.add(h.kind);
-            if (wanted.isEmpty()) { finish.run(); return; }
+            Set<Habit.Kind> allowed = recheck(context);
+            Map<String, List<Habit>> byOrigin = new LinkedHashMap<>(); // "" = no filter.
+            for (Habit h : habits) if (allowed.contains(h.kind)) byOrigin.computeIfAbsent(h.kind == Habit.Kind.STEPS && h.app != null ? h.app : "", k -> new ArrayList<>()).add(h);
+            if (byOrigin.isEmpty()) { finish.run(); return; }
             LocalDate today = Habits.get(context).today(), yesterday = today.minusDays(1);
             ZoneId zone = ZoneId.systemDefault();
-            Instant midnight = today.atStartOfDay(zone).toInstant(), now = Instant.now(), before = yesterday.atStartOfDay(zone).toInstant();
-            AtomicInteger left = new AtomicInteger(2);
+            Instant midnight = today.atStartOfDay(zone).toInstant(), now = Instant.now(), before = yesterday.atStartOfDay(zone).toInstant(), end = now.isAfter(midnight) ? now : midnight.plusMillis(1);
+            AtomicInteger left = new AtomicInteger(2 * byOrigin.size());
             Runnable one = () -> { if (left.decrementAndGet() == 0) finish.run(); };
-            ask(manager, wanted, midnight, now.isAfter(midnight) ? now : midnight.plusMillis(1), habits, today, report, one);
-            ask(manager, wanted, before, midnight, habits, yesterday, report, one);
+            for (Map.Entry<String, List<Habit>> group : byOrigin.entrySet()) {
+                String origin = group.getKey().isEmpty() ? null : group.getKey(); List<Habit> those = group.getValue();
+                Set<Habit.Kind> kinds = EnumSet.noneOf(Habit.Kind.class); for (Habit h : those) kinds.add(h.kind);
+                ask(manager, kinds, origin, midnight, end, those, today, report, one);
+                ask(manager, kinds, origin, before, midnight, those, yesterday, report, one);
+            }
+            if (allowed.contains(Habit.Kind.STEPS)) for (Habit h : habits) if (h.kind == Habit.Kind.STEPS) { logSources(manager, midnight, end); break; }
         } catch (RuntimeException e) { Diagnostics.error("health_refresh", e); finish.run(); }
     }
 
     @SuppressLint("UseRequiresApi") // No androidx annotations in Still.
     @android.annotation.TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) // Reached only with a HealthConnectManager, which exists from Android 14.
-    private void ask(HealthConnectManager manager, Set<Habit.Kind> kinds, Instant from, Instant to, List<Habit> habits, LocalDate day, Reporter report, Runnable done) {
+    private void ask(HealthConnectManager manager, Set<Habit.Kind> kinds, String origin, Instant from, Instant to, List<Habit> habits, LocalDate day, Reporter report, Runnable done) {
         AggregateRecordsRequest.Builder<Object> request = new AggregateRecordsRequest.Builder<>(new TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(to).build());
         for (Habit.Kind k : kinds) request.addAggregationType(type(k));
+        if (origin != null) request.addDataOriginsFilter(new DataOrigin.Builder().setPackageName(origin).build());
         try {
             manager.aggregate(request.build(), worker, new OutcomeReceiver<AggregateRecordsResponse<Object>, HealthConnectException>() {
                 @Override public void onResult(AggregateRecordsResponse<Object> result) {
-                    try { for (Habit h : habits) if (kinds.contains(h.kind)) report.progress(h, day, value(h.kind, result.get(type(h.kind)))); }
+                    try { for (Habit h : habits) if (kinds.contains(h.kind)) report.total(h, day, value(h.kind, result.get(type(h.kind)))); }
                     catch (RuntimeException e) { Diagnostics.error("health_report", e); }
                     finally { done.run(); }
                 }
@@ -206,6 +226,91 @@ final class HealthSource implements HabitSource {
                 }
             });
         } catch (RuntimeException e) { Diagnostics.error("health_read", e); done.run(); }
+    }
+
+    // ---- Where steps come from ----
+
+    /** At most one "steps_sources" line per this long, as refreshes come with every visit home. */
+    static final long SOURCES_LOG_MS = 5 * 60_000;
+    private volatile long sourcesLoggedAt = Long.MIN_VALUE / 2;
+
+    /**
+     * Logs to Diagnostics where today's steps come from: Health Connect's total for every app, then each app's own
+     * steps from its records ("steps_sources", {@link StepSources#diagnostic}). Package names and counts only, at most
+     * every {@link #SOURCES_LOG_MS}. Nothing waits for it.
+     */
+    @SuppressLint("UseRequiresApi")
+    @android.annotation.TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private void logSources(HealthConnectManager manager, Instant from, Instant to) {
+        long at = SystemClock.elapsedRealtime(); if (at - sourcesLoggedAt < SOURCES_LOG_MS) return; sourcesLoggedAt = at;
+        AggregateRecordsRequest<Long> total = new AggregateRecordsRequest.Builder<Long>(new TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(to).build())
+            .addAggregationType(StepsRecord.STEPS_COUNT_TOTAL).build();
+        try {
+            manager.aggregate(total, worker, new OutcomeReceiver<AggregateRecordsResponse<Long>, HealthConnectException>() {
+                @Override public void onResult(AggregateRecordsResponse<Long> result) {
+                    Long n = result.get(StepsRecord.STEPS_COUNT_TOTAL); long aggregate = n == null ? 0 : n;
+                    readSteps(manager, from, to, spans -> Diagnostics.action("steps_sources", StepSources.diagnostic(aggregate, StepSources.totals(spans, from.toEpochMilli(), to.toEpochMilli()))));
+                }
+                @Override public void onError(HealthConnectException e) { sourcesLoggedAt = Long.MIN_VALUE / 2; }
+            });
+        } catch (RuntimeException e) { Diagnostics.error("health_sources", e); }
+    }
+
+    /** One app that has written steps lately, with its steps today (0 if none today). */
+    record StepSource(String origin, long today) {}
+
+    /**
+     * The apps that wrote steps in the last 7 days, most steps today first, for the steps habit's "Steps from" choice.
+     * {@code done} runs on the main thread, with an empty list when Health Connect can't be read.
+     */
+    void stepSources(Context context, java.util.function.Consumer<List<StepSource>> done) {
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        HealthConnectManager manager = manager(context);
+        if (manager == null || !available(context, Habit.Kind.STEPS)) { main.post(() -> done.accept(List.of())); return; }
+        LocalDate today = Habits.get(context).today(); ZoneId zone = ZoneId.systemDefault();
+        Instant week = today.minusDays(6).atStartOfDay(zone).toInstant(), midnight = today.atStartOfDay(zone).toInstant(), now = Instant.now();
+        readSteps(manager, week, now.isAfter(midnight) ? now : midnight.plusMillis(1), spans -> {
+            Map<String, Long> todays = StepSources.totals(spans, midnight.toEpochMilli(), now.toEpochMilli());
+            List<StepSource> out = new ArrayList<>();
+            for (Map.Entry<String, Long> e : todays.entrySet()) out.add(new StepSource(e.getKey(), e.getValue()));
+            for (String origin : StepSources.totals(spans, week.toEpochMilli(), now.toEpochMilli()).keySet()) if (!todays.containsKey(origin)) out.add(new StepSource(origin, 0));
+            main.post(() -> done.accept(out));
+        });
+    }
+
+    /** Pages of step records (at most this many records in all), so a week of minute-by-minute watch data stays bounded. */
+    private static final int PAGE = 5000, MAX_RECORDS = 30_000;
+
+    /** Reads every StepsRecord in {@code [from, to)} (all apps) as spans, then calls {@code done} on the worker; an error gives what was read so far. */
+    @SuppressLint("UseRequiresApi")
+    @android.annotation.TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private void readSteps(HealthConnectManager manager, Instant from, Instant to, java.util.function.Consumer<List<StepSources.Span>> done) {
+        List<StepSources.Span> spans = new ArrayList<>();
+        readPage(manager, from, to, -1, spans, done);
+    }
+    @SuppressLint("UseRequiresApi")
+    @android.annotation.TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private void readPage(HealthConnectManager manager, Instant from, Instant to, long token, List<StepSources.Span> spans, java.util.function.Consumer<List<StepSources.Span>> done) {
+        ReadRecordsRequestUsingFilters.Builder<StepsRecord> request = new ReadRecordsRequestUsingFilters.Builder<>(StepsRecord.class)
+            .setTimeRangeFilter(new TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(to).build()).setPageSize(PAGE);
+        if (token != -1) request.setPageToken(token);
+        try {
+            manager.readRecords(request.build(), worker, new OutcomeReceiver<ReadRecordsResponse<StepsRecord>, HealthConnectException>() {
+                @Override public void onResult(ReadRecordsResponse<StepsRecord> result) {
+                    for (StepsRecord r : result.getRecords()) {
+                        DataOrigin o = r.getMetadata().getDataOrigin();
+                        spans.add(new StepSources.Span(o == null ? null : o.getPackageName(), r.getStartTime().toEpochMilli(), r.getEndTime().toEpochMilli(), r.getCount()));
+                    }
+                    long next = result.getNextPageToken();
+                    if (next != -1 && !result.getRecords().isEmpty() && spans.size() < MAX_RECORDS) readPage(manager, from, to, next, spans, done);
+                    else done.accept(spans);
+                }
+                @Override public void onError(HealthConnectException e) {
+                    if (e.getErrorCode() != HealthConnectException.ERROR_SECURITY) Diagnostics.error("health_steps_read", e);
+                    done.accept(spans);
+                }
+            });
+        } catch (RuntimeException e) { Diagnostics.error("health_steps_read", e); done.accept(spans); }
     }
 
     @SuppressWarnings("unchecked")
