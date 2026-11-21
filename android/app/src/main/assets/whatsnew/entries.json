@@ -7,8 +7,9 @@
       "title": "Better transcription, if you want it",
       "points": [
         "A new switch in Settings › Dictation sends your speech to ChatGPT's own transcription, which hears whispers far better.",
-        "It uses your ChatGPT sign-in. OpenAI keeps the audio for 30 days.",
-        "It's off unless you turn it on. Off, or offline, or slow, and the phone's own model does it as before."
+        "It works everywhere you talk: on home, in the composer, in a report and with the dictation pebble in other apps.",
+        "On home the live words still come from the phone, then change once to the final, tidied words.",
+        "It's off unless you turn it on, and uses your ChatGPT sign-in (OpenAI keeps the audio for 30 days). Off, offline or slow, the phone's own model does it."
       ],
       "image": "better-transcription.jpg",
       "reports": []

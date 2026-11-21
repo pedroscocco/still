@@ -341,7 +341,8 @@ public class MainActivity extends Activity {
         l.finish(raw -> {
             if (!page.equals("assistant") || input != field) return;
             Listen.Late late = Listen.late(soFar, field.getText().toString(), raw);
-            if (late.fill() != null) { fillLate(field, soFar, Vocabulary.apply(this, late.fill())); return; } // Untouched: the transcript (tidied) replaces the words, once.
+            String untouched = late.fill() != null ? late.fill() : raw != null && !raw.isBlank() && field.getText().toString().equals(soFar) ? raw.trim() : null;
+            if (untouched != null) { fillLate(field, soFar, Vocabulary.apply(this, untouched)); return; } // Untouched: the transcript (tidied) replaces the words, once, even when it's what you saw.
             boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false; clearStatus("Transcribing…");
             if (waiting) { settleTalk(); if (raw == null && field.getText().toString().equals(soFar)) status.setText("Couldn’t transcribe the rest."); }
             if (late.offer() != null) offerHeard(late.offer());
@@ -899,6 +900,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.DEBUG) {
             String endpoint = intent.getStringExtra("debugResponses"); if (endpoint != null) ChatGpt.debugEndpoint = endpoint;
             String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
+            if (intent.hasExtra("debugCloud")) Transcribe.switchedOn(this, intent.getBooleanExtra("debugCloud", false)); // Better transcription on or off, for smoke-transcribe.py.
             String swipe = intent.getStringExtra("debugSwipe"); if (swipe != null) { Motion.debugSwipe(this, swipe); return true; } // motion-check.py: a swipe with a real release speed.
             String prompt = intent.getStringExtra("debugPrompt");
             if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
@@ -912,7 +914,7 @@ public class MainActivity extends Activity {
             if (tierWav != null) { debugTierTranscribe(tierWav, intent.getFloatExtra("debugVoiceSeconds", -1)); return false; }
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
-                assistant(); transcribing = true; status.setText("Transcribing…"); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
+                cancelAssistant(); forget(); assistant(); transcribing = true; status.setText("Transcribing…"); // A fresh composer, as debugDictation. transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
                 worker.execute(() -> { float[] samples; try { samples = Dictation.readWav(new File(getFilesDir(), wav)); } catch (Exception e) { Diagnostics.error("dictation", e); ui(() -> { transcribing = false; insertDictation(null); }); return; }
                     transcribeRecording(samples); }); // The same path as the microphone: the tiers, then the vocabulary and clean-up.
                 return true;
