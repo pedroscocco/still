@@ -45,7 +45,17 @@ final class Dictation {
     private static volatile OfflineRecognizer recognizer;
 
     static File dir(Context c) { File d = new File(c.getFilesDir(), "models/parakeet-tdt-0.6b-v3-int8"); d.mkdirs(); return d; }
-    static boolean ready(Context c) { return new File(dir(c), "verified").exists(); }
+    static boolean ready(Context c) { return new File(dir(c), "verified").exists() || fakeFile(c) != null; }
+    /**
+     * Debug builds only: {@code files/fake-parakeet.txt} stands in for the speech model, so smoke tests reach every
+     * dictation path without the 670 MB download. Its text is what "Parakeet" hears in any audio (Silero still decides
+     * whether there was speech at all).
+     */
+    static final String DEBUG_FAKE_MODEL = "fake-parakeet.txt";
+    private static volatile String fakeText;
+    private static File fakeFile(Context c) {
+        if (!BuildConfig.DEBUG) return null; File f = new File(c.getFilesDir(), DEBUG_FAKE_MODEL); return f.exists() ? f : null;
+    }
     static boolean downloading() { return downloading; }
     static long downloaded() { return downloaded; }
 
@@ -108,7 +118,9 @@ final class Dictation {
 
     /** Loading takes a second or two; callers do it off the main thread, ideally while recording. */
     static synchronized void load(Context c) {
-        if (recognizer != null || !ready(c)) return;
+        if (recognizer != null || fakeText != null || !ready(c)) return;
+        File fake = fakeFile(c);
+        if (fake != null) { try { fakeText = new String(java.nio.file.Files.readAllBytes(fake.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim(); } catch (java.io.IOException e) { throw new IllegalStateException(e); } return; }
         File d = dir(c);
         OfflineTransducerModelConfig transducer = new OfflineTransducerModelConfig();
         transducer.setEncoder(new File(d, "encoder.int8.onnx").getPath()); transducer.setDecoder(new File(d, "decoder.int8.onnx").getPath()); transducer.setJoiner(new File(d, "joiner.int8.onnx").getPath());
@@ -120,8 +132,8 @@ final class Dictation {
         Diagnostics.action("speech_model_loaded", (System.currentTimeMillis() - started) + " ms");
     }
     /** Whether the model is in memory (never waits for a load in progress). */
-    static boolean loaded() { return recognizer != null; }
-    static synchronized void release() { if (recognizer != null) { recognizer.release(); recognizer = null; } }
+    static boolean loaded() { return recognizer != null || fakeText != null; }
+    static synchronized void release() { fakeText = null; if (recognizer != null) { recognizer.release(); recognizer = null; } }
 
     /** Chunks for the model: at most 30 s, cut at pauses ({@link Vad.Clip#chunks}). */
     static final int LONGEST_CHUNK = RATE * 30;
@@ -157,7 +169,8 @@ final class Dictation {
 
     /** Runs the model on conditioned audio, nothing else: no voice check, no logging (the running guesses on home use it too). */
     static synchronized String decode(Context c, float[] samples) {
-        load(c); if (recognizer == null || samples.length == 0) return "";
+        load(c); if (fakeText != null) return samples.length == 0 ? "" : fakeText;
+        if (recognizer == null || samples.length == 0) return "";
         OfflineStream stream = recognizer.createStream();
         try { stream.acceptWaveform(samples, RATE); recognizer.decode(stream); return recognizer.getResult(stream).getText().trim(); }
         finally { stream.release(); }

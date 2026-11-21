@@ -15,8 +15,8 @@ def run(*args): return subprocess.check_output([adb, '-s', serial, *args], text=
 def tree():
     for attempt in range(4):
         run('shell', 'rm', '-f', '/sdcard/still-ui.xml')
-        run('shell', 'uiautomator', 'dump', '/sdcard/still-ui.xml')
         try:
+            run('shell', 'uiautomator', 'dump', '/sdcard/still-ui.xml')  # Now and then killed on a busy emulator: try again.
             result = ET.fromstring(run('shell', 'cat', '/sdcard/still-ui.xml'))
             if list(result): return result
         except (subprocess.CalledProcessError, ET.ParseError): pass

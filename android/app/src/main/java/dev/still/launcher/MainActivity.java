@@ -51,7 +51,7 @@ public class MainActivity extends Activity {
     // Talking on home (see listenOnHome): the greeting becomes the words, the water the voice, the pebble a T for typing.
     private TextView hello, homeHint; private ImageButton homeTalk; private Listen listen; private boolean listenSending, fading;
     private String heardText = ""; private CharSequence helloText; private int helloColor; private boolean helloBreathing;
-    private Runnable homeTidy; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
+    private Runnable homeTidy, untraceHome = () -> {}; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
     private long listenStartedAt; // Since when home has been listening (whether speech was heard is Listen.heard: Silero, even before the model has loaded).
     private String lateSoFar; private View heardRow; // T before the last phrase was transcribed: the words carried over, and the quiet offer of the rest once you've typed.
     /** T this soon after starting, or before any speech, means "I want to type": the audio is dropped unheard. */
@@ -224,6 +224,9 @@ public class MainActivity extends Activity {
             public void full() { sendHeard(); } // Two minutes: as if you'd tapped the words.
         });
         r.start(); if (water != null) water.listen(true);
+        TextView helloView = hello, hintView = homeHint; untraceHome.run(); // check-motion: the words' and the hint's alpha (x1000) while listening, sending and swapping.
+        untraceHome = Motion.trace(root, new String[]{"hello_alpha", "hint_alpha"}, new java.util.function.IntSupplier[]{
+            () -> Math.round(helloView.getAlpha() * 1000), () -> hintView == null ? 0 : Math.round(hintView.getAlpha() * 1000)});
         swapIcon(R.drawable.ic_type, false, "Type instead");
         hello.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); // "Getting ready", "Listening"; the words themselves aren't read out (the microphone would hear them).
         showHello(Dictation.loaded() ? "Listening…" : "Getting ready…", ink.soft, !Dictation.loaded());
@@ -277,7 +280,9 @@ public class MainActivity extends Activity {
     private void landHello() { size(helloText); hello.setText(helloText); hello.setTextColor(helloColor); hello.setAlpha(1); hello.setTranslationY(0); if (!Motion.on() && helloBreathing) helloBreath = Motion.breathe(hello, 0.45f, 1f); }
     /** The small line under the words: how to send, then what's happening. Null hides it. */
     private void hint(String text, boolean breathing) {
-        if (homeHint == null) return; Motion.stop(hintBreath); hintBreath = null; Motion.stop(thinking); thinking = null; homeHint.setAlpha(1);
+        if (homeHint == null) return;
+        if (text != null && breathing && hintBreath != null && homeHint.getVisibility() == View.VISIBLE) { homeHint.setText(text); return; } // "Transcribing…" becomes "Tidying up…" in the same breath: one wait.
+        Motion.stop(hintBreath); hintBreath = null; Motion.stop(thinking); thinking = null; homeHint.setAlpha(1);
         if (text == null) { homeHint.setVisibility(View.GONE); homeHint.setText(""); return; }
         boolean arriving = homeHint.getVisibility() != View.VISIBLE; homeHint.setText(text); homeHint.setVisibility(View.VISIBLE);
         if (breathing) hintBreath = Motion.breathe(homeHint, 0.5f, 1f);
@@ -300,20 +305,22 @@ public class MainActivity extends Activity {
     private void sendHeard() {
         if (listen == null) return; Listen l = listen; listen = null; listenSending = true;
         endListening(); targets(false); hint("Transcribing…", true); Diagnostics.action("home_listen_send", "");
+        // One wait ("Transcribing…", then "Tidying up…") and one swap: the preview stays until the final words are known
+        // (the tier's transcript, tidied when clean-up is on), then changes once.
         l.finish(heard -> {
             if (!listenSending) return;
             String raw = Vocabulary.apply(this, heard); // The vocabulary pass, right after speech-to-text.
             if (raw == null || raw.isEmpty()) { listenSending = false; targets(false); hint(null, false); heardText = ""; notice(raw == null ? "Couldn’t transcribe that." : "Didn’t catch anything."); return; }
-            if (!raw.equals(heardText)) { heardText = raw; showHello(tail(raw), ink.ink, false); }
-            if (!Cleanup.enabled(this)) { sendFromHome(raw, raw); return; }
+            if (!Cleanup.enabled(this)) { landHeard(raw); sendFromHome(raw, raw); return; }
             hint("Tidying up…", true);
             homeTidy = Dictation.cleanUp(this, raw, "", (text, cleaned) -> {
                 homeTidy = null; if (!listenSending) return;
-                if (cleaned && !text.equals(raw)) { heardText = text; showHello(tail(text), ink.ink, false); }
-                sendFromHome(text, raw);
+                landHeard(text); sendFromHome(text, raw);
             });
         });
     }
+    /** The final words replace the preview in one change (nothing when they're the same). */
+    private void landHeard(String text) { if (!text.equals(heardText)) { heardText = text; showHello(tail(text), ink.ink, false); } }
     /** As the composer sends: an exact app name opens it, anything else goes to the assistant, its answer on the answer page. */
     private void sendFromHome(String prompt, String raw) {
         listenSending = false;
@@ -334,20 +341,49 @@ public class MainActivity extends Activity {
         if (!words) { l.cancel(); Diagnostics.action("home_listen_type", "empty"); heardText = ""; draft = ""; spoken.setLength(0); assistant(true); return; }
         Diagnostics.action("home_listen_type", "words");
         String soFar = heardText; draft = soFar; spoken.setLength(0); spoken.append(soFar); assistant(true);
-        transcribing = true; lateSoFar = soFar; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); EditText field = input;
+        transcribing = true; lateSoFar = soFar; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); EditText field = input; status.setText("Transcribing…");
         l.finish(raw -> {
             if (!page.equals("assistant") || input != field) return;
-            boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false;
             Listen.Late late = Listen.late(soFar, field.getText().toString(), raw);
-            if (late.fill() != null) { field.setText(""); spoken.setLength(0); insertDictation(late.fill()); return; } // Untouched: the whole transcript goes in, then tidies.
+            String untouched = late.fill() != null ? late.fill() : raw != null && !raw.isBlank() && field.getText().toString().equals(soFar) ? raw.trim() : null;
+            if (untouched != null) { fillLate(field, soFar, Vocabulary.apply(this, untouched)); return; } // Untouched: the transcript (tidied) replaces the words, once, even when it's what you saw.
+            boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false; clearStatus("Transcribing…");
             if (waiting) { settleTalk(); if (raw == null && field.getText().toString().equals(soFar)) status.setText("Couldn’t transcribe the rest."); }
             if (late.offer() != null) offerHeard(late.offer());
         });
     }
+    /**
+     * The composer still holds exactly the words carried over from home: they change once, to the final text. With
+     * clean-up on, the wait goes on as "Tidying up…" (typing still ends it at once) and the tidied text lands; typed
+     * meanwhile, only the rest is offered.
+     */
+    private void fillLate(EditText field, String soFar, String fill) {
+        java.util.function.BiConsumer<String, Boolean> land = (text, cleaned) -> {
+            if (input != field) return;
+            boolean waiting = lateSoFar != null; lateSoFar = null; transcribing = false; if (waiting) settleTalk();
+            String now = field.getText().toString();
+            if (now.equals(soFar)) {
+                spoken.setLength(0); spoken.append(fill); // The raw words, for the request log.
+                if (!text.equals(now)) { field.setText(text); field.setSelection(field.length()); fadeIn(field); }
+                if (status != null) status.setText(cleaned && !text.equals(fill) ? "Tidied up." : "");
+                if (status != null && "Tidied up.".contentEquals(status.getText())) handler.postDelayed(() -> clearStatus("Tidied up."), 2500);
+                return;
+            }
+            clearStatus("Transcribing…"); clearStatus("Tidying up…");
+            Listen.Late late = Listen.late(soFar, now, fill); if (late.offer() != null) offerHeard(late.offer());
+        };
+        if (!Cleanup.enabled(this)) { land.accept(fill, false); return; }
+        if (tidying != null) tidying.run();
+        if (status != null && "Transcribing…".contentEquals(status.getText())) status.setText("Tidying up…");
+        tidying = Dictation.cleanUp(this, fill, "", (text, cleaned) -> { tidying = null; land.accept(text, cleaned); });
+    }
+    private void clearStatus(String text) { if (status != null && text.contentEquals(status.getText())) status.setText(""); }
+    /** The words in a field changed under you: they arrive softly instead of in a flash. */
+    private static void fadeIn(View field) { if (!Motion.on()) return; field.setAlpha(0.55f); field.animate().alpha(1f).setDuration(260).start(); }
     /** You typed while the last of a home listen was transcribed: the composer is yours at once (send works), and the late words can only be offered. */
     private void typedOverLate() {
         if (lateSoFar == null || input == null || input.getText().toString().equals(lateSoFar)) return;
-        lateSoFar = null; transcribing = false; settleTalk();
+        lateSoFar = null; transcribing = false; settleTalk(); clearStatus("Transcribing…");
     }
     private void settleTalk() { Motion.stop(transcribingBreath); transcribingBreath = null; if (talk != null) Motion.settle(talk); updateTalk(); }
     /** The rest of what was heard, as a quiet link under the composer; tapping it adds the words after yours. */
@@ -378,6 +414,7 @@ public class MainActivity extends Activity {
     }
     /** Silently, when the page changes. */
     private void stopHomeListening() {
+        untraceHome.run(); untraceHome = () -> {};
         if (listen != null) { listen.cancel(); listen = null; } if (homeTidy != null) { homeTidy.run(); homeTidy = null; }
         unwatchCalls(); listenSending = false; fading = false; heardText = ""; Motion.stop(helloBreath); Motion.stop(hintBreath); if (inking != null) inking.cancel();
         helloBreath = null; hintBreath = null; inking = null; hello = null; homeHint = null; homeTalk = null;
@@ -527,7 +564,9 @@ public class MainActivity extends Activity {
         RequestLog.Entry entry = RequestLog.start(mode, prompt, transcript, previous);
         if (!ChatGpt.signedIn(this)) { entry.signedOut(); status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
         Diagnostics.action(previous == null ? "assistant_submit" : "assistant_retry", prompt.length() + " chars");
-        if (input != null) input.setEnabled(false); status.setText("Thinking…"); thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
+        if (input != null) input.setEnabled(false); status.setText("Thinking…");
+        if (status == homeHint && hintBreath != null) { thinking = hintBreath; hintBreath = null; } // From home: "Transcribing…", "Tidying up…" and "Thinking…" are one breath, never restarted at full ink.
+        else thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
         Assistant assistant = new Assistant(); running = assistant; asking = entry; long started = System.currentTimeMillis();
         assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
             TextView answer;
@@ -604,10 +643,12 @@ public class MainActivity extends Activity {
         Dictation.Recorder r = recorder; recorder = null; transcribing = true;
         if (rings != null) rings.stop(); // The last rings spread out and fade.
         talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); ink.paintPebble(talk, false); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); status.setText("Transcribing…");
-        worker.execute(() -> {
-            String text; try { text = Dictation.transcribe(this, r.stop()); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
-            String result = text; ui(() -> { transcribing = false; insertDictation(result); });
-        });
+        worker.execute(() -> transcribeRecording(r.stop()));
+    }
+    /** A finished composer recording, off the main thread: the tier's text goes in (then the vocabulary pass and the clean-up swap). */
+    private void transcribeRecording(float[] samples) {
+        try { Transcribe.recording(this, samples, "dictation", r -> { if (destroyed) return; transcribing = false; insertDictation(r.textOrNull()); }); }
+        catch (Exception | OutOfMemoryError e) { Diagnostics.error("dictation", e); ui(() -> { transcribing = false; insertDictation(null); }); }
     }
     private void insertDictation(String text) {
         text = Vocabulary.apply(this, text); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
@@ -876,6 +917,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.DEBUG) {
             String endpoint = intent.getStringExtra("debugResponses"); if (endpoint != null) ChatGpt.debugEndpoint = endpoint;
             String entries = intent.getStringExtra("debugWhatsNew"); if (entries != null) WhatsNew.debugFile = entries;
+            if (intent.hasExtra("debugCloud")) Transcribe.switchedOn(this, intent.getBooleanExtra("debugCloud", false)); // Better transcription on or off, for smoke-transcribe.py.
             String swipe = intent.getStringExtra("debugSwipe"); if (swipe != null) { Motion.debugSwipe(this, swipe); return true; } // motion-check.py: a swipe with a real release speed.
             String prompt = intent.getStringExtra("debugPrompt");
             if (prompt != null) { cancelAssistant(); assistant(); input.setText(prompt); input.post(this::submit); return true; }
@@ -889,9 +931,9 @@ public class MainActivity extends Activity {
             if (tierWav != null) { debugTierTranscribe(tierWav, intent.getFloatExtra("debugVoiceSeconds", -1)); return false; }
             String wav = intent.getStringExtra("debugTranscribe");
             if (wav != null) {
-                assistant(); transcribing = true; status.setText("Transcribing…"); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
-                worker.execute(() -> { String text; try { text = Dictation.transcribe(this, Dictation.readWav(new File(getFilesDir(), wav))); } catch (Exception e) { Diagnostics.error("dictation", e); text = null; }
-                    String result = text; ui(() -> { transcribing = false; insertDictation(result); }); });
+                cancelAssistant(); forget(); assistant(); transcribing = true; status.setText("Transcribing…"); // A fresh composer, as debugDictation. transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f);
+                worker.execute(() -> { float[] samples; try { samples = Dictation.readWav(new File(getFilesDir(), wav)); } catch (Exception e) { Diagnostics.error("dictation", e); ui(() -> { transcribing = false; insertDictation(null); }); return; }
+                    transcribeRecording(samples); }); // The same path as the microphone: the tiers, then the vocabulary and clean-up.
                 return true;
             }
         }

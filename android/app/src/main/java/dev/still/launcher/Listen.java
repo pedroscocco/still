@@ -9,9 +9,10 @@ import android.os.Looper;
  * recorded, from the first moment (the model loads alongside, a few seconds the first time, and nothing said meanwhile
  * is lost). Parakeet is an offline model (it hears a whole clip, not a stream), so the live words come from phrases cut
  * at your pauses: each phrase is transcribed as it ends, and while you're mid-phrase a running guess of it is redone
- * every ~1.2 s. Those are only previews. When you finish, the speech kept from the whole recording ({@link Vad.Clip}:
- * only speech, so ten minutes fit) is transcribed again as one clip, which hears words across phrase edges, and that
- * is the result. Audio never leaves the phone.
+ * every ~1.2 s. Those are only previews, and they never leave the phone. When you finish, the speech kept from the
+ * whole recording ({@link Vad.Clip}: only speech, so ten minutes fit) is transcribed again as one clip, which hears
+ * words across phrase edges, and that is the result: by the cloud when Better transcription is on and available,
+ * otherwise on the phone ({@link Transcribe}).
  *
  * <p>Callbacks arrive on the main thread, and none after {@link #cancel}. The recorder reports its own levels.
  */
@@ -31,6 +32,7 @@ final class Listen {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Cutter cutter = new Cutter(); private final StringBuilder heard = new StringBuilder();
     private volatile boolean cancelled, loaded; private volatile Throwable loadFailure; private volatile Done finishing; private String shown = "";
+    private volatile Runnable cancelTranscribe;
 
     Listen(Context context, Dictation.Recorder recorder, Ui ui) { this(context, recorder, "home_listen", ui); }
     /** {@code name} is the diagnostics name: errors log under it, and {@code <name>_heard} sums up each listen. */
@@ -42,7 +44,7 @@ final class Listen {
     /** Stop recording, transcribe the speech, and call {@code done} once on the main thread (unless cancelled first). */
     void finish(Done done) { finishing = done; }
     /** Stop and drop everything: nothing more is transcribed or reported. */
-    void cancel() { cancelled = true; }
+    void cancel() { cancelled = true; Runnable c = cancelTranscribe; if (c != null) c.run(); }
     /** Whether Silero has heard any speech yet (works while the model is still loading). Any thread. */
     boolean heard() { return cutter.tracker.heard(); }
     /**
@@ -79,22 +81,36 @@ final class Listen {
         if (cancelled) { vad.close(); return; }
         while (finishing == null && !cancelled) { try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { vad.close(); return; } } // An error before finish: wait for the tap.
         if (cancelled) { vad.close(); return; }
-        String raw = null; long started = System.currentTimeMillis();
+        long started = System.currentTimeMillis(); Vad.Tracker t = cutter.tracker; Done done = finishing;
         if (failure == null) {
             try {
                 int length = recorder.length();
-                cutter.scan(recorder::samples, length, scorer); cutter.tracker.finish(recorder::samples, length);
-                loader.join();
-                if (loadFailure != null) throw new IllegalStateException("speech model", loadFailure);
-                // The whole clip of kept speech, not the phrases stitched together. Without speech, nothing: given near-silence the model invents words.
-                raw = Dictation.transcribe(context, cutter.tracker.clip, name + "_final").trim();
-            } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); }
+                cutter.scan(recorder::samples, length, scorer); t.finish(recorder::samples, length);
+            } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); failure = "error"; }
         }
         vad.close();
+        if (failure != null) { heard(null, null, started, vad.kind()); post(() -> done.done(null)); return; }
+        // The whole clip of kept speech, not the phrases stitched together: the cloud tier when it's on and available,
+        // else Parakeet. Without speech, nothing (given near-silence either one invents words).
+        Transcribe.Device device = samples -> {
+            loader.join();
+            if (loadFailure != null) throw new IllegalStateException("speech model", loadFailure);
+            return Dictation.transcribe(context, t.clip, name + "_final");
+        };
+        String kind = vad.kind();
+        cancelTranscribe = Transcribe.transcribe(context, t.clip, name, device, r -> {
+            heard(r.textOrNull(), r, started, kind);
+            if (!cancelled) done.done(r.textOrNull());
+        });
+        if (cancelled) cancelTranscribe.run();
+    }
+
+    /** {@code <name>_heard}: one line per listen, never words. */
+    private void heard(String raw, Transcribe.Result r, long started, String kind) {
         Vad.Tracker t = cutter.tracker;
-        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars, speech %.1f s, kept %.1f s, voice %.1f s, peak %.3f, gain %.1fx, final %d ms, vad %s",
-            recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length(), t.speech.seconds(), t.clip.seconds(), t.levelSeconds(), t.loudest, t.clip.gain(), System.currentTimeMillis() - started, vad.kind()));
-        String result = raw; Done done = finishing; post(() -> done.done(result));
+        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars, speech %.1f s, kept %.1f s, voice %.1f s, peak %.3f, gain %.1fx, final %d ms, vad %s, tier %s",
+            recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length(), t.speech.seconds(), t.clip.seconds(), t.levelSeconds(), t.loudest, t.clip.gain(), System.currentTimeMillis() - started, kind,
+            r == null ? "none" : r.tier.name().toLowerCase(java.util.Locale.ROOT) + (r.fallback == null ? "" : " (" + r.fallback + ")")));
     }
 
     /** A preview of recording [from, to), boosted by the gain of the speech so far. */
@@ -123,9 +139,24 @@ final class Listen {
         if (raw == null || raw.isBlank()) return Late.NOTHING;
         raw = raw.trim();
         if (now.equals(soFar)) return raw.equals(soFar) ? Late.NOTHING : new Late(raw, null);
-        if (!raw.startsWith(soFar)) return Late.NOTHING; // The guess at the words you saw changed under you: drop it.
-        String rest = raw.substring(soFar.length()).trim();
+        String rest = after(soFar, raw);
+        if (rest == null) return Late.NOTHING; // The guess at the words you saw changed under you: drop it.
         return rest.isEmpty() ? Late.NOTHING : new Late(null, rest);
+    }
+    /**
+     * What {@code raw} says after the words {@code soFar}, or null if it doesn't start with them. Punctuation and case
+     * don't count: the cloud transcript ("Play some jazz on Spotify, please.") writes the preview's words ("play some jazz
+     * on spotify") its own way.
+     */
+    static String after(String soFar, String raw) {
+        if (raw.startsWith(soFar)) return raw.substring(soFar.length()).trim();
+        String want = Transcribe.words(soFar); String[] tokens = raw.trim().split("\\s+"); StringBuilder head = new StringBuilder();
+        for (int k = 0; k < tokens.length; k++) {
+            head.append(k == 0 ? "" : " ").append(tokens[k]); String got = Transcribe.words(head.toString());
+            if (got.equals(want)) return String.join(" ", java.util.Arrays.copyOfRange(tokens, k + 1, tokens.length));
+            if (got.length() > want.length()) return null;
+        }
+        return null;
     }
 
     static String join(String a, String b) { return a.isEmpty() ? b : b.isEmpty() ? a : a + " " + b; }

@@ -100,6 +100,14 @@ public class SpeechTest {
         assertEquals(Listen.Late.NOTHING, Listen.late("Open Spotify", "Open Spotify!", "Open Spotify")); // Nothing new.
     }
 
+    @Test public void theCloudsPunctuationStillMatchesThePreview() {
+        Listen.Late late = Listen.late("play some jazz on", "play some jazz on now", "Play some jazz on Spotify, please.");
+        assertNull(late.fill()); assertEquals("Spotify, please.", late.offer());
+        assertEquals(Listen.Late.NOTHING, Listen.late("play some jazz", "play some jazz!", "Play some jazz.")); // Nothing new.
+        assertEquals(Listen.Late.NOTHING, Listen.late("play some jams", "play some jams x", "Play some jazz on Spotify.")); // Changed: dropped.
+        assertEquals("untouched, the cloud text fills it", "Play some jazz on Spotify, please.", Listen.late("play some jazz on", "play some jazz on", "Play some jazz on Spotify, please.").fill());
+    }
+
     @Test public void nothingHeardDoesNothing() {
         assertEquals(Listen.Late.NOTHING, Listen.late("", "te", "")); assertEquals(Listen.Late.NOTHING, Listen.late("", "te", null));
         assertEquals(Listen.Late.NOTHING, Listen.late("Hi", "Hi", "Hi"));
