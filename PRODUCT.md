@@ -54,6 +54,8 @@ A launcher that is mostly empty on purpose, with a one-shot assistant that runs 
 3. Ordinary actions work without a model or network.
 4. Delight lives in small details, never in feeds, badges or streaks.
 5. Every action is inspectable and validated; the interface never implies more than the phone does.
+6. **Pleasant is a core value, not polish.** Still asks people to do hard things: keep habits, quit compulsive apps and sites, use the phone as it's meant to be used. Still doesn't do the work for them; it makes doing the right hard thing feel good. Home is the screen seen most, so visual consistency, smooth motion, careful design and pleasant illustration are part of the reward for following through. Jank, jumps and generic-looking UI are bugs.
+7. **Everything shipped is checked by eye.** Every visible change is looked at on the emulator before it ships, and every animation is recorded and checked frame by frame for smoothness (the `check-motion` skill), not just reasoned about. Taste is Still's own (DESIGN.md), not generic good looks.
 
 ## Accessibility & Inclusion
 
