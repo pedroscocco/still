@@ -80,7 +80,7 @@ final class Keyboard {
         @Override public void run() {
             if (stopped || pending != this) return;
             if (!field.isAttachedToWindow() || !field.isShown() || !field.isFocused() || !field.isEnabled()) { done(); return; } // Moved on.
-            if (up(field)) { if (retried) Diagnostics.action("ime_show_recovered", where + (nudged ? ", refocused" : ", fallback") + ", " + (SystemClock.uptimeMillis() - at) + " ms"); done(); return; }
+            if (up(field)) { if (retried) Diagnostics.action("ime_show_recovered", where + (nudged ? ", after refocus" : ", after fallback") + ", " + (SystemClock.uptimeMillis() - at) + " ms"); done(); return; }
             if (hardwareKeyboard(field.getContext())) { done(); return; } // A physical keyboard: none on screen is expected.
             if (SystemClock.uptimeMillis() < deadline) { field.postDelayed(this, POLL_MS); return; }
             if (retried) { Diagnostics.action("ime_show_failed", where + ", gave up, " + state()); done(); return; }
@@ -95,7 +95,10 @@ final class Keyboard {
             if (!asked) { unlisten(); ask(); }
             else { WindowInsetsController c = field.getWindowInsetsController(); if (c != null) c.show(WindowInsets.Type.ime()); }
             InputMethodManager imm = field.getContext().getSystemService(InputMethodManager.class);
-            if (imm != null) { field.requestFocus(); imm.restartInput(field); imm.showSoftInput(field, 0); } // restartInput re-serves the field if the IME lost track of it.
+            if (imm != null) {
+                if (!imm.isActive(field)) imm.restartInput(field); // The input method lost track of the field: connect it again. (Not while it's served: a slow keyboard would restart.)
+                imm.showSoftInput(field, 0);
+            }
             deadline = SystemClock.uptimeMillis() + CHECK_MS; field.postDelayed(this, POLL_MS);
         }
         private void done() { if (pending == this) pending = null; stop(); }

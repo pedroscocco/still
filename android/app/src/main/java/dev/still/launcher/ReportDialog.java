@@ -149,7 +149,7 @@ final class ReportDialog extends Dialog {
     private void showKeyboard() {
         if (expanded || recorder != null || transcribing || !note.isEnabled()) return;
         note.setSelection(note.length()); Keyboard.show(note, "report");
-        Diagnostics.action("report_keyboard", note.hasWindowFocus() ? "shown" : "asked"); // "asked": raised once the window gets focus.
+        Diagnostics.action("report_keyboard", "shown"); // Asked for; if it doesn't come, Keyboard logs ime_show_failed.
     }
 
     // ---- Screenshot: a thumbnail while writing, the whole page while marking; sent only if marked. ----
