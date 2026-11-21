@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
     private TextView hello, homeHint; private ImageButton homeTalk; private Listen listen; private boolean listenSending, fading;
     private String heardText = ""; private CharSequence helloText; private int helloColor; private boolean helloBreathing;
     private Runnable homeTidy; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
-    private Speech listenSpeech; private long listenStartedAt; // Whether real speech has been heard yet (the recorder's levels, before the model has loaded), and since when.
+    private long listenStartedAt; // Since when home has been listening (whether speech was heard is Listen.heard: Silero, even before the model has loaded).
     private String lateSoFar; private View heardRow; // T before the last phrase was transcribed: the words carried over, and the quiet offer of the rest once you've typed.
     /** T this soon after starting, or before any speech, means "I want to type": the audio is dropped unheard. */
     static final long TYPE_GRACE_MS = 1000;
@@ -212,11 +212,11 @@ public class MainActivity extends Activity {
         if (DictateService.listening) { notice("Your dictation pebble is listening."); return; }
         if (fake == null && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
         Ink.WaterLine w = water; Motion.Listening r = new Motion.Listening(homeTalk, ink.accent, dp(26), dp(26), ink.dp(2f));
-        Speech speech = new Speech(); Dictation.Recorder.Level level = v -> { speech.level(v); r.level(v); if (w != null) w.voice(v); };
+        Dictation.Recorder.Level level = v -> { r.level(v); if (w != null) w.voice(v); };
         Dictation.Recorder recorder;
         try { recorder = fake != null ? new Dictation.Recorder(Dictation.readWav(fake), level) : new Dictation.Recorder(level); }
         catch (Exception e) { Diagnostics.error("home_listen_start", e); notice("The microphone isn’t available."); return; }
-        Diagnostics.action("home_listen", fake != null ? "debug audio" : ""); rings = r; heardText = ""; listenSpeech = speech; listenStartedAt = SystemClock.elapsedRealtime();
+        Diagnostics.action("home_listen", fake != null ? "debug audio" : ""); rings = r; heardText = ""; listenStartedAt = SystemClock.elapsedRealtime();
         listen = new Listen(this, recorder, new Listen.Ui() {
             public void ready() { if (heardText.isEmpty()) showHello("Listening…", ink.soft, false); }
             public void words(String text) { heard(text); }
@@ -329,7 +329,7 @@ public class MainActivity extends Activity {
      */
     private void typeInstead() {
         Listen l = listen; listen = null; endListening();
-        boolean words = listenSpeech != null && listenSpeech.heard() && SystemClock.elapsedRealtime() - listenStartedAt >= TYPE_GRACE_MS;
+        boolean words = l.heard() && SystemClock.elapsedRealtime() - listenStartedAt >= TYPE_GRACE_MS;
         if (!words) { l.cancel(); Diagnostics.action("home_listen_type", "empty"); heardText = ""; draft = ""; spoken.setLength(0); assistant(true); return; }
         Diagnostics.action("home_listen_type", "words");
         String soFar = heardText; draft = soFar; spoken.setLength(0); spoken.append(soFar); assistant(true);

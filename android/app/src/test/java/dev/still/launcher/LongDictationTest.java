@@ -5,9 +5,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
-/** Long report dictation: the recording forgets what's transcribed, and the clean-up waits longer for long text. */
+/** Long report dictation: the recording forgets what's kept, only speech is kept, and the clean-up waits longer for long text. */
 public class LongDictationTest {
-    private static final int S = Dictation.RATE, C = Listen.Cutter.CHUNK;
+    private static final int S = Dictation.RATE, C = Dictation.RATE / 10;
 
     private static void fill(Dictation.Buffer buffer, int samples) {
         short[] chunk = new short[C];
@@ -33,17 +33,20 @@ public class LongDictationTest {
         fill(buffer, S); assertEquals(S, buffer.samples(0, buffer.length()).length);
     }
 
-    @Test public void listenForgetsPhrasesOnceHeard() {
-        Listen.Cutter cutter = new Listen.Cutter(); int at = 0;
-        for (int i = 0; i < 20; i++) { at += C; cutter.chunk(0.3f, at); }
-        for (int i = 0; i < 8; i++) { at += C; cutter.chunk(0.005f, at); }
-        cutter.cutAt(cutter.cut(at));
-        assertEquals(cutter.start, Listen.forgettable(cutter));
-        at = feed(cutter, at, 3000); // Five minutes of quiet after it: never transcribed, so not kept either.
-        assertTrue("quiet is let go", at - Listen.forgettable(cutter) <= Listen.Cutter.QUIET_KEPT + C);
-    }
-    private static int feed(Listen.Cutter cutter, int at, int quietChunks) {
-        for (int i = 0; i < quietChunks; i++) { at += C; cutter.chunk(0.005f, at); } return at;
+    @Test public void tenMinutesOfTalkHoldOnlyTheSpeech() {
+        // Ten minutes: 8 s of speech, then 7 s of quiet, over and over, through a real buffer that forgets as Listen does.
+        Dictation.Buffer buffer = new Dictation.Buffer(); Listen.Cutter cutter = new Listen.Cutter(); int maxHeld = 0;
+        short[] chunk = new short[C];
+        for (int at = 0; at < 600 * S; at += C) {
+            short v = (short) ((at % (15 * S)) < 8 * S ? 0.6 * 32767 : 0); java.util.Arrays.fill(chunk, v); buffer.add(chunk, C);
+            cutter.scan(buffer::samples, buffer.length(), SpeechTest.SCRIPT);
+            while (cutter.ready.poll() != null) {} // As if each phrase were transcribed at once.
+            buffer.forget(cutter.forgettable()); maxHeld = Math.max(maxHeld, buffer.length() - buffer.first());
+        }
+        assertTrue("the recorder held " + maxHeld / S + " s at most", maxHeld <= 15 * S);
+        Vad.Clip clip = cutter.tracker.clip;
+        assertEquals("all the speech is kept", 40 * 8f, cutter.tracker.speech.seconds(), 1);
+        assertTrue("and not the long quiet: kept " + clip.seconds() + " s", clip.seconds() < 40 * (8 + 1));
     }
 
     @Test public void cleanupWaitsLongerForLongText() {
