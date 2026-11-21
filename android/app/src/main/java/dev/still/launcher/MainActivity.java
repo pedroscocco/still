@@ -153,7 +153,7 @@ public class MainActivity extends Activity {
         TextView date = ink.text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, ink.soft, ink.mono); root.addView(date);
         TextView weather = ink.text(Weather.cached(this), 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10)); weatherIcon(weather); root.addView(weather);
         TextView habitLine = HabitsPage.homeLine(this, ink, Habits.get(this), this::habits);
-        if (habitLine != null) { root.addView(habitLine); watchHabits(() -> habitLine.setText(HabitsPage.summary(Habits.get(this), true))); }
+        if (habitLine != null) { root.addView(habitLine); watchHabits(() -> HabitsPage.renderHome(habitLine, ink, Habits.get(this))); }
         if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> { weather.setText(line); weatherIcon(weather); }));
         else if (!prefs.getBoolean("askedLocation", false)) { prefs.edit().putBoolean("askedLocation", true).apply(); requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION); }
         root.addView(space());

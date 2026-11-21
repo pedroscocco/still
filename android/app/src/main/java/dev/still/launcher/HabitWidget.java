@@ -66,7 +66,7 @@ public class HabitWidget extends AppWidgetProvider {
         List<Habit> all = habits.all();
         int titleWidth = g.text(root, R.id.title, app.getString(R.string.habit_widget_title), g.casual, 20, R.color.ink, inner);
         int room = inner - titleWidth - g.px(12), done = habits.doneCount(); // The count says less on a narrow widget rather than cutting off.
-        String summary = all.isEmpty() ? "" : g.fits(HabitsPage.summary(habits, false).replace(".", ""), g.mono, 13, room) ? HabitsPage.summary(habits, false).replace(".", "")
+        String summary = all.isEmpty() ? "" : g.fits(HabitsPage.summary(habits).replace(".", ""), g.mono, 13, room) ? HabitsPage.summary(habits).replace(".", "")
             : g.fits(done + " of " + all.size() + " done", g.mono, 13, room) ? done + " of " + all.size() + " done" : done + " of " + all.size();
         g.text(root, R.id.summary, summary, g.mono, 13, R.color.soft, room);
         int nameWidth = inner - g.px(28 + 12);
@@ -78,7 +78,7 @@ public class HabitWidget extends AppWidgetProvider {
         for (int i = 0; i < Math.min(MAX_ROWS, all.size()); i++) root.addView(R.id.list, row(app, g, habits, all.get(i), nameWidth));
         int more = all.size() - MAX_ROWS;
         root.setViewVisibility(R.id.more, more > 0 ? View.VISIBLE : View.GONE); if (more > 0) g.text(root, R.id.more, "and " + more + " more", g.mono, 13, R.color.soft, inner);
-        root.setContentDescription(R.id.widget_root, (all.isEmpty() ? "No habits yet" : HabitsPage.summary(habits, false)) + ". Open habits in Still.");
+        root.setContentDescription(R.id.widget_root, (all.isEmpty() ? "No habits yet" : HabitsPage.summary(habits)) + ". Open habits in Still.");
         return root;
     }
 
