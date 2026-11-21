@@ -402,6 +402,7 @@ final class ReportDialog extends Dialog {
             float x = (e.getX() - dx) / scale, y = (e.getY() - dy) / scale;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> {
+                    if (!box.contains(e.getX(), e.getY())) return false; // Marks start on the screenshot: a touch beside it marks nothing (and so sends nothing).
                     getParent().requestDisallowInterceptTouchEvent(true); startX = x; startY = y;
                     if (circle) oval = new RectF(x, y, x, y); else { path = new Path(); path.moveTo(x, y); }
                 }

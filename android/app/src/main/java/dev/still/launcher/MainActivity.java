@@ -840,6 +840,7 @@ public class MainActivity extends Activity {
             String reportWav = intent.getStringExtra("debugReportTranscribe");
             if (reportWav != null && report != null) { report.debugTranscribe(reportWav); return true; } // Appends to the open report's note.
             if (reportWav != null) { debugReportWav = reportWav; home(); handler.postDelayed(this::openReport, 500); return true; }
+            if (intent.getBooleanExtra("debugReport", false)) { home(); handler.postDelayed(this::openReport, 500); return true; } // motion-check.py: the report page without a shake.
             String dictated = intent.getStringExtra("debugDictation"); // As if transcribed: exercises the clean-up pass without the speech model.
             if (dictated != null) { cancelAssistant(); forget(); assistant(); insertDictation(dictated); return true; }
             String wav = intent.getStringExtra("debugTranscribe");
