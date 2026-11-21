@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.0-vocabulary",
+      "version": "0.10.0",
+      "date": "2026-11-21",
+      "title": "Teach dictation your words",
+      "points": [
+        "Settings \u203a Dictation \u203a Vocabulary: add a name or word, and what it sounds like when it comes out wrong.",
+        "\u201ctail scale\u201d becomes Tailscale as you dictate, even with tidying up off.",
+        "Close misses are fixed too, but ordinary words are left alone."
+      ],
+      "image": "dictation-vocabulary.jpg",
+      "reports": []
+    },
+    {
       "id": "0.9.8-report-screenshot-if-marked",
       "version": "0.9.8",
       "date": "2026-11-21",

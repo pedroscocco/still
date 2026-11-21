@@ -291,6 +291,7 @@ final class ReportDialog extends Dialog {
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     private void insertDictation(String text) {
+        text = Vocabulary.apply(activity, text); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
         if (text == null) { status("Couldn’t transcribe that. Try again."); return; }
         String before = dictatedBefore; dictatedBefore = "";
         Diagnostics.action("report_dictation", text.length() + " chars");

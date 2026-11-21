@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
             public void launch(Actions.App app) { MainActivity.this.launch(app); }
             public void edit() { shortcutsPage(); }
         }, worker);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (page.equals("shortcuts")) settings(); else if (!page.equals("home")) home(); else cancelListening(); });
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (page.equals("shortcuts") || page.equals("vocabulary")) settings(); else if (!page.equals("home")) home(); else cancelListening(); });
         if (state != null && "settings".equals(state.getString("page"))) { // Recreated by a theme change (Appearance): stay in Settings, where you were.
             settings(); int y = state.getInt("scroll"); ScrollView s = scroller; s.post(() -> s.scrollTo(0, y));
         } else if (!handle(getIntent())) home();
@@ -299,8 +299,9 @@ public class MainActivity extends Activity {
     private void sendHeard() {
         if (listen == null) return; Listen l = listen; listen = null; listenSending = true;
         endListening(); targets(false); hint("Transcribing…", true); Diagnostics.action("home_listen_send", "");
-        l.finish(raw -> {
+        l.finish(heard -> {
             if (!listenSending) return;
+            String raw = Vocabulary.apply(this, heard); // The vocabulary pass, right after speech-to-text.
             if (raw == null || raw.isEmpty()) { listenSending = false; targets(false); hint(null, false); heardText = ""; notice(raw == null ? "Couldn’t transcribe that." : "Didn’t catch anything."); return; }
             if (!raw.equals(heardText)) { heardText = raw; showHello(tail(raw), ink.ink, false); }
             if (!Cleanup.enabled(this)) { sendFromHome(raw, raw); return; }
@@ -608,6 +609,7 @@ public class MainActivity extends Activity {
         });
     }
     private void insertDictation(String text) {
+        text = Vocabulary.apply(this, text); // The vocabulary pass, right after speech-to-text (Cleanup runs it again after tidying).
         Motion.stop(transcribingBreath); transcribingBreath = null; if (talk != null) Motion.settle(talk); updateTalk(); // The button lands back at rest as the words arrive.
         if (input == null) return;
         if (text == null) { status.setText("Couldn’t transcribe that. Try again."); return; }
@@ -690,9 +692,7 @@ public class MainActivity extends Activity {
         gap(dictationPanel, 8); dictationPanel.addView(tidyUp);
         dictationPanel.addView(text("After transcribing, " + Cleanup.MODEL + " fixes misheard words and names, punctuation, filler words and corrections like “no wait, I mean”. It gets the text (never audio) and what’s already in the field. "
             + (signedIn ? "If it takes over three seconds, you keep the raw text." : "It needs ChatGPT sign-in; until then you get the raw text."), 15, ink.soft));
-        EditText words = field("Words to spell right: Still, Tailscale, Cutline"); words.setMinLines(2); words.setGravity(Gravity.TOP); words.setText(Cleanup.vocabulary(this));
-        words.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Cleanup.MAX_VOCABULARY)}); gap(dictationPanel, 10); dictationPanel.addView(words); gap(dictationPanel, 4);
-        dictationPanel.addView(primary(ink.pill("Save words", true, () -> { Cleanup.vocabulary(this, words.getText().toString()); toast("Saved."); })));
+        gap(dictationPanel, 4); dictationPanel.addView(button("Vocabulary", this::vocabularyPage)); // Words to spell your way (VocabularyPage).
         DictateService.settingsRows(this, ink, dictationPanel);
 
         LinearLayout homePanel = section(content, "Home");
@@ -735,6 +735,14 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setClipChildren(false); scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
         ShortcutsPage.build(this, ink, content, Actions.installed(this));
+    }
+
+    /** Settings › Dictation › Vocabulary (see {@link VocabularyPage}). */
+    private void vocabularyPage() {
+        screen("vocabulary"); heading("Vocabulary", this::settings);
+        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setClipChildren(false); scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
+        VocabularyPage.build(this, ink, scroll, content);
     }
 
     private void allApps() {
