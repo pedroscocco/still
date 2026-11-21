@@ -76,6 +76,8 @@ icon('ic_still_mark', [], fills=[[(6.6, 3.2), (10, 3), (10.2, 21), (6.4, 20.9), 
 icon('ic_shot', [[(4.4, 5.6), (19.6, 5.4), (19.7, 18.6), (4.3, 18.5), (4.4, 5.6)], [(4.6, 16.4), (9.2, 11.6), (12.6, 14.6), (15, 12.6), (19.4, 16.2)], arc(15.4, 9.2, 1.4, 0, 359)], width=1.9)
 icon('ic_chevron_down', [[(6.4, 9.4), (12, 15.2), (17.6, 9.2)]], width=2.0)
 icon('ic_check', [[(4.6, 12.6), (9.4, 17.4), (19.6, 6.4)]], width=2.2)
+# The quiet + tile that adds a shortcut in the swipe-up sheet.
+icon('ic_plus', [line((12.1, 5.2), (11.9, 18.8)), line((5.2, 11.9), (18.8, 12.1))], width=2.1)
 icon('ic_close', [line((6.4, 6.2), (17.8, 17.6)), line((17.6, 6.4), (6.2, 17.8))], width=2.2)
 # Search fields: a magnifier, the lens a slightly open loop like a pen's, the handle down to the right.
 icon('ic_search', [arc(10.4, 10.4, 6, 200, 555), line((14.9, 14.9), (19.8, 19.8))], width=2.1)
