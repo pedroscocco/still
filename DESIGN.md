@@ -199,7 +199,7 @@ One ink at several strengths on paper, inverted at night. Each token below has t
 
 ### Hierarchy
 - **Display** (mono casual 430, 84sp, tabular, -0.03 letter spacing, no font padding): the home clock. Once, on home.
-- **Data** (mono casual 430, 13 to 16sp): date and weather line (16sp, soft), the echoed prompt on Answer (15sp), What's new meta and step count (13 to 14sp).
+- **Data** (mono casual 430, 13 to 16sp): date and weather line (16sp, soft: "8°  Partly cloudy  ·  2° to 8°"; the day's range says "to", never a dash that reads as a minus, and negatives take a true minus sign U+2212, "−3°"; a large font size first tightens the spaces, then puts the range on its own line; screen readers hear "8 degrees, partly cloudy. Low 2 degrees, high 8 degrees."), the echoed prompt on Answer (15sp), What's new meta and step count (13 to 14sp).
 - **Headline** (sans casual 420, 30 to 32sp): screen titles: Settings, Apps, Report.
 - **Spoken** (sans casual 420, 22 to 28sp): the greeting (28sp), the composer input (28sp), the answer (24sp), What's new entry titles (24sp), app names in All apps (22sp), dialog titles (22sp).
 - **Title** (sans casual 420, 20sp): settings section headings.

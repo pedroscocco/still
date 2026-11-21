@@ -151,10 +151,11 @@ public class MainActivity extends Activity {
         TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(84); clock.setTextColor(ink.ink);
         clock.setTypeface(ink.mono); clock.setFontFeatureSettings("'tnum'"); clock.setLetterSpacing(-0.03f); clock.setIncludeFontPadding(false); clock.setPadding(0, dp(36), 0, dp(10)); root.addView(clock);
         TextView date = ink.text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, ink.soft, ink.mono); root.addView(date);
-        TextView weather = ink.text(Weather.cached(this), 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10)); weatherIcon(weather); root.addView(weather);
+        TextView weather = ink.text("", 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10)); showWeather(weather, Weather.cached(this)); root.addView(weather);
+        weather.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitWeather(weather));
         TextView habitLine = HabitsPage.homeLine(this, ink, Habits.get(this), this::habits);
         if (habitLine != null) { root.addView(habitLine); watchHabits(() -> HabitsPage.renderHome(habitLine, ink, Habits.get(this))); }
-        if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> { weather.setText(line); weatherIcon(weather); }));
+        if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> showWeather(weather, line)));
         else if (!prefs.getBoolean("askedLocation", false)) { prefs.edit().putBoolean("askedLocation", true).apply(); requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION); }
         root.addView(space());
         water = new Ink.WaterLine(this, ink); root.addView(water, new LinearLayout.LayoutParams(-1, dp(40)));
@@ -177,9 +178,22 @@ public class MainActivity extends Activity {
         bottom.addView(homeTalk, talkSpot);
         root.addView(bottom);
     }
+    /** The weather line, its doodle and what a screen reader hears; {@link #fitWeather} keeps it to one line if it can. */
+    private void showWeather(TextView weather, String line) {
+        weather.setTag(line); weather.setText(line); weather.setContentDescription(Weather.spoken(line)); weatherIcon(weather, line); fitWeather(weather);
+    }
+
+    /** Tightens the spacing, or as a last resort puts the day's range on its own line, when a large font size needs it. */
+    private void fitWeather(TextView weather) {
+        if (!(weather.getTag() instanceof String line) || weather.getWidth() == 0) return;
+        float room = weather.getWidth() - weather.getTotalPaddingLeft() - weather.getTotalPaddingRight();
+        String fitted = Weather.fit(line, room, text -> weather.getPaint().measureText(text));
+        if (!fitted.contentEquals(weather.getText())) weather.post(() -> weather.setText(fitted));
+    }
+
     /** A small ink doodle of the weather beside the weather line. */
-    private void weatherIcon(TextView weather) {
-        int icon = Ink.weatherIcon(weather.getText().toString());
+    private void weatherIcon(TextView weather, String line) {
+        int icon = Ink.weatherIcon(line);
         android.graphics.drawable.Drawable d = icon == 0 ? null : getDrawable(icon).mutate();
         if (d != null) { d.setTint(ink.accent); d.setBounds(0, 0, dp(22), dp(22)); }
         weather.setCompoundDrawablesRelative(d, null, null, null);

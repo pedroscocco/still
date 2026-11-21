@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.9.8-weather-range",
+      "version": "0.9.8",
+      "date": "2026-11-21",
+      "title": "The day's low and high read plainly",
+      "points": [
+        "The weather line now says \u201c2\u00b0 to 8\u00b0\u201d, so the range can't be mistaken for a minus.",
+        "Cold days use a true minus sign: \u22123\u00b0.",
+        "Screen readers hear \u201clow 2 degrees, high 8 degrees\u201d."
+      ],
+      "image": "weather-low-to-high.jpg",
+      "reports": ["3118b31b-ae03-4340-bca4-c74385335019"]
+    },
+    {
       "id": "0.9.7-sheet-one-motion",
       "version": "0.9.7",
       "date": "2026-11-21",
