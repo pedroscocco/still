@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.9.6-shortcuts-ready",
+      "version": "0.9.6",
+      "date": "2026-11-21",
+      "title": "Swipe up and type; add shortcuts right there",
+      "points": [
+        "Swipe up and Find an app is ready with the keyboard up. Your shortcuts stay above it, one tap away.",
+        "A + after your shortcuts adds one: type a few letters and tap the app.",
+        "Hold an empty spot in the sheet to add one too, or hold an app you found by name.",
+        "Hold a shortcut to remove it, or to reorder them in Settings."
+      ],
+      "image": "shortcuts-ready-to-search.jpg",
+      "reports": ["a3e3eddb-cf06-4251-9cbd-c34c63378915"]
+    },
+    {
       "id": "0.9.6-steps-source",
       "version": "0.9.6",
       "date": "2026-11-21",
