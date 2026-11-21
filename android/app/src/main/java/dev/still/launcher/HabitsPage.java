@@ -124,6 +124,7 @@ final class HabitsPage {
                 : !counted ? habits.unavailableNote(habit.kind) // Its source stopped counting (access withdrawn): say so, and a tap asks again.
                 : String.format(Locale.getDefault(), "%,d of %s", Math.min(p, Habit.MAX_TARGET * 10), habit.targetText()) + (done ? " · done" : "");
             if (habit.kind == Habit.Kind.FOCUS_MINUTES) line = focusLine(view.getContext(), habit, line, done);
+            if (habit.kind == Habit.Kind.STEPS && counted && habit.app != null) line += " · " + StepSources.note(sourceName(view.getContext(), habit.app)); // Quietly, which app counts.
             progress.setText(line); view.setContentDescription(habit.name + ", " + line);
         }
     }
@@ -220,8 +221,16 @@ final class HabitsPage {
         CompanionSource.ScriptPanel script = new CompanionSource.ScriptPanel(a, ink, name, existing != null && existing.kind == Habit.Kind.WEBHOOK ? existing.app : null, locked);
         form.addView(script.view); // A number from a script: its key and the line that sets it.
 
+        // Steps: Health Connect's total of every app, or one app's own steps (the watch's, through Fitbit).
+        String[] origin = {existing != null && existing.kind == Habit.Kind.STEPS ? existing.app : null};
+        boolean[] sourceTouched = {false}, sourcesAsked = {false}; List<HealthSource.StepSource> found = new ArrayList<>();
+        TextView sourceLabel = label(ink, "Steps from", true); form.addView(sourceLabel);
+        LinearLayout sources = new LinearLayout(a); sources.setOrientation(LinearLayout.VERTICAL); sources.setPadding(ink.dp(6), ink.dp(6), ink.dp(6), ink.dp(6));
+        sources.setBackground(ink.shape(ink.wash, 24, false)); form.addView(sources);
+        TextView sourceHint = ink.text("", 15, ink.soft, ink.sans); sourceHint.setPadding(0, ink.dp(10), 0, 0); form.addView(sourceHint);
+
         Habit.Kind[] chosen = {existing == null ? Habit.Kind.MANUAL : existing.kind};
-        Runnable[] refresh = new Runnable[1];
+        Runnable[] refresh = new Runnable[1], again = new Runnable[1]; // again: showKind, from its own callbacks.
         Runnable showKind = () -> {
             boolean counted = chosen[0].automatic();
             targetLabel.setVisibility(counted ? View.VISIBLE : View.GONE); targetRow.setVisibility(counted ? View.VISIBLE : View.GONE); unit.setText(chosen[0].unit);
@@ -230,6 +239,19 @@ final class HabitsPage {
             appLabel.setVisibility(needsApp ? View.VISIBLE : View.GONE); appButton.setVisibility(needsApp ? View.VISIBLE : View.GONE);
             appButton.setText(app[0] == null ? "Choose the app" : appName(a, app[0]));
             script.view.setVisibility(chosen[0] == Habit.Kind.WEBHOOK ? View.VISIBLE : View.GONE);
+            boolean steps = chosen[0] == Habit.Kind.STEPS && habits.available(Habit.Kind.STEPS);
+            sourceLabel.setVisibility(steps ? View.VISIBLE : View.GONE); sources.setVisibility(steps ? View.VISIBLE : View.GONE); sourceHint.setVisibility(steps ? View.VISIBLE : View.GONE);
+            if (steps && !sourcesAsked[0]) {
+                sourcesAsked[0] = true;
+                HealthSource.INSTANCE.stepSources(a, list -> {
+                    found.clear(); found.addAll(list);
+                    List<String> origins = new ArrayList<>(); for (HealthSource.StepSource f : list) origins.add(f.origin());
+                    boolean fresh = existing == null || existing.kind != Habit.Kind.STEPS;
+                    if (fresh && !sourceTouched[0] && origin[0] == null && !locked) origin[0] = StepSources.defaultFor(origins); // A new steps habit follows the watch when Fitbit writes steps.
+                    if (sources.isAttachedToWindow()) showSources(a, ink, sources, sourceHint, found, origin, locked, () -> { sourceTouched[0] = true; again[0].run(); });
+                });
+            }
+            if (steps) showSources(a, ink, sources, sourceHint, found, origin, locked, () -> { sourceTouched[0] = true; again[0].run(); });
             refresh[0].run();
         };
         refresh[0] = () -> {
@@ -240,6 +262,7 @@ final class HabitsPage {
                     locked ? () -> Toast.makeText(a, HabitLocks.REASON, Toast.LENGTH_LONG).show() : () -> habits.requestAccess(a, k, () -> refresh[0].run())));
             }
         };
+        again[0] = showKind;
         appButton.setOnClickListener(v -> pickApp(a, ink, p -> { app[0] = p; showKind.run(); }));
         if (locked) { appButton.setEnabled(false); appButton.setTextColor(ink.soft); } // Held: the app it times stays.
         target.setText(existing != null && existing.kind.automatic() ? String.valueOf(existing.target) : "");
@@ -259,7 +282,7 @@ final class HabitsPage {
         } else actions.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         actions.addView(ink.pill(existing == null ? "Add" : "Save", true, () -> {
             int t; try { t = chosen[0].automatic() ? Integer.parseInt(target.getText().toString().trim()) : 1; } catch (NumberFormatException e) { t = 0; }
-            String param = chosen[0] == Habit.Kind.WEBHOOK ? script.key() : app[0];
+            String param = chosen[0] == Habit.Kind.WEBHOOK ? script.key() : chosen[0] == Habit.Kind.STEPS ? origin[0] : app[0];
             try {
                 Habit h = existing == null ? Habit.create(name.getText().toString(), chosen[0], t, param, habits.today()) : existing.edited(name.getText().toString(), chosen[0], t, param);
                 if (existing == null) habits.add(h); else habits.update(h);
@@ -304,6 +327,44 @@ final class HabitsPage {
         row.setContentDescription(kind.label + (selected ? ", selected" : open ? "" : ", " + note));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = ink.dp(2); lp.bottomMargin = ink.dp(2); row.setLayoutParams(lp);
         return row;
+    }
+
+    /**
+     * The steps habit's "Steps from" choices: every app (Health Connect's total), then each app that wrote steps in
+     * the last week, with its steps today; the chosen one is an ink pill. A held habit keeps its source.
+     */
+    private static void showSources(Activity a, Ink ink, LinearLayout box, TextView hint, List<HealthSource.StepSource> found, String[] origin, boolean locked, Runnable chose) {
+        box.removeAllViews();
+        box.addView(sourceRow(a, ink, "All sources", "Health Connect’s total", origin[0] == null, !locked, () -> { origin[0] = null; chose.run(); }));
+        boolean listed = origin[0] == null;
+        for (HealthSource.StepSource f : found) {
+            String o = f.origin(); listed |= o.equals(origin[0]);
+            box.addView(sourceRow(a, ink, sourceName(a, o), StepSources.today(f.today()), o.equals(origin[0]), !locked, () -> { origin[0] = o; chose.run(); }));
+        }
+        if (!listed) box.addView(sourceRow(a, ink, sourceName(a, origin[0]), "No steps lately", true, !locked, () -> {}));
+        hint.setText(locked ? ""
+            : found.size() > 1 ? "All sources adds up every app in Health Connect’s list, so it can count more than your watch shows."
+            : "Apps that wrote steps this week appear here.");
+    }
+    private static View sourceRow(Activity a, Ink ink, String name, String note, boolean selected, boolean open, Runnable choose) {
+        LinearLayout row = new LinearLayout(a); row.setGravity(Gravity.CENTER_VERTICAL); row.setMinimumHeight(ink.dp(52)); row.setPadding(ink.dp(16), 0, ink.dp(14), 0);
+        TextView label = ink.text(name, 16, selected ? ink.onAccent : open ? ink.accent : ink.soft, open || selected ? ink.medium : ink.sans);
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView side = ink.text(note, 13, selected ? ink.onAccent : ink.soft, ink.mono); side.setPadding(ink.dp(8), 0, selected ? ink.dp(8) : 0, 0); row.addView(side);
+        if (selected) {
+            row.setBackground(ink.shape(ink.accent, 20, false)); ink.lift(row, 2);
+            ImageView tick = new ImageView(a); tick.setImageResource(R.drawable.ic_check); tick.setImageTintList(ColorStateList.valueOf(ink.onAccent));
+            row.addView(tick, new LinearLayout.LayoutParams(ink.dp(20), ink.dp(20)));
+        } else if (open) { row.setBackground(ink.pressable(ink.shape(ink.wash, 20, false))); row.setOnClickListener(v -> choose.run()); }
+        row.setContentDescription(name + ", " + note + (selected ? ", selected" : open ? "" : ", held"));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = ink.dp(2); lp.bottomMargin = ink.dp(2); row.setLayoutParams(lp);
+        return row;
+    }
+    /** A step source's name: well-known step counters by name, else the app's label, else its package. */
+    static String sourceName(android.content.Context c, String origin) {
+        String known = StepSources.knownName(origin); if (known != null) return known;
+        try { android.content.pm.PackageManager pm = c.getPackageManager(); return pm.getApplicationLabel(pm.getApplicationInfo(origin, 0)).toString(); }
+        catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) { return origin; }
     }
 
     private static String appName(Activity a, String pkg) {

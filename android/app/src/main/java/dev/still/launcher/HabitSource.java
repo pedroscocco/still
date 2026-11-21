@@ -64,5 +64,11 @@ interface HabitSource {
     interface Reporter {
         /** {@code value} for habit {@code asked} on local day {@code day}, in the habit's unit. Any thread. */
         void progress(Habit asked, LocalDate day, int value);
+        /**
+         * {@code value} is the day's whole, current total (a Health Connect aggregate), so it replaces what's recorded
+         * even when lower: the total can fall when Health Connect de-duplicates data that arrived later. The default
+         * treats it as {@link #progress}.
+         */
+        default void total(Habit asked, LocalDate day, int value) { progress(asked, day, value); }
     }
 }

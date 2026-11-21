@@ -34,7 +34,11 @@ final class Habit {
     final String id, name; final Kind kind;
     /** Daily target in {@link Kind#unit}; always 1 for MANUAL. */
     final int target;
-    /** For APP_MINUTES: the package whose foreground time counts. For WEBHOOK: the script's key ({@link #KEY}). Null for every other kind. */
+    /**
+     * For APP_MINUTES: the package whose foreground time counts. For WEBHOOK: the script's key ({@link #KEY}). For
+     * STEPS: the one app whose steps count (its Health Connect data origin, e.g. {@link StepSources#FITBIT}), or null
+     * for Health Connect's total of every app. Null for every other kind.
+     */
     final String app;
     /**
      * The local day the habit was added, so a heatmap can tell a missed day from a day before it existed. Habits
@@ -69,7 +73,8 @@ final class Habit {
         String a = app == null ? "" : app.trim();
         if (kind == Kind.APP_MINUTES && a.isEmpty()) throw new IllegalArgumentException("Choose the app.");
         if (kind == Kind.WEBHOOK) { a = a.toLowerCase(java.util.Locale.ROOT); if (!KEY.matcher(a).matches()) throw new IllegalArgumentException("Give the script a key: lowercase letters, digits, - or _."); }
-        return new Habit(id, n, kind, target, kind == Kind.APP_MINUTES || kind == Kind.WEBHOOK ? a : null, created);
+        if (kind == Kind.STEPS && !a.isEmpty() && !StepSources.validOrigin(a)) throw new IllegalArgumentException("Choose where the steps come from.");
+        return new Habit(id, n, kind, target, kind == Kind.APP_MINUTES || kind == Kind.WEBHOOK || (kind == Kind.STEPS && !a.isEmpty()) ? a : null, created);
     }
 
     /** "8,000 steps", "20 min", or "" for MANUAL. */
