@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.9.6-steps-source",
+      "version": "0.9.6",
+      "date": "2026-11-21",
+      "title": "Steps can match your watch",
+      "points": [
+        "Health Connect’s total adds up every app that counts steps, so your phone's steps were added to your watch’s.",
+        "Change a steps habit to choose where its steps come from: all sources, or one app such as Fitbit for your Pixel Watch.",
+        "New steps habits start with Fitbit when it has steps, and the habit says “from Fitbit”.",
+        "Steps also follow Health Connect when its total goes down, instead of keeping the day’s highest number."
+      ],
+      "image": "steps-source.jpg",
+      "reports": ["1ca5ff52-b289-4f0f-9f0d-d11cbbdc34aa"]
+    },
+    {
       "id": "0.9.5-typing-wins",
       "version": "0.9.5",
       "date": "2026-11-20",
