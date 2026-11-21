@@ -10,6 +10,8 @@
 
 `scripts/smoke-report.py` uses no Codex usage. Against a companion on `STILL_TEST_PORT` (a throwaway token/data directory is fine), it pairs the debug app, injects a shake through the emulator's sensor console, selects Request, draws a circle, writes a note, and sends. It then checks the stored note, screen, both images, activity trail, and logs. Finally it runs `am crash`, relaunches, and checks that a crash report with a stack trace arrives. It clears the debug app's data.
 
+`scripts/smoke-keyboard.py` uses no companion or quota. It clears the debug app, makes it the home app, runs the shortcut-sheet, add-mode, app-and-home-gesture and T sequence from report 36c604f6, and checks the keyboard shows (`dumpsys input_method` `mInputShown`) on the sheet, the composer and the report page; then it drops one keyboard request (`debugImeDrop`) and checks `Keyboard` recovers and logs `ime_show_failed` / `ime_show_recovered`.
+
 ## OTA smoke test
 
 `scripts/smoke-ota.py` builds numbered debug APKs (v10–v12), runs its own throwaway companion, installs v10 with adb, and publishes v11 then v12. It passes when each update is staged while Still is open and installed after Still leaves the foreground with no prompt, and settings survive. It uses no Codex usage and clears the debug app's data.

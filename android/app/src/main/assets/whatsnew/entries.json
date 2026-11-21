@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.2-keyboard-comes-back",
+      "version": "0.10.2",
+      "date": "2026-11-21",
+      "title": "The keyboard keeps coming up",
+      "points": [
+        "When you reported the keyboard wouldn't show anywhere in Still, Android seemed to have stopped giving Still's screens the typing focus.",
+        "Now Still checks the keyboard really arrives. If it hasn't within a second, it asks again another way and takes the focus back.",
+        "If it still doesn't come, Still notes it in diagnostics so the cause can be found."
+      ],
+      "icon": "wave",
+      "reports": ["36c604f6-f06b-4445-86f9-eadaf276a314"]
+    },
+    {
       "id": "0.10.1-learned-corrections",
       "version": "0.10.1",
       "date": "2026-11-21",
