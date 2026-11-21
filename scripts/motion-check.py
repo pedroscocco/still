@@ -72,8 +72,16 @@ def record(args, outdir):
         for cmd in args.do: subprocess.run([ADB, 'shell', cmd], check=True)
         time.sleep(0.6)
         if rec:
-            subprocess.run([ADB, 'shell', 'pkill', '-INT', 'screenrecord']); rec.wait(timeout=20); time.sleep(1)
-            video = outdir / f'{args.name}.mp4'; subprocess.run([ADB, 'pull', '/sdcard/still-motion.mp4', str(video)], check=True, capture_output=True)
+            subprocess.run([ADB, 'shell', 'pkill', '-INT', 'screenrecord']); rec.wait(timeout=20)
+            for _ in range(20):  # The file is finished only once screenrecord has exited on the device.
+                if subprocess.run([ADB, 'shell', 'pidof', 'screenrecord'], capture_output=True).returncode != 0: break
+                time.sleep(0.5)
+            time.sleep(0.5); video = outdir / f'{args.name}.mp4'
+            for attempt in range(5):
+                r = subprocess.run([ADB, 'pull', '/sdcard/still-motion.mp4', str(video)], capture_output=True, text=True)
+                if r.returncode == 0: break
+                time.sleep(1)
+            else: sys.exit('Could not pull the recording: ' + r.stderr.strip())
         else: video = None
         gfx = adb('shell', 'dumpsys', 'gfxinfo', args.pkg, 'framestats')
         trace = adb('logcat', '-d', '-v', 'raw', '-s', 'StillMotion:D') if args.trace or args.trace_only else ''
@@ -90,6 +98,15 @@ def parse_trace(text):
     return series
 
 def gfx_summary(text):
+    """The busiest process's block (a package can have several processes; the others render nothing)."""
+    blocks = re.split(r'(?=\*\* Graphics info for pid)', text)
+    def frames(b):
+        m = re.search(r'Total frames rendered: (\d+)', b); return int(m.group(1)) if m else -1
+    best = max(blocks, key=frames) if blocks else text
+    head = re.search(r'\*\* Graphics info for pid (\d+) \[([^\]]+)\]', best)
+    return ([f'process {head.group(2)} (pid {head.group(1)})'] if head else []) + gfx_lines(best)
+
+def gfx_lines(text):
     keys = ['Total frames rendered', 'Janky frames', 'Janky frames (legacy)', '50th percentile', '90th percentile', '95th percentile', '99th percentile', 'Number Missed Vsync', 'Number Slow UI thread', 'Number Slow bitmap uploads', 'Number Slow issue draw commands', 'Number Frame deadline missed']
     lines = [l.strip() for l in text.splitlines() if any(l.strip().startswith(k + ':') for k in keys)]
     seen, out = set(), []
@@ -98,7 +115,7 @@ def gfx_summary(text):
     # framestats rows: Flags,IntendedVsync,...,FrameCompleted (ns)
     rows, cols = [], None
     for l in text.splitlines():
-        if l.startswith('Flags,IntendedVsync'): cols = l.strip().strip(',').split(','); continue
+        if l.startswith('Flags,') and 'IntendedVsync' in l: cols = l.strip().strip(',').split(','); continue
         if cols and re.match(r'^\d+,\d+', l):
             v = l.strip().strip(',').split(',')
             if len(v) >= len(cols):
@@ -223,7 +240,7 @@ class Canvas:
         chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
         pathlib.Path(path).write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', self.w, self.h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
 
-COLORS = [(40, 50, 200), (210, 120, 20), (30, 150, 90), (150, 60, 160)]
+COLORS = [(40, 50, 200), (210, 120, 20), (30, 150, 90), (150, 60, 160), (200, 40, 70), (20, 150, 170), (120, 120, 30), (90, 90, 90)]
 
 def plot(path, series, title, flags_at):
     """series: [(label, [(t_ms, pos)], [(t_ms, speed)])]. Position on top, speed below; red ticks where flagged."""
@@ -254,7 +271,8 @@ def plot(path, series, title, flags_at):
             for (ta, va), (tb, vb) in zip(d, d[1:]): c.line(X(ta), Y(va), X(tb), Y(vb), col, 2)
             for t, v in d: c.rect(X(t) - 2, Y(v) - 2, X(t) + 3, Y(v) + 3, col)
     c.text(W - R - 60, H - 20, 'T MS', (110, 110, 110))
-    for k, (label, _, _) in enumerate(series): c.rect(L + 6 + 260 * k, 44, L + 22 + 260 * k, 52, COLORS[k % len(COLORS)]); c.text(L + 28 + 260 * k, 42, label, (40, 40, 40))
+    for k, (label, _, _) in enumerate(series):  # Legend, four to a line.
+        x, y = L + 6 + 270 * (k % 4), 34 + 11 * (k // 4); c.rect(x, y + 2, x + 16, y + 8, COLORS[k % len(COLORS)]); c.text(x + 22, y, label, (40, 40, 40))
     c.save(path)
 
 def contact_sheet(video, path, t_from, t_to, axis, at, cols=8, maxn=40):
@@ -288,6 +306,7 @@ def main():
     ap.add_argument('--rest-ms', type=float, default=150, help='stillness that separates two motions')
     ap.add_argument('--gap-ms', type=float, default=20)
     ap.add_argument('--jitter', type=float, default=2, help='px of movement to ignore as noise')
+    ap.add_argument('--only', help='keep only series whose label contains this (e.g. sheet_top)')
     ap.add_argument('--out', default='motion-check')
     ap.add_argument('--name', default='motion')
     a = ap.parse_args()
@@ -312,6 +331,7 @@ def main():
             all_series.append((f'{axis}={at} edge', samples))
     for name, pts in sorted(parse_trace(trace).items()):
         all_series.append((f'trace {name}', pts))
+    if a.only: all_series = [(l, s) for l, s in all_series if a.only in l]
     if win: all_series = [(l, [(t, v) for t, v in s if win[0] <= t <= win[1]]) for l, s in all_series]
     plotted, flag_times, csv_rows, first = [], [], [], None
     for label, samples in all_series:

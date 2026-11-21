@@ -106,7 +106,7 @@ final class Motion {
         android.view.Choreographer clock = android.view.Choreographer.getInstance(); long[] down = {0};
         clock.postFrameCallback(new android.view.Choreographer.FrameCallback() {
             @Override public void doFrame(long nanos) {
-                long now = android.os.SystemClock.uptimeMillis();
+                long now = nanos / 1_000_000L; // The frame's vsync, as a real touch is sampled (uptime and frame times share a clock).
                 if (down[0] == 0) { down[0] = now; touch(activity, down[0], now, MotionEvent.ACTION_DOWN, x, y0); clock.postFrameCallback(this); return; }
                 float f = (now - down[0]) / (float) ms, y = y0 + (y1 - y0) * f; // Steady to the last frame (it may pass y1 by a little), so the release keeps the speed.
                 touch(activity, down[0], now, MotionEvent.ACTION_MOVE, x, y);
