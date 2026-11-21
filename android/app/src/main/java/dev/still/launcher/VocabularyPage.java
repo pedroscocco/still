@@ -67,7 +67,7 @@ final class VocabularyPage {
             Diagnostics.action("vocabulary_" + (editing[0] == null ? "add" : "change"), aliases.size() + " aliases");
             clearForm.run(); render[0].run();
             term.clearFocus(); sounds.clearFocus();
-            android.view.inputmethod.InputMethodManager imm = a.getSystemService(android.view.inputmethod.InputMethodManager.class); if (imm != null) imm.hideSoftInputFromWindow(term.getWindowToken(), 0);
+            Keyboard.hide(term);
         };
         Button add = ink.pill("Add", true, save);
         Button cancel = ink.link("Cancel", () -> { clearForm.run(); term.clearFocus(); sounds.clearFocus(); }); cancel.setPadding(ink.dp(18), 0, ink.dp(12), 0);
@@ -111,8 +111,7 @@ final class VocabularyPage {
                 words.setContentDescription(entry.term + (entry.aliases.isEmpty() ? "" : ", sounds like " + String.join(", ", entry.aliases)) + ". Change");
                 words.setOnClickListener(v -> {
                     editing[0] = entry.term; term.setText(entry.term); sounds.setText(String.join(", ", entry.aliases)); formMode[0].run();
-                    scroll.smoothScrollTo(0, 0); sounds.requestFocus(); sounds.setSelection(sounds.length());
-                    android.view.inputmethod.InputMethodManager imm = a.getSystemService(android.view.inputmethod.InputMethodManager.class); if (imm != null) imm.showSoftInput(sounds, 0);
+                    scroll.smoothScrollTo(0, 0); sounds.setSelection(sounds.length()); Keyboard.show(sounds, "vocabulary");
                 });
                 list.addView(row);
             }

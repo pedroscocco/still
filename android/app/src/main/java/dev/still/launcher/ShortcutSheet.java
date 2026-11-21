@@ -318,10 +318,10 @@ final class ShortcutSheet {
     }
 
     private void showKeyboard() {
-        EditText f = find; if (f == null) return; f.requestFocus();
-        WindowInsetsController wic = f.getWindowInsetsController(); if (wic != null) wic.show(WindowInsets.Type.ime());
+        EditText f = find; if (f == null) return;
+        Keyboard.show(f, adding ? "shortcuts_add" : "shortcuts"); // At once while the window has focus (the sheet's rise counts on it), and checked.
     }
-    private void hideKeyboard() { if (find != null && find.hasFocus()) activity.getWindow().getInsetsController().hide(WindowInsets.Type.ime()); }
+    private void hideKeyboard() { if (find != null && find.hasFocus()) Keyboard.hide(find); else Keyboard.cancel(); }
 
     /** "Find an app": focused as the sheet settles; typing swaps the shortcuts for the matching apps (or, while adding, apps to add). */
     private void findField(LinearLayout into) {

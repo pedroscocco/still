@@ -133,23 +133,23 @@ final class ReportDialog extends Dialog {
             @Override public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) { imeNow = insets.getInsets(WindowInsets.Type.ime()).bottom; return insets; }
             @Override public void onEnd(WindowInsetsAnimation animation) { WindowInsets now = root.getRootWindowInsets(); if (now != null) imeNow = now.getInsets(WindowInsets.Type.ime()).bottom; }
         });
-        setContentView(root); root.requestApplyInsets(); note.requestFocus(); // The words come first: the keyboard rises once the window has focus (onWindowFocusChanged).
+        setContentView(root); root.requestApplyInsets(); note.requestFocus(); // The words come first: the keyboard rises once the window has focus (onStart, Keyboard).
     }
 
     /**
-     * The keyboard comes up with the page, once: the first time the dialog's window gains focus (a shake or the report
-     * button, from any screen). Later focus changes (the mic permission, the speech-model offer) leave it alone.
+     * The keyboard comes up with the page, once: asked as the dialog starts, raised by {@link Keyboard} when its window
+     * gains focus (a shake or the report button, from any screen). Later focus changes (the mic permission, the
+     * speech-model offer) leave it alone.
      */
-    @Override public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && !keyboardOnce) { keyboardOnce = true; showKeyboard(); }
+    @Override protected void onStart() {
+        super.onStart();
+        if (!keyboardOnce) { keyboardOnce = true; showKeyboard(); } // Keyboard waits for the window's focus, and checks the keyboard really came.
     }
     /** Focuses the note and raises the keyboard, unless the screenshot is open for marking or dictation is running. */
     private void showKeyboard() {
         if (expanded || recorder != null || transcribing || !note.isEnabled()) return;
-        note.requestFocus(); note.setSelection(note.length());
-        WindowInsetsController insets = getWindow().getInsetsController(); if (insets != null) insets.show(WindowInsets.Type.ime());
-        Diagnostics.action("report_keyboard", "shown");
+        note.setSelection(note.length()); Keyboard.show(note, "report");
+        Diagnostics.action("report_keyboard", "shown"); // Asked for; if it doesn't come, Keyboard logs ime_show_failed.
     }
 
     // ---- Screenshot: a thumbnail while writing, the whole page while marking; sent only if marked. ----
@@ -178,7 +178,7 @@ final class ReportDialog extends Dialog {
     private void unfold() {
         if (markup == null || expanded || morph != null) return;
         RectF from = markup.boxIn(root); float fromCorner = dp(10);
-        expanded = true; getContext().getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(note.getWindowToken(), 0); note.clearFocus();
+        expanded = true; Keyboard.hide(note); note.clearFocus();
         thumb.removeView(markup); markup.corner(dp(16)); markup.setEnabled(true); markup.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-1, 0, 1); ml.setMargins(0, dp(6), 0, 0); marking.addView(markup, 0, ml);
         marking.setVisibility(View.VISIBLE);
@@ -273,7 +273,7 @@ final class ReportDialog extends Dialog {
     private void startDictation(Dictation.Recorder r, Motion.Listening listening) {
         recorder = r; if (tidying != null) { tidying.run(); tidying = null; }
         dictatedBefore = note.getText().toString().trim();
-        getContext().getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(note.getWindowToken(), 0);
+        Keyboard.hide(note);
         note.setEnabled(false); keepScreenOn(true); styleTalk(true); listening.start();
         status(Dictation.loaded() ? "Listening…" : "Getting ready…");
         listen = new Listen(activity, r, "report_listen", new Listen.Ui() {
@@ -328,7 +328,7 @@ final class ReportDialog extends Dialog {
         if (tidying != null) { tidying.run(); tidying = null; }
         if (rings != null) { rings.clear(); rings = null; } Motion.stop(breath); if (morph != null) morph.end(); untrace.run();
         if (dropReserve != null) { root.removeCallbacks(dropReserve); dropReserve = null; }
-        super.onStop();
+        Keyboard.cancel(); super.onStop();
     }
 
     /**
