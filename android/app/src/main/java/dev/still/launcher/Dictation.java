@@ -22,7 +22,8 @@ import java.security.MessageDigest;
 /**
  * On-device dictation with NVIDIA Parakeet TDT 0.6B v3 (int8) via sherpa-onnx: fast, accurate, and
  * multilingual (25 European languages, including English, Portuguese, and Spanish). Audio never leaves the phone.
- * The model (~670 MB) is downloaded once from a pinned Hugging Face revision and verified by SHA-256.
+ * The model (~670 MB) is downloaded once from a pinned Hugging Face revision and verified by SHA-256. What it hears is
+ * only the speech Silero found ({@link Vad}), boosted by one fixed gain ({@link Conditioning}).
  */
 final class Dictation {
     private static final String BASE = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/";
@@ -36,7 +37,7 @@ final class Dictation {
     static final int RATE = 16000;
     /** The default recording limit (the composer and dictate-anywhere transcribe the whole clip at once). */
     static final int MAX_SECONDS = 120;
-    /** The report's limit: it transcribes phrase by phrase ({@link Listen}), so a long account fits. */
+    /** The report's limit: it keeps only the speech ({@link Vad.Clip}), so a long account fits. */
     static final int LONG_SECONDS = 600;
 
     interface Progress { void update(long done, long total); void finished(String error); }
@@ -122,21 +123,44 @@ final class Dictation {
     static boolean loaded() { return recognizer != null; }
     static synchronized void release() { if (recognizer != null) { recognizer.release(); recognizer = null; } }
 
-    static String transcribe(Context c, float[] samples) { return transcribe(c, samples, true); }
-    /** {@code log} false for the running guesses while you speak on home (see {@link Listen}), so they don't flood diagnostics. */
-    /** Near-silence ({@link Speech#in}) comes back empty without loading or running the model: given silence, it invents words. */
-    static String transcribe(Context c, float[] samples, boolean log) {
-        if (!Speech.in(samples)) { if (log) Diagnostics.action("dictation_silent", String.format(java.util.Locale.ROOT, "%.1f s audio", samples.length / (float) RATE)); return ""; }
-        return decode(c, samples, log);
+    /** Chunks for the model: at most 30 s, cut at pauses ({@link Vad.Clip#chunks}). */
+    static final int LONGEST_CHUNK = RATE * 30;
+
+    /**
+     * A whole recording (the composer, dictate anywhere): Silero finds the speech ({@link Vad#trim}), and a clip without
+     * any comes back empty without loading or running the model, since given silence it invents words (logged as
+     * {@code dictation_silent}). Otherwise see {@link #transcribe(Context, Vad.Clip, String)}.
+     */
+    static String transcribe(Context c, float[] samples) {
+        Vad.Clip clip = Vad.trim(c, samples);
+        if (clip.empty()) { Diagnostics.action("dictation_silent", String.format(java.util.Locale.ROOT, "%.1f s audio, vad %s", samples.length / (float) RATE, clip.vad)); return ""; }
+        return transcribe(c, clip, "dictation");
     }
-    private static synchronized String decode(Context c, float[] samples, boolean log) {
-        load(c); if (recognizer == null) return "";
-        long started = System.currentTimeMillis();
+
+    /**
+     * The kept speech of a recording, as one clip: one fixed gain for all of it ({@link Conditioning}, from the whole
+     * clip), decoded in chunks of at most 30 s cut at pauses, the texts joined. The clip itself stays raw. Logs
+     * {@code name} with the seconds of speech, the gain and the time taken; never words or audio.
+     */
+    static String transcribe(Context c, Vad.Clip clip, String name) {
+        if (clip.empty()) return "";
+        long started = System.currentTimeMillis(); float gain = clip.gain(); StringBuilder text = new StringBuilder();
+        java.util.List<int[]> chunks = clip.chunks(LONGEST_CHUNK);
+        for (int[] chunk : chunks) {
+            String part = decode(c, Conditioning.apply(clip.samples(chunk[0], chunk[1]), gain));
+            if (!part.isEmpty()) { if (text.length() > 0) text.append(' '); text.append(part); }
+        }
+        Diagnostics.action(name, String.format(java.util.Locale.ROOT, "%.1f s kept, speech %.1f s, gain %.1fx, %d chunks, %d ms, vad %s",
+            clip.seconds(), clip.speechSeconds, gain, chunks.size(), System.currentTimeMillis() - started, clip.vad));
+        return text.toString();
+    }
+
+    /** Runs the model on conditioned audio, nothing else: no voice check, no logging (the running guesses on home use it too). */
+    static synchronized String decode(Context c, float[] samples) {
+        load(c); if (recognizer == null || samples.length == 0) return "";
         OfflineStream stream = recognizer.createStream();
-        try { stream.acceptWaveform(samples, RATE); recognizer.decode(stream); String text = recognizer.getResult(stream).getText().trim();
-            if (log) Diagnostics.action("dictation", String.format(java.util.Locale.ROOT, "%.1f s audio, %d ms", samples.length / (float) RATE, System.currentTimeMillis() - started));
-            return text;
-        } finally { stream.release(); }
+        try { stream.acceptWaveform(samples, RATE); recognizer.decode(stream); return recognizer.getResult(stream).getText().trim(); }
+        finally { stream.release(); }
     }
 
     /**
@@ -159,8 +183,8 @@ final class Dictation {
 
     /**
      * Records 16 kHz mono until stopped (or {@link #MAX_SECONDS} by default), reporting a 0–1 level for the button. Sample
-     * positions count from the start of the recording; a caller that transcribes as it goes ({@link Listen}) can
-     * {@link #forget} what it's done with, so a long recording holds only the phrase in progress.
+     * positions count from the start of the recording; a caller that keeps the speech as it goes ({@link Listen}) can
+     * {@link #forget} what it's done with, so a long recording holds only a few seconds.
      */
     static final class Recorder {
         interface Level { void level(float value); }

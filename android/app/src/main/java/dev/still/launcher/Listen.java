@@ -5,10 +5,13 @@ import android.os.Handler;
 import android.os.Looper;
 
 /**
- * Listening on home: the words appear as you speak. Parakeet is an offline model (it hears a whole clip, not a stream),
- * so the recording is cut into phrases at your pauses: each phrase is transcribed as it ends, and while you're mid-phrase
- * a running guess of it is redone every ~1.2 s. The first tap loads the model (a few seconds the first time) while the
- * microphone already records, so nothing said meanwhile is lost. Audio never leaves the phone.
+ * Listening on home and in the report: the words appear as you speak. Silero ({@link Vad}) finds the speech as it's
+ * recorded, from the first moment (the model loads alongside, a few seconds the first time, and nothing said meanwhile
+ * is lost). Parakeet is an offline model (it hears a whole clip, not a stream), so the live words come from phrases cut
+ * at your pauses: each phrase is transcribed as it ends, and while you're mid-phrase a running guess of it is redone
+ * every ~1.2 s. Those are only previews. When you finish, the speech kept from the whole recording ({@link Vad.Clip}:
+ * only speech, so ten minutes fit) is transcribed again as one clip, which hears words across phrase edges, and that
+ * is the result. Audio never leaves the phone.
  *
  * <p>Callbacks arrive on the main thread, and none after {@link #cancel}. The recorder reports its own levels.
  */
@@ -27,7 +30,7 @@ final class Listen {
     private final Context context; private final Dictation.Recorder recorder; private final Ui ui; private final String name;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Cutter cutter = new Cutter(); private final StringBuilder heard = new StringBuilder();
-    private volatile boolean cancelled; private volatile Done finishing; private String shown = "";
+    private volatile boolean cancelled, loaded; private volatile Throwable loadFailure; private volatile Done finishing; private String shown = "";
 
     Listen(Context context, Dictation.Recorder recorder, Ui ui) { this(context, recorder, "home_listen", ui); }
     /** {@code name} is the diagnostics name: errors log under it, and {@code <name>_heard} sums up each listen. */
@@ -36,58 +39,70 @@ final class Listen {
         new Thread(this::run, "still-listen").start();
     }
 
-    /** Stop recording, transcribe what's left, and call {@code done} once on the main thread (unless cancelled first). */
+    /** Stop recording, transcribe the speech, and call {@code done} once on the main thread (unless cancelled first). */
     void finish(Done done) { finishing = done; }
     /** Stop and drop everything: nothing more is transcribed or reported. */
     void cancel() { cancelled = true; }
+    /** Whether Silero has heard any speech yet (works while the model is still loading). Any thread. */
+    boolean heard() { return cutter.tracker.heard(); }
+    /**
+     * The speech kept from this recording, raw (never conditioned) and trimmed to what Silero heard: complete once
+     * {@code done} has been called. For whoever needs the audio itself, such as cloud transcription.
+     */
+    Vad.Clip speech() { return cutter.tracker.clip; }
 
     private void run() {
-        String failure = null;
+        String failure = null; Vad vad = Vad.open(context); Vad.Scorer scorer = vad.scorer();
+        Thread loader = new Thread(() -> {
+            try { Dictation.load(context); } catch (Throwable e) { loadFailure = e; }
+            loaded = true; if (loadFailure == null) post(ui::ready);
+        }, "still-listen-load");
+        loader.start();
         try {
-            Dictation.load(context);
-            post(ui::ready);
             long lastGuess = 0; boolean full = false;
             while (!cancelled && finishing == null) {
-                scan();
-                int length = recorder.length(), cut = cutter.cut(length);
-                if (cut >= 0) { phrase(cut); lastGuess = System.currentTimeMillis(); }
-                else if (cutter.speech() && System.currentTimeMillis() - lastGuess >= GUESS_MS) {
-                    lastGuess = System.currentTimeMillis(); publish(Dictation.transcribe(context, recorder.samples(cutter.start, length), false));
+                cutter.scan(recorder::samples, recorder.length(), scorer);
+                if (loadFailure != null) throw new IllegalStateException("speech model", loadFailure);
+                if (loaded) {
+                    int[] phrase = cutter.ready.poll();
+                    if (phrase != null) { phrase(phrase); lastGuess = System.currentTimeMillis(); }
+                    else if (cutter.speech() && System.currentTimeMillis() - lastGuess >= GUESS_MS) {
+                        lastGuess = System.currentTimeMillis(); publish(decode(cutter.start(), recorder.length()));
+                    }
                 }
-                recorder.forget(forgettable(cutter));
+                recorder.forget(cutter.forgettable());
                 if (!full && recorder.full()) { full = true; post(ui::full); }
                 try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { break; }
             }
         } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); failure = "error"; }
         recorder.stop();
-        if (cancelled) return;
-        while (finishing == null && !cancelled) { try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { return; } } // An error before finish: wait for the tap.
-        if (cancelled) return;
-        String raw = null;
+        if (cancelled) { vad.close(); return; }
+        while (finishing == null && !cancelled) { try { Thread.sleep(STEP_MS); } catch (InterruptedException e) { vad.close(); return; } } // An error before finish: wait for the tap.
+        if (cancelled) { vad.close(); return; }
+        String raw = null; long started = System.currentTimeMillis();
         if (failure == null) {
             try {
-                scan(); int length = recorder.length();
-                // The last phrase, if it has voice in it. Quiet is never transcribed: given near-silence the model invents words.
-                if (cutter.voiced) phrase(length);
-                raw = heard.toString().trim();
+                int length = recorder.length();
+                cutter.scan(recorder::samples, length, scorer); cutter.tracker.finish(recorder::samples, length);
+                loader.join();
+                if (loadFailure != null) throw new IllegalStateException("speech model", loadFailure);
+                // The whole clip of kept speech, not the phrases stitched together. Without speech, nothing: given near-silence the model invents words.
+                raw = Dictation.transcribe(context, cutter.tracker.clip, name + "_final").trim();
             } catch (Exception | OutOfMemoryError e) { Diagnostics.error(name, e); }
         }
-        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars, voice %.1f s, peak %.3f", recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length(), cutter.voicedTotal / 10f, cutter.loudest));
+        vad.close();
+        Vad.Tracker t = cutter.tracker;
+        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars, speech %.1f s, kept %.1f s, voice %.1f s, peak %.3f, gain %.1fx, final %d ms, vad %s",
+            recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length(), t.speech.seconds(), t.clip.seconds(), t.levelSeconds(), t.loudest, t.clip.gain(), System.currentTimeMillis() - started, vad.kind()));
         String result = raw; Done done = finishing; post(() -> done.done(result));
     }
 
-    /** Levels for the 100 ms chunks recorded since the last look. */
-    private void scan() {
-        int length = recorder.length();
-        while (cutter.scanned + Cutter.CHUNK <= length) {
-            float[] chunk = recorder.samples(cutter.scanned, cutter.scanned + Cutter.CHUNK);
-            cutter.chunk(Speech.level(chunk, 0, chunk.length), cutter.scanned + Cutter.CHUNK);
-        }
-    }
-    /** Transcribes the phrase up to {@code at} and keeps it; a phrase with too little voice (a tap, a cough) is dropped unheard. */
-    private void phrase(int at) {
-        String text = cutter.speech() ? Dictation.transcribe(context, recorder.samples(cutter.start, at), false).trim() : "";
-        cutter.cutAt(at); if (!text.isEmpty()) { if (heard.length() > 0) heard.append(' '); heard.append(text); }
+    /** A preview of recording [from, to), boosted by the gain of the speech so far. */
+    private String decode(int from, int to) { return Dictation.decode(context, Conditioning.apply(recorder.samples(from, to), cutter.tracker.clip.gain())); }
+    /** Transcribes a finished phrase for the live words. */
+    private void phrase(int[] range) {
+        String text = decode(range[0], range[1]);
+        if (!text.isEmpty()) { if (heard.length() > 0) heard.append(' '); heard.append(text); }
         publish("");
     }
     private void publish(String guess) {
@@ -95,12 +110,6 @@ final class Listen {
         post(() -> ui.words(text));
     }
     private void post(Runnable r) { main.post(() -> { if (!cancelled) r.run(); }); }
-
-    /**
-     * Audio before this is done with: phrases already transcribed, and quiet already scanned (quiet is never
-     * transcribed). So a long recording holds about one phrase, never the whole of it.
-     */
-    static int forgettable(Cutter cutter) { return Math.min(cutter.start, cutter.scanned); }
 
     /**
      * What the last of a home listen does to the composer that T opened, once it's transcribed. Typed text wins: if
@@ -122,29 +131,34 @@ final class Listen {
     static String join(String a, String b) { return a.isEmpty() ? b : b.isEmpty() ? a : a + " " + b; }
 
     /**
-     * Where phrases end: a phrase starts with a little of the quiet before it and ends ~0.7 s after the voice stops (or
-     * at 14 s, so a long breathless sentence still shows up). Pure arithmetic on sample counts, for tests.
+     * The live phrases: one per stretch of speech Silero heard (a counted segment, with {@link Speech#PAD} around it),
+     * ending when {@link Speech#MIN_SILENCE} of quiet follows it, or at 14 s so a long breathless sentence still shows
+     * up. Finished phrases wait in {@link #ready} (the model may still be loading). Pure arithmetic, for tests.
      */
     static final class Cutter {
-        static final int CHUNK = Dictation.RATE / 10, PAUSE = Dictation.RATE * 7 / 10, TAIL = Dictation.RATE / 4, PREROLL = Dictation.RATE * 3 / 10,
-            QUIET_KEPT = Dictation.RATE, LONGEST = Dictation.RATE * 14;
-        static final float VOICE = Speech.VOICE;
-        int start, lastVoice = -1, scanned, voicedChunks, voicedTotal; boolean voiced; float loudest;
+        static final int LONGEST = Dictation.RATE * 14;
+        final Vad.Tracker tracker = new Vad.Tracker();
+        final java.util.ArrayDeque<int[]> ready = new java.util.ArrayDeque<>();
+        int lastCut;
 
-        /** One 100 ms chunk's level, ending at sample {@code end}. */
-        void chunk(float level, int end) {
-            scanned = end; loudest = Math.max(loudest, level);
-            if (level >= VOICE) { voiced = true; lastVoice = end; voicedChunks++; voicedTotal++; }
-            else if (!voiced && end - start > QUIET_KEPT) start = end - PREROLL; // Quiet before speech: keep only a little of it.
+        void scan(Vad.Source source, int length, Vad.Scorer scorer) {
+            tracker.scan(source, length, scorer, (start, end) -> cut(Math.max(lastCut, start - Speech.PAD), Math.min(tracker.scanned, end + Speech.PAD)));
+            if (speech() && length - start() >= LONGEST) cut(start(), length);
         }
-        /** Where to end the phrase now, or -1 to keep listening. */
-        int cut(int length) {
-            if (!voiced) return -1;
-            if (length - lastVoice >= PAUSE) return Math.min(length, lastVoice + TAIL);
-            return length - start >= LONGEST ? length : -1;
+        private void cut(int from, int to) { if (to > from) ready.add(new int[]{from, to}); lastCut = Math.max(lastCut, to); }
+        /** In a phrase with enough speech to transcribe. */
+        boolean speech() { return tracker.speech.speaking(); }
+        /** Where the phrase in progress starts. */
+        int start() { return Math.max(lastCut, tracker.speech.start - Speech.PAD); }
+        /**
+         * Audio before this is done with: phrases already transcribed, quiet already scanned, and speech already kept
+         * in the clip. So the recorder itself holds a few seconds, never the whole recording.
+         */
+        int forgettable() {
+            int at = tracker.needed();
+            int[] waiting = ready.peek(); if (waiting != null) at = Math.min(at, waiting[0]);
+            if (speech()) at = Math.min(at, start());
+            return at;
         }
-        void cutAt(int at) { start = at; voiced = false; lastVoice = -1; voicedChunks = 0; }
-        /** Whether the phrase in progress has enough voice to transcribe ({@link Speech#MIN_CHUNKS}). */
-        boolean speech() { return voicedChunks >= Speech.MIN_CHUNKS; }
     }
 }

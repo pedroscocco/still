@@ -11,6 +11,7 @@ android {
         versionName = (project.findProperty('stillVersionName') ?: '0.9.8')
         // Phones and Apple Silicon emulators; keeps the speech engine to one native library.
         ndk { abiFilters 'arm64-v8a' }
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     signingConfigs {
         release {
@@ -42,10 +43,27 @@ if (!sherpaAar.exists()) {
     if (digest != sherpaSha256) { part.delete(); throw new GradleException("sherpa-onnx AAR checksum mismatch: ${digest}") }
     part.renameTo(sherpaAar)
 }
+// Silero VAD (MIT), the voice detector that decides what is speech (see Vad.java). 643,854 bytes, from the sherpa-onnx
+// asr-models release; fetched once at a pinned hash and bundled as an asset (silero_vad.onnx), not committed.
+def sileroSha256 = '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6'
+def sileroModel = file('libs/vad/silero_vad.onnx')
+if (!sileroModel.exists()) {
+    sileroModel.parentFile.mkdirs()
+    def part = file("${sileroModel}.part")
+    new URL('https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx').withInputStream { input -> part.withOutputStream { it << input } }
+    def digest = java.security.MessageDigest.getInstance('SHA-256').digest(part.bytes).encodeHex().toString()
+    if (digest != sileroSha256) { part.delete(); throw new GradleException("silero_vad.onnx checksum mismatch: ${digest}") }
+    part.renameTo(sileroModel)
+}
+android.sourceSets.main.assets.srcDirs += 'libs/vad'
 dependencies {
     implementation files(sherpaAar)
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21' // Required by sherpa-onnx's Kotlin API classes.
     // Local JVM unit tests (app/src/test). Android's org.json is a stub off-device, so tests use the real one.
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+    // On-device tests (app/src/androidTest): the real Silero model on recorded fixtures. Run on your own emulator with
+    // ./android/gradlew -p android :app:connectedDebugAndroidTest
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
