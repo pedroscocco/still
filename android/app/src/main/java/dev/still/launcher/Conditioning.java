@@ -7,7 +7,7 @@ package dev.still.launcher;
  * <ul>
  *   <li>The level is the 98th percentile of 20 ms frame peaks over audible frames, so one tap on the glass doesn't set it.
  *   A frame's peak is half its peak-to-peak swing, which ignores any DC offset.</li>
- *   <li>Gain = min(8, 0.85 / level), and never below 1; nothing is boosted when the level is under 0.005 (silence).</li>
+ *   <li>Gain = min(8, 0.85 / level), and never below 1; nothing is boosted when the level is under {@link #SILENT}.</li>
  *   <li>Applying it removes the DC offset, multiplies, and rounds peaks off with a tanh limiter above 0.7.</li>
  * </ul>
  *
@@ -15,7 +15,13 @@ package dev.still.launcher;
  */
 final class Conditioning {
     static final int FRAME = Dictation.RATE / 50;
-    static final float TARGET = 0.85f, MAX_GAIN = 8f, SILENT = 0.005f, KNEE = 0.7f;
+    static final float TARGET = 0.85f, MAX_GAIN = 8f, KNEE = 0.7f;
+    /**
+     * Below this level (-60 dBFS peak) it's silence and nothing is boosted. VocaPhone uses 0.005 (-46 dBFS), but that
+     * leaves a whisper at -50 dBFS unboosted, and Silero can't hear one that quiet. Whether it's speech is Silero's call,
+     * not the level's: noise boosted 8× still scores as noise.
+     */
+    static final float SILENT = 0.001f;
     private static final float PERCENTILE = 0.98f;
 
     private Conditioning() {}

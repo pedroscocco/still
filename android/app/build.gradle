@@ -11,7 +11,7 @@ android {
         versionName = (project.findProperty('stillVersionName') ?: '0.9.8')
         // Phones and Apple Silicon emulators; keeps the speech engine to one native library.
         ndk { abiFilters 'arm64-v8a' }
-        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner' // The platform's own runner: no test dependencies.
     }
     signingConfigs {
         release {
@@ -28,6 +28,9 @@ android {
         release { signingConfig signingConfigs.release }
     }
     packaging { jniLibs { useLegacyPackaging true } } // Compress the ~24 MB speech engine so OTA updates stay small.
+    // On-device tests (app/src/androidTest): the real Silero model on recorded fixtures. Run on your own emulator with
+    // ./android/gradlew -p android :app:connectedDebugAndroidTest
+    useLibrary 'android.test.runner'; useLibrary 'android.test.base'
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
@@ -62,8 +65,4 @@ dependencies {
     // Local JVM unit tests (app/src/test). Android's org.json is a stub off-device, so tests use the real one.
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
-    // On-device tests (app/src/androidTest): the real Silero model on recorded fixtures. Run on your own emulator with
-    // ./android/gradlew -p android :app:connectedDebugAndroidTest
-    androidTestImplementation 'androidx.test:runner:1.6.2'
-    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }

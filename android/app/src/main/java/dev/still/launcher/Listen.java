@@ -143,7 +143,7 @@ final class Listen {
 
         void scan(Vad.Source source, int length, Vad.Scorer scorer) {
             tracker.scan(source, length, scorer, (start, end) -> cut(Math.max(lastCut, start - Speech.PAD), Math.min(tracker.scanned, end + Speech.PAD)));
-            if (speech() && length - start() >= LONGEST) cut(start(), length);
+            while (speech() && length - start() >= LONGEST) cut(start(), start() + LONGEST);
         }
         private void cut(int from, int to) { if (to > from) ready.add(new int[]{from, to}); lastCut = Math.max(lastCut, to); }
         /** In a phrase with enough speech to transcribe. */
