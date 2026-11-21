@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
         stopHomeListening(); // A new page (or home rebuilt): whatever was being heard on home is dropped.
+        if (samplesPage != null) { samplesPage.leave(); samplesPage = null; } // A voice sample not sent is dropped with its page.
         String from = page; boolean animate = shown && !from.equals(name); shown = true;
         if (habitWatch != null) { Habits.get(this).removeListener(habitWatch); habitWatch = null; }
         if (rings != null) { rings.clear(); rings = null; } Motion.stop(thinking); Motion.stop(transcribingBreath); thinking = null; transcribingBreath = null; water = null;
@@ -702,6 +703,7 @@ public class MainActivity extends Activity {
         dictationPanel.addView(text("After transcribing, " + Cleanup.MODEL + " fixes misheard words and names, punctuation, filler words and corrections like “no wait, I mean”. It gets the text (never audio) and what’s already in the field. "
             + (signedIn ? "If it takes over three seconds, you keep the raw text." : "It needs ChatGPT sign-in; until then you get the raw text."), 15, ink.soft));
         gap(dictationPanel, 4); dictationPanel.addView(button("Vocabulary", this::vocabularyPage)); // Words to spell your way (VocabularyPage).
+        dictationPanel.addView(button("Record voice samples", this::voiceSamplesPage)); // For the dictation benchmark on the Mac (VoiceSamplesPage).
         DictateService.settingsRows(this, ink, dictationPanel);
 
         LinearLayout homePanel = section(content, "Home");
@@ -752,6 +754,15 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setClipChildren(false); scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
         VocabularyPage.build(this, ink, scroll, content);
+    }
+
+    /** Settings › Dictation › Record voice samples (see {@link VoiceSamplesPage}). */
+    private VoiceSamplesPage samplesPage;
+    private void voiceSamplesPage() {
+        screen("voice_samples"); heading("Voice samples", this::settings);
+        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setClipChildren(false); scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
+        samplesPage = new VoiceSamplesPage(this, ink, content);
     }
 
     private void allApps() {
@@ -908,6 +919,7 @@ public class MainActivity extends Activity {
         if (code == ASK_LOCATION && granted && page.equals("home")) home();
         if (code == ASK_LOCATION && page.equals("settings")) settings();
         if (code == ReportDialog.ASK_MIC && report != null) report.micPermission(granted);
+        if (code == VoiceSamplesPage.ASK_MIC && samplesPage != null) samplesPage.micPermission(granted);
         BlockWhenForm.permissionResult(this, code); // A place or device asked for on the block edit page.
         if (code == HabitSources.HEALTH_REQUEST) for (HabitSource source : HabitSources.all()) if (source.accessResult(this, code, RESULT_OK, null)) break; // Runtime permissions a habit source asked for (HabitSource.requestAccess).
         if (code == ASK_MIC && page.equals("home")) { if (granted) homeTalkPressed(); else { assistant(); status.setText("Talking needs the microphone. You can type instead."); } }
@@ -931,7 +943,7 @@ public class MainActivity extends Activity {
             handler.post(() -> { if (page.equals("home")) showWhatsNew(true); });
         }
     }
-    @Override protected void onPause() { shake.stop(); if (listen != null || listenSending) cancelListening(); if (water != null) water.rest(); super.onPause(); } // Leaving home mid-listen drops what was heard.
+    @Override protected void onPause() { shake.stop(); if (samplesPage != null) samplesPage.pause(); if (listen != null || listenSending) cancelListening(); if (water != null) water.rest(); super.onPause(); } // Leaving home mid-listen drops what was heard.
     @Override protected void onStop() {
         super.onStop(); stoppedAt = SystemClock.elapsedRealtime();
         if (blockScreen != null) { if (blockScreen.askingAccess()) blockScreen.hostStopped(); else putAwayBlock(); } // Left (another app, recents, screen off): no surprise self-open later. A habit's access screen comes back to it.

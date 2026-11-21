@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.0-voice-samples",
+      "version": "0.10.0",
+      "date": "2026-11-21",
+      "title": "Record voice samples for your Mac",
+      "points": [
+        "Settings › Dictation › Record voice samples: say something the way you usually talk to the phone, then type what you actually said.",
+        "Each sample goes to your Mac, which scores every way of transcribing it against your words, to tune dictation for how you speak.",
+        "Tag how you're talking and where the phone is. After Send it's ready for the next one."
+      ],
+      "image": "voice-samples.jpg",
+      "reports": []
+    },
+    {
       "id": "0.10.0-better-transcription",
       "version": "0.10.0",
       "date": "2026-11-21",

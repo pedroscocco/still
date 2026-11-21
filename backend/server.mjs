@@ -6,6 +6,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './observability.mjs';
 import { RequestLog } from './requests.mjs';
+import { VoiceSamples, MAX_BODY as SAMPLE_BODY } from './samples.mjs';
 import { runCodex } from './runner.mjs';
 import { HabitValues, GitHubError, createGitHub, scriptSecret, localDay, macZone, validZone, dayAllowed, KEY, DAY, MAX_VALUE } from './habits.mjs';
 
@@ -25,9 +26,9 @@ async function body(req, max = 200000) {
   for await (const chunk of req) { size += chunk.length; if (size > max) throw new Error('Request too large.'); chunks.push(chunk); }
   return JSON.parse(Buffer.concat(chunks).toString());
 }
-export function createServer({ token, runner = runCodex, releaseDir, dataDir, ttl = 3600000, habitsFile, github = createGitHub() } = {}) {
+export function createServer({ token, runner = runCodex, releaseDir, dataDir, samplesDir, ttl = 3600000, habitsFile, github = createGitHub() } = {}) {
   if (!token || token.length < 32) throw new Error('A token of at least 32 characters is required.');
-  const store = dataDir ? new Store(dataDir) : null, requestLog = dataDir ? new RequestLog(dataDir) : null;
+  const store = dataDir ? new Store(dataDir) : null, requestLog = dataDir ? new RequestLog(dataDir) : null, samples = samplesDir ? new VoiceSamples(samplesDir) : null;
   const record = (...args) => { try { store?.record(...args); } catch { console.error("Diagnostic storage failed."); } };
   const jobs = new Map(); let running = false;
   const expected = Buffer.from('Bearer '+token);
@@ -43,7 +44,7 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
       if (!paired) return json(res, 401, { error: 'Pair this phone with the companion service.' });
       const started=Date.now();
       // Successful GETs are mostly chat polling; keep the trail to writes and failures.
-      if (!path.startsWith('/v1/diagnostics') && !path.startsWith('/v1/reports') && !path.startsWith('/v1/requests')) res.on('finish',()=>{ if(req.method!=='GET'||res.statusCode>=400) record('server_request',res.statusCode>=400?'error':'info',req.method+' '+path.replace(/\/v1\/jobs\/[^/]+/, '/v1/jobs/:id'),{status:res.statusCode,durationMs:Date.now()-started,requestId:typeof req.headers['x-still-request-id']==='string'?req.headers['x-still-request-id'].slice(0,80):''}); });
+      if (!path.startsWith('/v1/diagnostics') && !path.startsWith('/v1/reports') && !path.startsWith('/v1/requests') && !path.startsWith('/v1/voice-samples')) res.on('finish',()=>{ if(req.method!=='GET'||res.statusCode>=400) record('server_request',res.statusCode>=400?'error':'info',req.method+' '+path.replace(/\/v1\/jobs\/[^/]+/, '/v1/jobs/:id'),{status:res.statusCode,durationMs:Date.now()-started,requestId:typeof req.headers['x-still-request-id']==='string'?req.headers['x-still-request-id'].slice(0,80):''}); });
       // The assistant request log (see requests.mjs): what was asked, with its text, for finding repeated tries.
       if (requestLog && path.startsWith('/v1/requests')) {
         try {
@@ -53,6 +54,18 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
           if (req.method === 'GET' && path === '/v1/requests/repeats') return json(res, 200, { groups: requestLog.repeats({ since, window: Number(url.searchParams.get('window')) || undefined }) });
           return json(res, 404, { error: 'Not found.' });
         } catch (e) { return e?.code ? json(res, 503, { error: 'Request log unavailable on the Mac.' }) : json(res, 400, { error: 'Invalid request log payload.' }); }
+      }
+      // Voice samples for the dictation benchmark (see samples.mjs). Private audio and words: never recorded in diagnostics.
+      if (samples && path === '/v1/voice-samples') {
+        try {
+          if (req.method === 'POST') return json(res, 200, samples.add(await body(req, SAMPLE_BODY)));
+          if (req.method === 'GET' && url.searchParams.has('summary')) return json(res, 200, { count: samples.count() }); // The phone's page: just the count.
+          if (req.method === 'GET') { const list = samples.list(); return json(res, 200, { count: list.length, samples: list }); }
+          return json(res, 404, { error: 'Not found.' });
+        } catch (e) {
+          if (e?.message === 'Request too large.') return json(res, 413, { error: 'Samples can be two minutes at most.' });
+          return e?.code ? json(res, 503, { error: 'Couldn’t save the sample on the Mac.' }) : json(res, 400, { error: e?.invalid ? e.message : 'Invalid voice sample.' });
+        }
       }
       if (store && (path.startsWith('/v1/diagnostics') || path.startsWith('/v1/reports'))) {
         try {
@@ -152,7 +165,7 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, tt
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const token = (await readFile(process.env.STILL_TOKEN_FILE || '.local/token', 'utf8')).trim();
-  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases', dataDir: process.env.STILL_DATA_DIR || '.local/observability', habitsFile: process.env.STILL_HABITS_FILE || '.local/habits.json' });
+  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases', dataDir: process.env.STILL_DATA_DIR || '.local/observability', samplesDir: process.env.STILL_SAMPLES_DIR || '.local/voice-samples', habitsFile: process.env.STILL_HABITS_FILE || '.local/habits.json' });
   const port = Number(process.env.PORT || 9137);
   server.listen(port, '127.0.0.1', () => console.log(`Still companion listening on 127.0.0.1:${port}`));
   const stop = () => { server.close(); server.closeAllConnections(); };
