@@ -32,6 +32,7 @@ final class ReportDialog extends Dialog {
     private LinearLayout root, writing, marking, tray; private FrameLayout body, thumb; private TextView trayTitle, trayNote;
     private int bars, room, reserve; private android.animation.ValueAnimator morph; private Runnable untrace = () -> {}, dropReserve;
     private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private Listen listen; private boolean transcribing; private Runnable tidying; private Motion.Listening rings; private android.animation.ValueAnimator breath;
+    private final List<String> dictated = new ArrayList<>(); // Each dictation's final words as they landed, for learned corrections (Corrections).
     private String dictatedBefore = ""; private boolean keyboardOnce; private final android.window.OnBackInvokedCallback foldBack = this::fold;
 
     /** {@code offerDownload} is the assistant's speech-model prompt; MainActivity forwards download progress and the mic permission result. */
@@ -89,6 +90,12 @@ final class ReportDialog extends Dialog {
         }
 
         status = ink.text("", 14, ink.soft, ink.sans); status.setVisibility(View.GONE); writing.addView(status);
+        Corrections.Pair offer = Corrections.offer(c); // A correction seen twice in what you sent: Add puts it in the vocabulary.
+        if (offer != null) {
+            View[] row = new View[1];
+            row[0] = Corrections.offerView(c, ink, offer, true, added -> { ease(); row[0].setVisibility(View.GONE); if (added) status("Added to your vocabulary."); });
+            writing.addView(row[0]);
+        }
 
         LinearLayout controls = new LinearLayout(c); controls.setGravity(Gravity.CENTER_VERTICAL); controls.setClipChildren(false); controls.setPadding(0, dp(8), 0, 0);
         controls.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
@@ -313,6 +320,7 @@ final class ReportDialog extends Dialog {
     private void landWords(String before, String words, boolean soft) {
         transcribing = false; dictatedBefore = ""; keepScreenOn(false); note.setEnabled(true); Motion.stop(breath); Motion.settle(talk);
         String text = words == null ? before : Listen.join(before, words);
+        if (words != null && !words.isBlank()) dictated.add(words.trim());
         if (!text.equals(note.getText().toString())) { showWords(text); if (soft && Motion.on()) { note.setAlpha(0.55f); note.animate().alpha(1f).setDuration(260).start(); } }
     }
     @Override protected void onStop() {
@@ -340,6 +348,7 @@ final class ReportDialog extends Dialog {
     private void submit(String text) {
         // Only a marked screenshot is sent: the plain one (to see under the marks) and the marked copy. Unmarked, neither.
         boolean withShot = markup != null && markup.hasMarks(); Bitmap marked = withShot ? markup.render() : null;
+        Corrections.learn(activity, new ArrayList<>(dictated), text); dictated.clear();
         dismiss(); toast.accept("Sending report…");
         new Thread(() -> {
             try {

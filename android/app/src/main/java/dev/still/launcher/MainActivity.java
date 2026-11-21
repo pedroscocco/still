@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     static final long RETURN_WINDOW_MS = 30_000;
     private String actedPrompt, actedDescription, actedLabel; private long actedAt, stoppedAt; // The last action, until Still is back in view.
     private String retryPrompt, retryDescription; private View retryRow; // "Not what you wanted?" on the assistant page.
+    private final List<String> dictated = new ArrayList<>(); private View offerRow; // Dictated spans exactly as they landed in the composer, for learned corrections (Corrections), and its offer.
     private RequestLog.Entry asking; private final StringBuilder spoken = new StringBuilder(); // The request in flight, and raw transcripts dictated into the composer (see RequestLog).
     // Motion (see Motion and DESIGN.md): the home water line, the listening rings, and the breaths while thinking or transcribing.
     private Ink.WaterLine water; private Motion.Listening rings; private android.animation.ValueAnimator thinking, transcribingBreath; private boolean shown;
@@ -364,6 +365,7 @@ public class MainActivity extends Activity {
             String now = field.getText().toString();
             if (now.equals(soFar)) {
                 spoken.setLength(0); spoken.append(fill); // The raw words, for the request log.
+                dictated.clear(); dictated.add(text); // The composer holds exactly these words now.
                 if (!text.equals(now)) { field.setText(text); field.setSelection(field.length()); fadeIn(field); }
                 if (status != null) status.setText(cleaned && !text.equals(fill) ? "Tidied up." : "");
                 if (status != null && "Tidied up.".contentEquals(status.getText())) handler.postDelayed(() -> clearStatus("Tidied up."), 2500);
@@ -462,10 +464,11 @@ public class MainActivity extends Activity {
         List<String> recentApps = AppMatch.recent(this); // Read once per composer, not per keystroke.
         LinearLayout suggestions = new LinearLayout(this); suggestions.setOrientation(LinearLayout.VERTICAL); root.addView(suggestions);
         status = text("", 15, ink.soft); root.addView(status);
+        offerCorrection(keyboard);
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {} public void onTextChanged(CharSequence s, int a, int b, int c) {}
             public void afterTextChanged(Editable e) {
-                if (e.toString().isBlank()) spoken.setLength(0);
+                if (e.toString().isBlank()) { spoken.setLength(0); dictated.clear(); }
                 typedOverLate(); updateTalk(); if (retryRow != null && !e.toString().trim().equals(retryPrompt)) clearRetry();
                 suggestions.removeAllViews();
                 for (Actions.App app : AppMatch.match(apps, e.toString(), 3, recentApps)) { // Names only; tapping opens it through the block gate like the app list.
@@ -483,6 +486,16 @@ public class MainActivity extends Activity {
         // The speech model (~670 MB) loads only when you tap the microphone, while you speak: loading it here
         // competed with typing for CPU and memory in the first seconds.
         if (keyboard) showKeyboard();
+    }
+    /** A correction seen twice in what you sent, offered under the composer: Add puts it in the vocabulary. Answered, its room stays (nothing above it moves). */
+    private void offerCorrection(boolean keyboard) {
+        offerRow = null; Corrections.Pair pair = Corrections.offer(this); if (pair == null) return;
+        TextView line = status;
+        View row = Corrections.offerView(this, ink, pair, keyboard, added -> {
+            if (offerRow != null) offerRow.setVisibility(View.INVISIBLE);
+            if (added && status == line) { status.setText("Added to your vocabulary."); handler.postDelayed(() -> clearStatus("Added to your vocabulary."), 2500); }
+        });
+        root.addView(row, root.indexOfChild(status) + 1); offerRow = row;
     }
     /** The round button dictates when the composer is empty and sends once there's text; while recording it stops. */
     private void talkPressed() { if (recorder == null && !transcribing && input != null && !input.getText().toString().isBlank()) submit(); else toggleDictation(); }
@@ -511,7 +524,7 @@ public class MainActivity extends Activity {
     /** Dismisses the block screen, so it can't open its app by itself once you've left it. */
     private void putAwayBlock() { if (blockScreen != null && blockScreen.isShowing()) blockScreen.dismiss(); blockScreen = null; }
     /** Done with this request: the composer starts empty next time (screen() would otherwise keep its text as the draft). */
-    private void forget() { draft = ""; spoken.setLength(0); if (input != null) input.setText(""); }
+    private void forget() { draft = ""; spoken.setLength(0); dictated.clear(); if (input != null) input.setText(""); }
     /** Remembers a request that opened something, in case you come straight back (see cameBack). */
     private void acted(String prompt, String description, String label) {
         actedPrompt = prompt; actedDescription = description; actedLabel = label; actedAt = SystemClock.elapsedRealtime();
@@ -532,6 +545,7 @@ public class MainActivity extends Activity {
     private void returned() {
         String prompt = actedPrompt, previous = actedDescription;
         draft = prompt; assistant(false); retryPrompt = prompt; retryDescription = previous;
+        if (offerRow != null) { root.removeView(offerRow); offerRow = null; } // The retry takes its place.
         status.setText("Opened " + actedLabel + ". Not what you wanted?");
         LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, dp(6), 0, 0); row.addView(ink.pill("Try something else", false, () -> { clearRetry(); ask(prompt, previous, RequestLog.RETRY, null); }), new LinearLayout.LayoutParams(-2, dp(52)));
@@ -549,6 +563,7 @@ public class MainActivity extends Activity {
         String prompt = input.getText().toString().trim(); if (prompt.isEmpty()) return;
         if (tidying != null) { tidying.run(); tidying = null; } // Sent as it stands.
         String mode = spoken.length() > 0 ? RequestLog.COMPOSER_DICTATED : RequestLog.COMPOSER_TYPED, transcript = spoken.toString();
+        if (!dictated.isEmpty()) { Corrections.learn(this, new ArrayList<>(dictated), prompt); dictated.clear(); } // Once per send: a failed send kept as the draft isn't counted again.
         if (!openByName(prompt, mode, transcript)) ask(prompt, null, mode, transcript);
     }
     /** An app's exact name (or "open <name>") opens it instantly, offline, without the model. */
@@ -658,6 +673,7 @@ public class MainActivity extends Activity {
         status.setText(text.isEmpty() ? "Didn’t catch anything." : "");
         if (!text.isEmpty()) {
             spoken.append(spoken.length() > 0 ? " " : "").append(text); // The raw words, for the request log; the clean-up may change what's sent.
+            dictated.add(text); // As it landed (after the vocabulary pass); the clean-up swap replaces it below.
             String before = input.getText().toString().trim(); input.setText(before.isEmpty() ? text : before + " " + text); input.setSelection(input.length());
             tidy(input.length() - text.length(), text, before);
         }
@@ -671,6 +687,7 @@ public class MainActivity extends Activity {
         tidying = Dictation.cleanUp(this, raw, before, (text, cleaned) -> {
             tidying = null; if (input != field) return;
             boolean swapped = cleaned && Cleanup.replace(field, start, raw, text);
+            if (swapped) { int at = dictated.lastIndexOf(raw); if (at >= 0) dictated.set(at, text); }
             if (swapped) { field.setAlpha(0.55f); field.animate().alpha(1f).setDuration(260).start(); }
             if (status != null && "Tidying up…".contentEquals(status.getText())) {
                 status.setText(swapped ? "Tidied up." : "");
