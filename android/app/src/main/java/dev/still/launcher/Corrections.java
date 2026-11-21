@@ -310,4 +310,67 @@ final class Corrections {
         if (add) Vocabulary.save(c, added(Vocabulary.entries(c), pair));
         Diagnostics.action(add ? "correction_added" : "correction_dismissed", "");
     }
+
+    // ---- The offer, under the composer or the report note ----
+
+    /**
+     * The offer arrives only once the page around it has settled: at least {@link #OFFER_DELAY_MS} after it's attached,
+     * and once it has held still for {@link #OFFER_STILL_MS} (the page's own entrance, the keyboard resizing the
+     * window, when {@code keyboard} says one is on its way), so it never moves with them; at most {@link #OFFER_WAIT_MS} after attaching, whatever else is moving.
+     */
+    static final long OFFER_DELAY_MS = 300, OFFER_STILL_MS = 200, OFFER_WAIT_MS = 1600, OFFER_IN_MS = 280, OFFER_OUT_MS = 160;
+
+    /**
+     * "Always write <b>Tailscale</b> for “tail scale”?" with Add and Not now: soft words, the term in ink. It arrives once
+     * the page has settled, fading in as it rises 6dp to rest (one decelerating motion); answered, it fades away and
+     * {@code answered} gets whether it was added. With animations off it is simply there.
+     */
+    static android.view.View offerView(Context c, Ink ink, Pair pair, boolean keyboard, java.util.function.Consumer<Boolean> answered) {
+        android.widget.LinearLayout row = new android.widget.LinearLayout(c); row.setOrientation(android.widget.LinearLayout.VERTICAL); row.setPadding(0, ink.dp(2), 0, 0);
+        android.text.SpannableStringBuilder words = new android.text.SpannableStringBuilder("Always write ");
+        int start = words.length(); words.append(pair.term);
+        words.setSpan(new android.text.style.ForegroundColorSpan(ink.ink), start, words.length(), 0);
+        words.setSpan(new android.text.style.TypefaceSpan(ink.medium), start, words.length(), 0);
+        words.append(" for “").append(pair.heard).append("”?");
+        android.widget.TextView line = ink.text("", 15, ink.soft, ink.sans); line.setText(words); line.setPadding(0, ink.dp(4), 0, 0); row.addView(line);
+        android.widget.LinearLayout choices = new android.widget.LinearLayout(c); choices.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        boolean[] done = {false}; Runnable[] untrace = {() -> {}};
+        java.util.function.Consumer<Boolean> answer = add -> {
+            if (done[0]) return; done[0] = true;
+            answer(c, pair, add);
+            if (!Motion.on()) { answered.accept(add); return; }
+            row.animate().cancel();
+            row.animate().alpha(0).setDuration(OFFER_OUT_MS).setInterpolator(new android.view.animation.AccelerateInterpolator(2f)).withEndAction(() -> { answered.accept(add); row.postDelayed(() -> untrace[0].run(), 600); }).start();
+        };
+        android.widget.Button add = ink.link("Add", () -> answer.accept(true)); add.setContentDescription("Add " + pair.term + " to your vocabulary");
+        android.widget.Button later = ink.link("Not now", () -> answer.accept(false)); later.setTextColor(ink.soft); later.setPadding(ink.dp(12), 0, ink.dp(12), 0);
+        choices.addView(add); choices.addView(later); row.addView(choices);
+        if (Motion.on()) {
+            row.setAlpha(0); row.setTranslationY(ink.dp(6));
+            row.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(android.view.View v) {
+                    int[] at = new int[2];
+                    untrace[0] = Motion.trace(v, new String[]{"offer_top", "offer_alpha"}, new java.util.function.IntSupplier[]{
+                        () -> { v.getLocationInWindow(at); return at[1]; }, () -> Math.round(v.getAlpha() * 1000)});
+                    v.postDelayed(() -> untrace[0].run(), 20_000); // Or when answered, after the exit (see answer).
+                    long attached = android.os.SystemClock.uptimeMillis(); long[] still = {attached}; int[] last = {Integer.MIN_VALUE}, where = new int[2];
+                    Runnable watch = new Runnable() { // Once a frame: where the row is, until the page has held still.
+                        @Override public void run() {
+                            if (!v.isAttachedToWindow() || done[0]) return;
+                            long now = android.os.SystemClock.uptimeMillis(); v.getLocationInWindow(where);
+                            int y = where[1] - Math.round(v.getTranslationY()); if (y != last[0]) { last[0] = y; still[0] = now; }
+                            android.view.WindowInsets insets = v.getRootWindowInsets();
+                            boolean typed = !keyboard || (insets != null && insets.isVisible(android.view.WindowInsets.Type.ime())); // The keyboard on its way has arrived.
+                            if ((typed && now - attached >= OFFER_DELAY_MS && now - still[0] >= OFFER_STILL_MS) || now - attached >= OFFER_WAIT_MS)
+                                v.animate().alpha(1).translationY(0).setDuration(OFFER_IN_MS).setInterpolator(Motion.SETTLE).start();
+                            else v.postOnAnimation(this);
+                        }
+                    };
+                    v.postOnAnimation(watch);
+                }
+                @Override public void onViewDetachedFromWindow(android.view.View v) { untrace[0].run(); }
+            });
+        }
+        return row;
+    }
 }

@@ -219,6 +219,7 @@ Each task is self-contained. Check every visible change on the emulator, and rec
 - Diff the inserted dictated span with the sent text. Spelling-only changes, after two repeats, become an offer to add an alias.
 - Risks: privacy (store pairs only, on the phone) and noisy suggestions (allow dismissing them).
 - Validate: unit tests on the diff; an emulator check of the offer.
+- *Delivered for 0.10.1* (composer and report note; see [implementation](../implementation.md#dictation), Learned corrections).
 
 **8. Clean-up prompt and two hearings.**
 - Files: `Cleanup.instructions`/`input`.

@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.1-learned-corrections",
+      "version": "0.10.1",
+      "date": "2026-11-21",
+      "title": "Dictation learns from your fixes",
+      "points": [
+        "When you fix a misheard name in words you dictated, like “tail scale” to Tailscale, Still remembers it.",
+        "The second time, it asks quietly under the composer or report note: always write it that way? Add puts it in your vocabulary.",
+        "Not now means it won't ask about that one again. What it learns stays on your phone."
+      ],
+      "image": "learned-corrections.jpg",
+      "reports": []
+    },
+    {
       "id": "0.10.0-voice-samples",
       "version": "0.10.0",
       "date": "2026-11-21",
