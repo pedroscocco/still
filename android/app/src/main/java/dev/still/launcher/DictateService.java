@@ -374,7 +374,7 @@ public final class DictateService extends AccessibilityService {
     /** Replaces the inserted raw words with {@code cleaned}, only if they're still exactly where they were put. */
     private static boolean swap(AccessibilityNodeInfo node, Placed placed, String cleaned) {
         if (!node.refresh() || !node.isEditable() || secret(node) || !node.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)) return false;
-        CharSequence current = node.isShowingHintText() || node.getText() == null ? "" : node.getText();
+        CharSequence current = contents(node);
         int at = placed.at >= 0 ? placed.at : node.getTextSelectionEnd() - placed.words.length() - placed.trailing, end = at + placed.words.length();
         if (at < 0 || end > current.length() || !current.subSequence(at, end).toString().equals(placed.words)) return false; // Edited since: leave it.
         int cursor = node.getTextSelectionEnd(); boolean after = cursor >= end;
@@ -386,6 +386,27 @@ public final class DictateService extends AccessibilityService {
 
     // ---- Insertion ----
 
+    /** What's really typed in the field, without its placeholder ({@link #typed}). */
+    static CharSequence contents(AccessibilityNodeInfo node) {
+        return typed(node.getText(), node.isShowingHintText(), node.getHintText(), node.getContentDescription(), node.getTooltipText(), node.getTextSelectionStart(), node.getTextSelectionEnd());
+    }
+    /**
+     * The field's real text, or "" when what it reports is only its placeholder. Some apps (WhatsApp's "Message") report
+     * the hint as the text without setting showingHintText. So it's a placeholder when: Android says so; or the text is
+     * the hint (unless the cursor sits past the start, which only real text allows); or, for apps that expose no hint,
+     * the text is the field's content description or tooltip and the cursor is reported at 0. No hint words are guessed.
+     */
+    static CharSequence typed(CharSequence text, boolean showingHint, CharSequence hint, CharSequence description, CharSequence tooltip, int selStart, int selEnd) {
+        if (text == null || showingHint) return "";
+        String t = text.toString().trim(); if (t.isEmpty()) return text;
+        boolean pastStart = selStart > 0 || selEnd > 0, atStart = selStart == 0 && selEnd == 0;
+        if (!pastStart && same(t, hint)) return "";
+        if (atStart && (same(t, description) || same(t, tooltip))) return "";
+        return text;
+    }
+    private static boolean same(String trimmed, CharSequence other) { return other != null && trimmed.equals(other.toString().trim()); }
+
+
     /** Where the words went: their start in the field ({@code -1} when pasted, found from the cursor) and the space typed after them. */
     record Placed(String words, int at, int trailing) {}
 
@@ -395,7 +416,7 @@ public final class DictateService extends AccessibilityService {
         if (!node.refresh() || !node.isEditable() || secret(node)) {
             copy(text); toast("The text box closed. Your words are copied; paste them where you like."); method = "copied";
         } else {
-            CharSequence current = node.isShowingHintText() || node.getText() == null ? "" : node.getText();
+            CharSequence current = contents(node);
             int length = current.length(), a = node.getTextSelectionStart(), b = node.getTextSelectionEnd();
             if (a < 0 || b < 0 || a > length || b > length) { a = length; b = length; } // No cursor reported: add to the end.
             int start = Math.min(a, b), end = Math.max(a, b);
