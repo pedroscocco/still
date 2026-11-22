@@ -18,6 +18,27 @@ public class DictateServiceTest {
         assertFalse(DictateService.listed(null, PKG, CLS));
     }
 
+    @Test public void placeholderIsNotText() {
+        // WhatsApp: the hint reported as the text, no showingHintText flag, cursor at the start.
+        assertEquals("", DictateService.typed("Message", false, "Message", null, null, 0, 0).toString());
+        assertEquals("", DictateService.typed(" Message ", false, "Message", null, null, -1, -1).toString());
+        assertEquals("", DictateService.typed("Message", true, null, null, null, 0, 0).toString());
+        assertEquals("", DictateService.typed(null, false, "Message", null, null, 0, 0).toString());
+        // No hint exposed: the content description or tooltip as text, cursor at 0.
+        assertEquals("", DictateService.typed("Message", false, null, "Message", null, 0, 0).toString());
+        assertEquals("", DictateService.typed("Type a message", false, null, null, "Type a message", 0, 0).toString());
+    }
+
+    @Test public void realTextIsKept() {
+        assertEquals("Hi there", DictateService.typed("Hi there", false, "Message", "Message", null, 8, 8).toString());
+        // Someone really wrote the hint's word: the cursor past the start says it's typed.
+        assertEquals("Message", DictateService.typed("Message", false, "Message", null, null, 7, 7).toString());
+        // Matching the description needs the cursor reported at 0.
+        assertEquals("Message", DictateService.typed("Message", false, null, "Message", null, -1, -1).toString());
+        assertEquals("Message", DictateService.typed("Message", false, null, "Message", null, 7, 7).toString());
+        assertEquals("", DictateService.typed("", false, "Message", null, null, 0, 0).toString());
+    }
+
     @Test public void existingUserKeepsThePebble() {
         Prefs p = new Prefs();
         DictateService.choosePebbleOnConnect(p); // Service on from before blocks: no choice stored.

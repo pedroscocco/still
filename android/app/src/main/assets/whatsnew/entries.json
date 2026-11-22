@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.3-dictate-skips-placeholders",
+      "version": "0.10.3",
+      "date": "2026-11-22",
+      "title": "Dictating into an empty field",
+      "points": [
+        "When you dictated into an empty WhatsApp message, the grey “Message” placeholder stayed in front of your words.",
+        "Now the pebble knows a field's placeholder isn't text you wrote, so your words start the message on their own.",
+        "Text you really typed is still kept, and your words go in at the cursor as before."
+      ],
+      "icon": "mic",
+      "reports": []
+    },
+    {
       "id": "0.10.2-keyboard-comes-back",
       "version": "0.10.2",
       "date": "2026-11-21",
