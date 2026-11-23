@@ -8,6 +8,7 @@ import { Store } from './observability.mjs';
 import { RequestLog } from './requests.mjs';
 import { VoiceSamples, MAX_BODY as SAMPLE_BODY } from './samples.mjs';
 import { runCodex } from './runner.mjs';
+import { createExperiments } from './experiments/index.mjs';
 import { HabitValues, GitHubError, createGitHub, scriptSecret, localDay, macZone, validZone, dayAllowed, KEY, DAY, MAX_VALUE } from './habits.mjs';
 
 const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
@@ -26,13 +27,14 @@ async function body(req, max = 200000) {
   for await (const chunk of req) { size += chunk.length; if (size > max) throw new Error('Request too large.'); chunks.push(chunk); }
   return JSON.parse(Buffer.concat(chunks).toString());
 }
-export function createServer({ token, runner = runCodex, releaseDir, dataDir, samplesDir, ttl = 3600000, habitsFile, github = createGitHub() } = {}) {
+export function createServer({ token, runner = runCodex, releaseDir, dataDir, samplesDir, ttl = 3600000, habitsFile, github = createGitHub(), experiments = {} } = {}) {
   if (!token || token.length < 32) throw new Error('A token of at least 32 characters is required.');
   const store = dataDir ? new Store(dataDir) : null, requestLog = dataDir ? new RequestLog(dataDir) : null, samples = samplesDir ? new VoiceSamples(samplesDir) : null;
   const record = (...args) => { try { store?.record(...args); } catch { console.error("Diagnostic storage failed."); } };
   const jobs = new Map(); let running = false;
   const expected = Buffer.from('Bearer '+token);
   const values = new HabitValues(habitsFile);
+  const modules = createExperiments(experiments); // Experiments hook (see experiments/index.mjs).
   const bearer = (header, secret) => { const a = Buffer.from(header || ''), b = Buffer.from('Bearer '+secret); return a.length === b.length && timingSafeEqual(a, b); };
   const server = http.createServer(async (req, res) => {
     try {
@@ -91,6 +93,9 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, sa
           return json(res,404,{error:'Not found.'});
         } catch (e) { return e?.code ? json(res,503,{error:'Report storage unavailable on the Mac. The phone keeps unsent reports.'}) : json(res,400,{error:'Invalid report or diagnostics payload.'}); }
       }
+      // Experiments hook: each experiment owns /v1/experiments/<id>/… (see docs/implementation.md#experiments).
+      const experiment = path.match(/^\/v1\/experiments\/([a-z0-9-]+)\//);
+      if (experiment) { const m = modules.find(e => e.id === experiment[1]); return m ? m.handle(req, res, { path, url, record }) : json(res, 404, { error: 'Not found.' }); }
       for (const [id, job] of jobs) if (job.status !== 'running' && Date.now() - job.created > ttl) jobs.delete(id);
       if (req.method === 'GET' && path === '/v1/habits') return habitsToday(url, res);
       if (req.method === 'GET' && path === '/v1/health') return json(res, 200, { status: 'ok', version: '0.3.0', runner: 'codex' });
@@ -165,7 +170,7 @@ export function createServer({ token, runner = runCodex, releaseDir, dataDir, sa
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const token = (await readFile(process.env.STILL_TOKEN_FILE || '.local/token', 'utf8')).trim();
-  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases', dataDir: process.env.STILL_DATA_DIR || '.local/observability', samplesDir: process.env.STILL_SAMPLES_DIR || '.local/voice-samples', habitsFile: process.env.STILL_HABITS_FILE || '.local/habits.json' });
+  const server = createServer({ token, releaseDir: process.env.STILL_RELEASE_DIR || '.local/releases', dataDir: process.env.STILL_DATA_DIR || '.local/observability', samplesDir: process.env.STILL_SAMPLES_DIR || '.local/voice-samples', habitsFile: process.env.STILL_HABITS_FILE || '.local/habits.json', experiments: { hermes: { file: process.env.STILL_HERMES_FILE || '.local/hermes.json' } } });
   const port = Number(process.env.PORT || 9137);
   server.listen(port, '127.0.0.1', () => console.log(`Still companion listening on 127.0.0.1:${port}`));
   const stop = () => { server.close(); server.closeAllConnections(); };
