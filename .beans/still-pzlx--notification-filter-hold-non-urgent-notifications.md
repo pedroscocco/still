@@ -1,12 +1,13 @@
 ---
 # still-pzlx
 title: 'Notification filter: hold non-urgent notifications and summarise them'
-status: draft
+status: todo
 type: feature
+priority: normal
 tags:
     - idea
 created_at: 2026-11-14T23:35:52Z
-updated_at: 2026-11-14T23:35:52Z
+updated_at: 2026-11-23T09:07:03Z
 parent: still-g40s
 ---
 
