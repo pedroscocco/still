@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
             public void launch(Actions.App app) { MainActivity.this.launch(app); }
             public void edit() { shortcutsPage(); }
         }, worker);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (page.equals("shortcuts") || page.equals("vocabulary") || page.equals("experiments")) settings(); else if (!page.equals("home")) home(); else cancelListening(); });
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (page.equals("shortcuts") || page.equals("vocabulary") || page.equals("experiments")) settings(); else if (page.startsWith("exp_") && experimentBack != null) experimentBack.run(); else if (!page.equals("home")) home(); else cancelListening(); });
         if (state != null && "settings".equals(state.getString("page"))) { // Recreated by a theme change (Appearance): stay in Settings, where you were.
             settings(); int y = state.getInt("scroll"); ScrollView s = scroller; s.post(() -> s.scrollTo(0, y));
         } else if (!handle(getIntent())) home();
@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
     private EditText field(String hint) { return ink.field(hint, true); }
     private View space() { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1)); return v; }
     /** How deep a page sits, for the direction it arrives from: home, then the assistant or settings, then an answer or all apps. */
-    private static int depth(String page) { return switch (page) { case "home" -> 0; case "assistant", "settings", "habits" -> 1; default -> 2; }; }
+    private static int depth(String page) { if (page.startsWith("exp_")) return page.endsWith("_settings") ? 3 : 2; return switch (page) { case "home" -> 0; case "assistant", "settings", "habits" -> 1; default -> 2; }; }
     private void screen(String name) {
         if (input != null) draft = input.getText().toString();
         stopHomeListening(); // A new page (or home rebuilt): whatever was being heard on home is dropped.
@@ -160,6 +160,8 @@ public class MainActivity extends Activity {
         weather.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitWeather(weather));
         TextView habitLine = HabitsPage.homeLine(this, ink, Habits.get(this), this::habits);
         if (habitLine != null) { root.addView(habitLine); watchHabits(() -> HabitsPage.renderHome(habitLine, ink, Habits.get(this))); }
+        Experiment.HomeLine homeLine = Experiments.hook(this, Experiment.HomeLine.class); // Experiments hook: a line of its own under the habits.
+        if (homeLine != null) { View line = homeLine.homeLine(this, ink, pagesHost((Experiment) homeLine)); if (line != null) root.addView(line); }
         if (Weather.permitted(this)) Weather.refresh(this, line -> ui(() -> showWeather(weather, line)));
         else if (!prefs.getBoolean("askedLocation", false)) { prefs.edit().putBoolean("askedLocation", true).apply(); requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOCATION); }
         root.addView(space());
@@ -842,7 +844,29 @@ public class MainActivity extends Activity {
         screen("experiments"); heading("Experiments", this::settings);
         ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
-        Experiments.page(this, ink, content);
+        Experiments.page(this, ink, content, this::pagesHost);
+    }
+
+    /** An experiment's own page (Experiment.Pages): its heading with Back to where it was opened, then what it draws. */
+    private Runnable experimentBack, experimentMainBack;
+    private void experimentPage(Experiment e, String which) {
+        if (!(e instanceof Experiment.Pages pages) || !Experiments.on(this, e)) { home(); return; } // Switched off meanwhile: there's nothing to show.
+        String from = page; Runnable back;
+        if (which.isEmpty()) { // Its main page goes back where it came from (home, usually), also after a visit to its settings.
+            if (from.equals("home")) experimentMainBack = this::home; else if (from.equals("experiments")) experimentMainBack = this::experimentsPage;
+            back = experimentMainBack != null ? experimentMainBack : this::home;
+        } else back = from.equals("exp_" + e.id()) ? () -> experimentPage(e, "") : this::experimentsPage;
+        cancelAssistant(); screen("exp_" + e.id() + (which.isEmpty() ? "" : "_" + which)); experimentBack = back;
+        heading(pages.title(which), () -> { if (experimentBack != null) experimentBack.run(); else home(); });
+        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setClipChildren(false); scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
+        pages.page(this, ink, content, which, pagesHost(e)); // Experiments hook: its page.
+    }
+    private Experiment.Pages.Host pagesHost(Experiment e) {
+        return new Experiment.Pages.Host() {
+            public void open(String which) { experimentPage(e, which); }
+            public void launch(String pkg, Runnable launch) { blocked(Blocks.gate(MainActivity.this, pkg, launch)); }
+        };
     }
 
     /** Settings › Dictation › Vocabulary (see {@link VocabularyPage}). */

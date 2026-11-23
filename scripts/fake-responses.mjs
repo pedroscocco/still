@@ -35,6 +35,24 @@ http.createServer((req, res) => {
     if (req.url === '/backend-api/transcribe') return transcribe(req, res, raw);
     const json = JSON.parse(body); writeFileSync(log, JSON.stringify({ headers: req.headers, body: json }, null, 2));
     const prompt = json.input[0].content[0].text;
+    if (String(json.prompt_cache_key || '').startsWith('still-catchup')) { // Catch-up's sorting (CatchupSort.java): a canned JSON reply from simple cues.
+      const data = JSON.parse(prompt), items = [], chats = [];
+      const all = data.chats.flatMap(c => c.items.map(i => i.messages.map(m => m.text).join(' '))).join(' ');
+      if (/slowly/i.test(all)) return setTimeout(() => sse(res, [{ type: 'response.output_text.delta', delta: '{"items":[],"chats":[]}' }, { type: 'response.completed' }]), 6000);
+      if (/break the sorter/i.test(all)) { res.writeHead(500); return res.end('{}'); }
+      for (const c of data.chats) {
+        for (const i of c.items) {
+          const text = i.messages.map(m => m.text).join(' '), last = i.messages[i.messages.length - 1] || {};
+          const label = /promo|social|recommendation/.test(i.kind || '') || /% off|offer|discount|liked your/i.test(text) ? 'noise' : /\?|today|now|arriv|waiting/i.test(text) ? 'needs' : 'later';
+          const reason = label === 'noise' ? 'An offer, nothing to do' : label === 'needs' ? (/\?/.test(text) ? `${last.from || c.chat} asked you something` : 'Something happening today') : 'Nothing asked of you';
+          items.push({ id: i.id, label, reason });
+        }
+        const said = c.items.flatMap(i => i.messages).slice(-2).map(m => (m.from ? m.from + ': ' : '') + m.text).join(' ');
+        chats.push({ id: c.id, summary: `${c.items.reduce((n, i) => n + i.messages.length, 0)} new. ${said}`.slice(0, 160) });
+      }
+      const out = JSON.stringify({ items, chats });
+      return setTimeout(() => sse(res, [{ type: 'response.output_text.delta', delta: out.slice(0, 40) }, { type: 'response.output_text.delta', delta: out.slice(40) }, { type: 'response.completed' }]), 900);
+    }
     if (json.model === 'gpt-6-luna') { // Dictation clean-up (Cleanup.java): a canned tidy-up, a slow reply, or an "answer" that must be rejected.
       const raw = (prompt.match(/<transcript>\n([\s\S]*)\n<\/transcript>/) || [, ''])[1];
       if (/slowly/.test(raw)) return setTimeout(() => sse(res, [{ type: 'response.output_text.delta', delta: 'Too late.' }, { type: 'response.completed' }]), 6000);
