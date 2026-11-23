@@ -7,10 +7,8 @@ priority: normal
 tags:
     - experiment
 created_at: 2026-11-23T09:13:44Z
-updated_at: 2026-11-23T09:14:14Z
+updated_at: 2026-11-23T09:38:18Z
 parent: still-pzlx
-blocked_by:
-    - still-ko1j
 ---
 
 From report 7e848d51. The recommended first experiment from the design note [docs/notes/2026-11-23-notification-filter.md](../docs/notes/2026-11-23-notification-filter.md) (sections 3, 4 and 6 are the brief).
