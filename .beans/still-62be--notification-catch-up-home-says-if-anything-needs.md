@@ -3,11 +3,14 @@
 title: 'Notification catch-up: home says if anything needs me, and a page sorts what''s waiting (experiment)'
 status: todo
 type: task
+priority: normal
 tags:
     - experiment
 created_at: 2026-11-23T09:13:44Z
-updated_at: 2026-11-23T09:13:44Z
+updated_at: 2026-11-23T09:14:14Z
 parent: still-pzlx
+blocked_by:
+    - still-ko1j
 ---
 
 From report 7e848d51. The recommended first experiment from the design note [docs/notes/2026-11-23-notification-filter.md](../docs/notes/2026-11-23-notification-filter.md) (sections 3, 4 and 6 are the brief).
@@ -51,4 +54,3 @@ Check and ship
 - [ ] `node --test backend/test/*.test.mjs` and `./android/gradlew -p android :app:assembleDebug :app:lintDebug`.
 - [ ] What's new entry with a screenshot (made-up notifications only); docs/implementation.md section; PRODUCT.md and DESIGN.md lines for the home line and the page.
 - [ ] On Pedro's phone: confirm notification access can be granted, whether codes arrive redacted, and whether the phone has Pixel's own summaries or organizer. Write the answers into this note.
-
