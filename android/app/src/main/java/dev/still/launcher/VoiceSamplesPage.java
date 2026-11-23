@@ -128,7 +128,7 @@ final class VoiceSamplesPage {
             main.post(() -> {
                 if (gone || mine != generation) return;
                 if (samples.length < VoiceSamples.MIN_SAMPLES) { take = null; status.setText("That was too short to keep."); refresh(); return; }
-                take = samples; Diagnostics.action("voice_sample_recorded", String.format(java.util.Locale.ROOT, "%.1f s, %s, %s", samples.length / (float) Dictation.RATE, voice, place));
+                take = samples; Diagnostics.action("voice_sample_recorded", String.format(java.util.Locale.ROOT, "%.1f s, %s, %s, lost %.1f s", samples.length / (float) Dictation.RATE, voice, place, r.lostSeconds()));
                 refresh();
                 if (Dictation.ready(a)) { draftLine.setText("Getting an on-device draft…"); draftLine.setVisibility(View.VISIBLE); WORKER.execute(() -> draft(samples, mine)); }
             });

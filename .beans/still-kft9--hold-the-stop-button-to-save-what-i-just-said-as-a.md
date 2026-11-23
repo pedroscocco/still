@@ -1,10 +1,11 @@
 ---
 # still-kft9
 title: Hold the stop button to save what I just said as a voice sample
-status: todo
+status: in-progress
 type: feature
+priority: normal
 created_at: 2026-11-23T08:56:55Z
-updated_at: 2026-11-23T08:56:55Z
+updated_at: 2026-11-23T08:59:35Z
 parent: still-k0w6
 ---
 

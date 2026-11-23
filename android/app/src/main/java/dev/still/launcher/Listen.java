@@ -108,9 +108,9 @@ final class Listen {
     /** {@code <name>_heard}: one line per listen, never words. */
     private void heard(String raw, Transcribe.Result r, long started, String kind) {
         Vad.Tracker t = cutter.tracker;
-        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars, speech %.1f s, kept %.1f s, voice %.1f s, peak %.3f, gain %.1fx, final %d ms, vad %s, tier %s",
+        Diagnostics.action(name + "_heard", String.format(java.util.Locale.ROOT, "%.1f s audio, %d chars, speech %.1f s, kept %.1f s, voice %.1f s, peak %.3f, gain %.1fx, final %d ms, vad %s, tier %s, lost %.1f s",
             recorder.length() / (float) Dictation.RATE, raw == null ? -1 : raw.length(), t.speech.seconds(), t.clip.seconds(), t.levelSeconds(), t.loudest, t.clip.gain(), System.currentTimeMillis() - started, kind,
-            r == null ? "none" : r.tier.name().toLowerCase(java.util.Locale.ROOT) + (r.fallback == null ? "" : " (" + r.fallback + ")")));
+            r == null ? "none" : r.tier.name().toLowerCase(java.util.Locale.ROOT) + (r.fallback == null ? "" : " (" + r.fallback + ")"), recorder.lostSeconds()));
     }
 
     /** A preview of recording [from, to), boosted by the gain of the speech so far. */
