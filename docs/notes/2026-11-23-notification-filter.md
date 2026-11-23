@@ -258,6 +258,17 @@ Check and ship
 - [ ] What's new entry with a screenshot (made-up notifications only); docs/implementation.md section; PRODUCT.md and DESIGN.md lines for the home line and the page.
 - [ ] On Pedro's phone: confirm notification access can be granted, whether codes arrive redacted, and whether the phone has Pixel's own summaries or organizer. Write the answers into this note.
 
+## Built: Catch-up (0.10.6, experiment `catchup`)
+
+Built as in section 6; see [implementation](../implementation.md#catch-up). Checked on an Android 16 emulator (Pixel 9a image), 2026-11-23:
+
+- Notification access: the "Allow in Android settings" link opens Android's page for Still's listener; the grant dialog lists read, reply and Modes control (Android's wording, not what Still does). The manifest's default filter arrives with "Real-time" (ongoing) unticked.
+- The listener reconnected by itself after `adb install -r` of a new build (an update). Not tried: a reboot, and an update through Still's own installer.
+- The shell can't turn on the emulator's one-time-code redaction (`redact_otp_from_untrusted_listeners` is refused), so redaction wasn't seen; Still's own code check withheld the test code.
+- A shell-posted notification can't carry a content intent, so firing a real notification's tap was not tested.
+
+Still to check on Pedro's phone, and write here: that notification access can be granted (restricted setting for a sideloaded app), whether codes arrive redacted, whether the listener comes back after a reboot and after a background update, that tapping an item opens the right chat, and whether the phone has Pixel's own summaries or organizer.
+
 ## Sources checked on 2026-11-23
 
 - Android 15 hiding one-time codes from notification listeners: [Android Authority](https://www.androidauthority.com/android-15-sensitive-notifications-3416414), [KDE Connect bug 495146](https://bugs.kde.org/show_bug.cgi?id=495146).

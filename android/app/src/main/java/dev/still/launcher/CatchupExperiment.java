@@ -58,7 +58,7 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
     /** Home's one line: "2 need you", "Nothing needs you", "Not watching notifications", or nothing (DESIGN.md, Catch-up). */
     private static final class HomeLineView extends TextView implements CatchupStore.Watcher {
         private static long askedRebind;
-        private final Ink ink; private final CatchupStore store; private boolean viewing; private HomeCatchup.Shown shown;
+        private final Ink ink; private final CatchupStore store; private boolean viewing; private HomeCatchup.Shown shown; private ValueAnimator fade; private final Runnable[] swap = new Runnable[1];
         HomeLineView(Activity a, Ink ink, Runnable open) {
             super(a); this.ink = ink; store = CatchupStore.get(a);
             setTextSize(16); setTypeface(ink.mono); setTextColor(ink.soft); setLineSpacing(0, 1.12f); setFontFeatureSettings("'tnum'");
@@ -67,13 +67,13 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
             show(HomeCatchup.of(store.watching(), store.count(CatchupRules.Label.NEEDS), store.size()), false);
         }
         @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); store.watch(this); }
-        @Override protected void onDetachedFromWindow() { store.unwatch(this); view(false); animate().cancel(); super.onDetachedFromWindow(); }
+        @Override protected void onDetachedFromWindow() { store.unwatch(this); view(false); if (fade != null) fade.cancel(); super.onDetachedFromWindow(); }
         @Override protected void onWindowVisibilityChanged(int visibility) { super.onWindowVisibilityChanged(visibility); view(visibility == VISIBLE); if (visibility == VISIBLE) changed(); }
         private void view(boolean on) {
             if (on == viewing) return; viewing = on; store.viewing(on);
             if (on && !store.connected() && System.currentTimeMillis() - askedRebind > 60_000) { askedRebind = System.currentTimeMillis(); CatchupListener.rebind(getContext()); } // Not bound after an update: ask again, at most once a minute.
         }
-        public void changed() { show(HomeCatchup.of(store.watching(), store.count(CatchupRules.Label.NEEDS), store.size()), isShown()); }
+        public void changed() { show(HomeCatchup.of(store.watching(), store.count(CatchupRules.Label.NEEDS), store.size()), isAttachedToWindow() && getWindowVisibility() == VISIBLE); } // Not isShown(): that's false while the line itself is hidden, and appearing should fade in too.
 
         /** In place, with the greeting slot's soft crossfade (140 ms out, 280 ms in) when it changes while in view. */
         private void show(HomeCatchup.Shown next, boolean animate) {
@@ -83,12 +83,14 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
                 if (next == null) { setVisibility(GONE); return; }
                 setText(next.text()); setTextColor(next.strong() ? ink.ink : ink.soft); setContentDescription(next.spoken()); setVisibility(VISIBLE);
             };
-            animate().cancel();
-            if (!animate || !Motion.on()) { apply.run(); setAlpha(1); return; }
-            if (was == null || getVisibility() != VISIBLE) { apply.run(); setAlpha(0); animate().alpha(1).setDuration(280).setInterpolator(Motion.SETTLE).start(); return; }
-            animate().alpha(0).setDuration(140).setInterpolator(new AccelerateInterpolator()).withEndAction(() -> {
-                apply.run(); if (next != null) animate().alpha(1).setDuration(280).setInterpolator(Motion.SETTLE).start();
-            }).start();
+            if (animate && Motion.on() && fade != null && fade.isRunning() && swap[0] != null && next != null) { swap[0] = apply; return; } // Still fading out: land on the newest instead of starting again.
+            if (fade != null) fade.cancel();
+            if (!animate || !Motion.on()) { fade = null; apply.run(); setAlpha(1); return; }
+            traced(this, "catchup_line_alpha");
+            boolean appearing = was == null || getVisibility() != VISIBLE;
+            if (appearing) apply.run();
+            swap[0] = appearing ? null : apply;
+            fade = crossfade(this, appearing, next == null, swap);
         }
     }
 
@@ -102,7 +104,7 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
     /** The Catch-up page: what's waiting, sorted, and a tap away (DESIGN.md, Catch-up). Nothing here clears or answers anything. */
     private static final class CatchupPage extends FrameLayout implements CatchupStore.Watcher {
         private final Activity a; private final Ink ink; private final Pages.Host host; private final CatchupStore store;
-        private final TextView since, status; private final LinearLayout list; private ValueAnimator breath;
+        private final TextView since, status; private final LinearLayout list; private ValueAnimator breath, fade; private final Runnable[] listSwap = new Runnable[1];
         private boolean viewing, noiseOpen; private String drawn = "";
 
         CatchupPage(Activity a, Ink ink, Pages.Host host) {
@@ -115,7 +117,7 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
             render(false);
         }
         @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); store.watch(this); }
-        @Override protected void onDetachedFromWindow() { store.unwatch(this); view(false); Motion.stop(breath); breath = null; list.animate().cancel(); super.onDetachedFromWindow(); }
+        @Override protected void onDetachedFromWindow() { store.unwatch(this); view(false); Motion.stop(breath); breath = null; if (fade != null) fade.cancel(); super.onDetachedFromWindow(); }
         @Override protected void onWindowVisibilityChanged(int visibility) { super.onWindowVisibilityChanged(visibility); view(visibility == VISIBLE); if (visibility == VISIBLE) changed(); }
         private void view(boolean on) { if (on != viewing) { viewing = on; store.viewing(on); } }
         public void changed() { render(isShown()); }
@@ -131,10 +133,10 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
             String now = sig.toString(); if (now.equals(drawn)) return; boolean first = drawn.isEmpty(); drawn = now;
             since.setText(sinceLine(items)); since.setVisibility(items.isEmpty() ? GONE : VISIBLE);
             Runnable fill = () -> fill(items, by);
-            list.animate().cancel();
-            if (!animate || first || !Motion.on()) { fill.run(); list.setAlpha(1); return; }
-            list.animate().alpha(0).setDuration(140).setInterpolator(new AccelerateInterpolator())
-                .withEndAction(() -> { fill.run(); list.animate().alpha(1).setDuration(280).setInterpolator(Motion.SETTLE).start(); }).start();
+            if (!animate || first || !Motion.on()) { if (fade != null) fade.cancel(); fade = null; fill.run(); list.setAlpha(1); return; }
+            traced(list, "catchup_list_alpha");
+            if (fade != null && fade.isRunning() && listSwap[0] != null) { listSwap[0] = fill; return; } // Still fading out: land on the newest.
+            listSwap[0] = fill; fade = crossfade(list, false, false, listSwap);
         }
         /** "Reading…" breathing while the model works; a quiet word when it couldn't. */
         private void showStatus() {
@@ -258,6 +260,37 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
                 else Diagnostics.action("exp_catchup_open", pkg + " nothing");
             });
         }
+    }
+
+    /**
+     * The greeting slot's soft crossfade as one motion: out in 140 ms (accelerating), {@code swap} at the faintest
+     * frame, in over 280 ms (settling), so no frame repeats at the turn. {@code appearing} only fades in (280 ms);
+     * {@code leaving} only fades out (140 ms) and then swaps (which hides it). Cancelling lands it at rest.
+     */
+    private static ValueAnimator crossfade(View v, boolean appearing, boolean leaving, Runnable[] swap) {
+        long out = appearing ? 0 : 140, in = leaving ? 0 : 280; float from = appearing ? 0 : v.getVisibility() == View.VISIBLE ? v.getAlpha() : 0; // Out from wherever it is: a fade cut short never flashes back to full.
+        android.view.animation.Interpolator accel = new AccelerateInterpolator();
+        ValueAnimator a = ValueAnimator.ofFloat(0, 1); a.setDuration(out + in); a.setInterpolator(null);
+        Runnable turn = () -> { Runnable r = swap[0]; swap[0] = null; if (r != null) r.run(); }; // swap[0] is null once done: callers retarget it while it's still set.
+        a.addUpdateListener(x -> {
+            float t = x.getAnimatedFraction() * (out + in);
+            if (t < out) { v.setAlpha(from * (1 - accel.getInterpolation(t / out))); return; }
+            turn.run();
+            v.setAlpha(in == 0 ? 0 : Motion.SETTLE.getInterpolation((t - out) / in));
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            boolean cancelled;
+            @Override public void onAnimationCancel(android.animation.Animator x) { cancelled = true; }
+            @Override public void onAnimationEnd(android.animation.Animator x) { turn.run(); if (!cancelled) v.setAlpha(1); } // Cut short: the next fade carries on from here.
+        });
+        if (appearing) v.setAlpha(0);
+        a.start(); return a;
+    }
+
+    /** Debug builds, for scripts/motion-check.py --trace: the view's opacity (×1000) on every frame of one crossfade. */
+    private static void traced(View v, String name) {
+        Runnable stop = Motion.trace(v, new String[]{name}, new java.util.function.IntSupplier[]{() -> Math.round(v.getAlpha() * 1000)});
+        v.postDelayed(stop, 700);
     }
 
     /** Groups items by chat, newest chat first, each newest first. */
