@@ -42,7 +42,7 @@ public final class SampleActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root); root.requestApplyInsets();
         untrace = Motion.trace(scroll, new String[]{"sample_scroll"}, new java.util.function.IntSupplier[]{scroll::getScrollY}); // check-motion: the page scrolling what Send says into view.
-        Diagnostics.screen("voice_sample_take");
+        Diagnostics.screen("voice_sample_dictation");
         LastTake.load(this, take -> {
             if (destroyed) return;
             page = new VoiceSamplesPage(this, ink, content, take, this::finish);
