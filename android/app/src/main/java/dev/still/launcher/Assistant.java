@@ -15,10 +15,14 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** One request, one outcome: a short answer, or one validated action. There is no conversation. */
 final class Assistant {
+    /** A request in progress: ChatGPT's, or an experiment's (Experiment.Answers). */
+    interface Running { void cancel(); }
     interface Listener {
         void text(String soFar); void action(Intent intent, String description); void answered(String text); void failed(String message);
         /** After an action, the stream's end: {@code error} is null if it completed, or why it was cut. Not shown: the action already happened. */
         default void streamEnded(String error) {}
+        /** What it's doing before any words come (an experiment's tool use); shown in the status line. */
+        default void working(String status) {}
     }
 
     private final AtomicReference<HttpURLConnection> connection = new AtomicReference<>();
