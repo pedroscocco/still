@@ -37,7 +37,7 @@ final class CatchupStore {
     interface Watcher { void changed(); }
 
     private final Context app; private final SharedPreferences prefs; private final Handler main = new Handler(Looper.getMainLooper());
-    private final Map<String, Item> items = new LinkedHashMap<>();
+    private final CatchupRules.Shade<Item> items = new CatchupRules.Shade<>();
     private final Map<String, CatchupSort.Sorted> sorted = new HashMap<>(); // By item hash: in memory only.
     private final Map<String, String> summaries = new HashMap<>(); // By chat hash: in memory only.
     private final List<Watcher> watchers = new ArrayList<>();
@@ -52,7 +52,7 @@ final class CatchupStore {
     void choose(String pkg, boolean on) {
         Set<String> apps = chosen(); if (on && !CatchupRules.neverRead(pkg, label(app, pkg))) apps.add(pkg); else apps.remove(pkg);
         prefs.edit().putStringSet("apps", apps).apply(); Diagnostics.action("exp_catchup_app", (on ? "chosen " : "dropped ") + pkg);
-        CatchupListener.reload(); if (!on) { items.values().removeIf(i -> i.note.pkg().equals(pkg)); changed(); }
+        CatchupListener.reload(); if (!on && items.removeIf(i -> i.note.pkg().equals(pkg))) changed();
     }
     /** Packages that have posted a notification since Catch-up was switched on (names only). */
     Set<String> seen() { return new HashSet<>(prefs.getStringSet("seen", Set.of())); }
@@ -73,14 +73,14 @@ final class CatchupStore {
     void connected(boolean on) { connected = on; if (!on) items.clear(); changed(); }
     boolean connected() { return connected; }
     void posted(CatchupRules.Note note, PendingIntent open) {
-        if (!read(note)) { if (items.remove(note.key()) != null) changed(); return; }
-        items.remove(note.key()); items.put(note.key(), new Item(note, open)); changed(); // A re-post (a new message in a chat) replaces it and moves it to the end.
+        if (!read(note)) { if (items.remove(note.key())) changed(); return; }
+        items.post(note.key(), new Item(note, open)); changed();
     }
-    void removed(String key) { if (items.remove(key) != null) changed(); }
+    void removed(String key) { if (items.remove(key)) changed(); }
     void replaceAll(List<Posted> all) {
         items.clear();
         all.sort(Comparator.comparingLong(p -> p.note().at()));
-        for (Posted p : all) if (read(p.note())) items.put(p.note().key(), new Item(p.note(), p.open()));
+        for (Posted p : all) if (read(p.note())) items.post(p.note().key(), new Item(p.note(), p.open()));
         Diagnostics.action("exp_catchup_read", items.size() + " of " + all.size()); changed();
     }
     /** Whether Catch-up holds it: a chosen app, and not a kind it leaves alone. Notes the package as seen either way. */
@@ -93,7 +93,7 @@ final class CatchupStore {
 
     // ---- What's shown ----
 
-    List<Item> items() { List<Item> out = new ArrayList<>(items.values()); Collections.reverse(out); return out; } // Newest first.
+    List<Item> items() { return items.newestFirst(); }
     /** Corrected, else the model's (while it's on), else the rule's. */
     CatchupRules.Label label(Item i) {
         CatchupRules.Label fixed = correction(i); if (fixed != null) return fixed;
@@ -146,7 +146,7 @@ final class CatchupStore {
         if (viewers == 0 || cancelSort != null) return;
         if (!modelOn()) { if (model != Model.OFF) { model = Model.OFF; changed(); } return; }
         List<Item> batch = new ArrayList<>();
-        for (Item i : items()) if (i.withheld == null && batch.size() < CatchupRules.ITEMS_PER_BATCH) batch.add(i);
+        for (Item i : items()) if (i.withheld == null && batch.size() < CatchupRules.ITEMS_PER_BATCH) batch.add(i); // CatchupSort.batch checks again.
         boolean fresh = false; for (Item i : batch) fresh |= !sorted.containsKey(i.hash);
         if (!fresh) { if (model == Model.READING) { model = Model.SORTED; changed(); } return; }
         StringBuilder sig = new StringBuilder(); for (Item i : batch) sig.append(i.hash);

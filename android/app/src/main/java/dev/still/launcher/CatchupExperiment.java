@@ -155,8 +155,8 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
             long first = Long.MAX_VALUE; Set<String> apps = new LinkedHashSet<>();
             for (CatchupStore.Item i : items) { first = Math.min(first, i.note.at()); apps.add(i.note.app()); }
             if (items.isEmpty()) return "";
-            List<String> names = new ArrayList<>(apps); String more = names.size() > 3 ? " +" + (names.size() - 3) : "";
-            return "Since " + time(first) + " · " + String.join(", ", names.subList(0, Math.min(3, names.size()))) + more;
+            List<String> names = new ArrayList<>(apps); int shown = names.size() > 3 ? 2 : names.size(); String more = names.size() > shown ? " +" + (names.size() - shown) : "";
+            return "Since " + time(first) + " · " + String.join(", ", names.subList(0, shown)) + more;
         }
 
         private void fill(List<CatchupStore.Item> items, Map<CatchupRules.Label, List<CatchupStore.Item>> by) {
@@ -233,7 +233,12 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
         }
         /** Hold: "This needed me" / "This could have waited", as a system dialog of two choices. */
         private void correct(String who, List<CatchupStore.Item> items) {
-            Ink.show(new AlertDialog.Builder(a).setTitle(who).setItems(new String[]{"This needed me", "This could have waited"}, (d, which) -> {
+            android.widget.ArrayAdapter<String> choices = new android.widget.ArrayAdapter<>(a, android.R.layout.simple_list_item_1, new String[]{"This needed me", "This could have waited"}) {
+                @Override public View getView(int position, View convert, android.view.ViewGroup parent) {
+                    TextView t = (TextView) super.getView(position, convert, parent); t.setTypeface(ink.sans); t.setTextColor(ink.ink); t.setTextSize(17); return t; // Material's list keeps its own face otherwise.
+                }
+            };
+            Ink.show(new AlertDialog.Builder(a).setTitle(who).setAdapter(choices, (d, which) -> {
                 CatchupRules.Label to = which == 0 ? CatchupRules.Label.NEEDS : CatchupRules.Label.LATER;
                 for (CatchupStore.Item i : items) if (store.label(i) != to) store.correct(i, to);
             }), ink);
@@ -285,7 +290,7 @@ final class CatchupExperiment implements Experiment, Experiment.HomeLine, Experi
         LinearLayout accessRows = new LinearLayout(a); accessRows.setOrientation(LinearLayout.VERTICAL); access.addView(accessRows);
         Runnable refresh = () -> {
             boolean allowed = CatchupListener.accessAllowed(a);
-            state.setText(!allowed ? "Not allowed yet. Android asks once; Still reads only the apps you choose below, and keeps nothing it reads."
+            state.setText(!allowed ? "Not allowed yet. Still reads only the apps you choose below, and keeps nothing it reads."
                 : store.connected() ? "Allowed. Catch-up is reading." : "Allowed. Android hasn’t connected Still yet; it usually does within a minute.");
             accessRows.removeAllViews();
             accessRows.addView(ink.link(allowed ? "Notification access in Android settings" : "Allow in Android settings", () -> allowAccess(a)));

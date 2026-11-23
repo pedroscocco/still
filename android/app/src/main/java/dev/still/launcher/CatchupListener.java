@@ -42,6 +42,9 @@ public final class CatchupListener extends NotificationListenerService {
     static void reload() { if (connected != null) connected.readAll(); }
 
     @Override public void onListenerConnected() {
+        if (!getSharedPreferences("still", 0).getBoolean("experiment_catchup", false)) { // Off (data cleared, say) but still enabled: put itself away.
+            Diagnostics.action("exp_catchup_listener", "off, unbinding"); enable(this, false); try { requestUnbind(); } catch (Exception ignored) {} return;
+        }
         connected = this; CatchupStore.get(this).connected(true);
         readAll();
         Diagnostics.action("exp_catchup_listener", "connected");

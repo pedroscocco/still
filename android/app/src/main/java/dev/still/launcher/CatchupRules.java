@@ -44,8 +44,14 @@ final class CatchupRules {
         }
         /** The latest words: the last message ("Ana: Sunday?") or the text. */
         String latest() {
-            if (!messages.isEmpty()) { Message m = messages.get(messages.size() - 1); return (group && nonEmpty(m.sender) ? m.sender + ": " : "") + (m.text == null ? "" : m.text); }
+            if (!messages.isEmpty()) { Message m = messages.get(messages.size() - 1); return (isGroup() && nonEmpty(m.sender) ? m.sender + ": " : "") + (m.text == null ? "" : m.text); }
             return nonEmpty(text) ? text : nonEmpty(title) && nonEmpty(conversation) ? title : "";
+        }
+        /** A group chat: flagged so by the app, or more than one other person writing in it. */
+        boolean isGroup() {
+            if (group) return true;
+            java.util.Set<String> senders = new java.util.HashSet<>(); for (Message m : messages) if (nonEmpty(m.sender)) senders.add(m.sender);
+            return senders.size() > 1;
         }
         /** How many things it holds: its messages, or one. */
         int count() { return Math.max(1, messages.size()); }
@@ -130,7 +136,7 @@ final class CatchupRules {
         if (n.category != null && NEEDS.contains(n.category)) return Label.NEEDS;
         if (n.category != null && NOISE.contains(n.category)) return Label.NOISE;
         boolean chat = "msg".equals(n.category) || !n.messages.isEmpty();
-        if (chat) return n.group ? Label.LATER : Label.NEEDS;
+        if (chat) return n.isGroup() ? Label.LATER : Label.NEEDS;
         String w = withheld(n);
         if ("code".equals(w) || "sign-in".equals(w) || "redacted".equals(w)) return Label.NEEDS; // Codes have a clock on them.
         return Label.LATER;
@@ -156,6 +162,18 @@ final class CatchupRules {
         for (Message m : src.subList(Math.max(0, src.size() - MESSAGES_PER_CHAT), src.size()))
             out.add(new Message(m.sender, clip(m.text == null ? "" : m.text, TEXT_CHARS), m.at));
         return out;
+    }
+
+    /** What's waiting, keyed by notification key: a re-post (a new message in a chat) replaces it and makes it the newest; a removal drops it. */
+    static final class Shade<T> {
+        private final java.util.LinkedHashMap<String, T> held = new java.util.LinkedHashMap<>();
+        void post(String key, T value) { held.remove(key); held.put(key, value); }
+        boolean remove(String key) { return held.remove(key) != null; }
+        boolean removeIf(java.util.function.Predicate<T> which) { return held.values().removeIf(which); }
+        void clear() { held.clear(); }
+        int size() { return held.size(); }
+        java.util.Collection<T> values() { return held.values(); }
+        List<T> newestFirst() { List<T> out = new ArrayList<>(held.values()); java.util.Collections.reverse(out); return out; }
     }
 
     static String clip(String s, int max) { return s.length() <= max ? s : s.substring(0, max - 1) + "…"; }

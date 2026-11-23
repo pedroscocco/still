@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.10.6-catch-up",
+      "version": "0.10.6",
+      "date": "2026-11-23",
+      "title": "Catch up on notifications",
+      "points": [
+        "A new experiment: with Catch-up on, Still reads notifications from the apps you choose, and home says in one line whether anything needs you.",
+        "Tap the line for a page that sorts what's waiting into Needs you, For later and Noise. Hold an item to correct it.",
+        "With “Let ChatGPT sort them” on, each gets a short reason and each chat a summary. Codes, sign-in prompts and banking apps are never sent.",
+        "It never silences or removes anything: the phone notifies exactly as before."
+      ],
+      "image": "catchup-page.jpg",
+      "reports": ["7e848d51-539c-4f6d-baa8-6f0c4c6360b1"]
+    },
+    {
       "id": "0.10.5-hermes-from-home",
       "version": "0.10.5",
       "date": "2026-11-23",

@@ -74,10 +74,11 @@ final class CatchupSort {
         int n = 0;
         for (CatchupRules.Note x : notes) {
             if (n >= CatchupRules.ITEMS_PER_BATCH) break;
+            if (CatchupRules.withheld(x) != null) continue; // Codes, sign-in prompts, redacted and never-read: never in a request, whoever asks.
             String key = chat(x); JSONObject c = chats.get(key);
             if (c == null) {
                 String id = "c" + (chats.size() + 1); chatIds.put(id, key);
-                c = new JSONObject().put("id", id).put("app", x.app()).put("chat", x.who()).put("group", x.group()).put("items", new JSONArray());
+                c = new JSONObject().put("id", id).put("app", x.app()).put("chat", x.who()).put("group", x.isGroup()).put("items", new JSONArray());
                 chats.put(key, c);
             }
             String id = "n" + (++n); itemIds.put(id, x.key());
