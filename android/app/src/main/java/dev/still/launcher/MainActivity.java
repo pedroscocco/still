@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs; private LinearLayout root; private ScrollView scroller; private String page = "home";
     private boolean destroyed = false, reporting = false; private Shake shake; private WhatsNew.Card whatsNew; private ReportDialog report; private String debugReportWav;
     // Assistant state
-    private List<Actions.App> apps = List.of(); private Assistant running; private EditText input; private TextView status;
+    private List<Actions.App> apps = List.of(); private Assistant.Running running; private Experiment.Answers answering; private EditText input; private TextView status;
     private TextView downloadLine; private ImageButton talk; private Dictation.Recorder recorder; private boolean transcribing; private Runnable tidying; private String draft = "";
     /** Coming back this soon after the assistant opened something suggests it got it wrong, so the request is offered again. Later, Still starts clean. */
     static final long RETURN_WINDOW_MS = 30_000;
@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
             public void launch(Actions.App app) { MainActivity.this.launch(app); }
             public void edit() { shortcutsPage(); }
         }, worker);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (page.equals("shortcuts") || page.equals("vocabulary")) settings(); else if (!page.equals("home")) home(); else cancelListening(); });
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> { if (page.equals("apps")) settings(); else if (page.equals("habit")) habits(); else if (page.equals("blocks")) habits(); else if (page.equals("block")) blocks(); else if (page.equals("shortcuts") || page.equals("vocabulary") || page.equals("experiments")) settings(); else if (!page.equals("home")) home(); else cancelListening(); });
         if (state != null && "settings".equals(state.getString("page"))) { // Recreated by a theme change (Appearance): stay in Settings, where you were.
             settings(); int y = state.getInt("scroll"); ScrollView s = scroller; s.post(() -> s.scrollTo(0, y));
         } else if (!handle(getIntent())) home();
@@ -330,7 +330,7 @@ public class MainActivity extends Activity {
     private void sendFromHome(String prompt, String raw) {
         listenSending = false;
         if (openByName(prompt, RequestLog.HOME_LISTEN, raw)) return;
-        if (!ChatGpt.signedIn(this)) { draft = prompt; spoken.setLength(0); spoken.append(raw); assistant(false); ask(prompt, null, RequestLog.HOME_LISTEN, raw); return; } // The composer explains signing in, with the words kept.
+        if (answers() == null && !ChatGpt.signedIn(this)) { draft = prompt; spoken.setLength(0); spoken.append(raw); assistant(false); ask(prompt, null, RequestLog.HOME_LISTEN, raw); return; } // The composer explains signing in, with the words kept. Experiments hook: another assistant needs no sign-in.
         status = homeHint; targets(false); ask(prompt, null, RequestLog.HOME_LISTEN, raw);
     }
     /**
@@ -461,7 +461,7 @@ public class MainActivity extends Activity {
         screen("assistant"); if (apps.isEmpty()) refreshApps(); root.setClipChildren(false); root.setClipToPadding(false); // Listening rings spread past the talk button's row.
         root.addView(space());
         input = new EditText(this); input.setTextColor(ink.ink); input.setHintTextColor(ink.hint); input.setTextSize(28); input.setBackground(null); input.setPadding(0, dp(8), 0, dp(8));
-        input.setTypeface(ink.casual); input.setLineSpacing(0, 1.08f); input.setHint("Ask, or open something"); ink.caret(input);
+        input.setTypeface(ink.casual); input.setLineSpacing(0, 1.08f); Experiment.Answers other = answers(); input.setHint(other == null ? "Ask, or open something" : "Ask " + other.who() + ", or open something"); // Experiments hook: who answers, quietly. ink.caret(input);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
         input.setHorizontallyScrolling(false); input.setMaxLines(6); input.setImeOptions(EditorInfo.IME_ACTION_GO);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4000)}); input.setText(draft); input.setSelection(input.length());
@@ -580,22 +580,26 @@ public class MainActivity extends Activity {
         for (Actions.App app : apps) if (app.label().equalsIgnoreCase(bare)) { RequestLog.start(mode, prompt, transcript, null).opened(app.packageName()); Motion.confirm(root); launch(app, () -> acted(prompt, "open_app → " + app.packageName(), app.label())); return true; } // Remembered only once it opens: Back from its block screen isn't "Opened X".
         return false;
     }
+    /** The experiment that answers instead of ChatGPT, or null (see {@link Experiment.Answers}). */
+    private Experiment.Answers answers() { return Experiments.hook(this, Experiment.Answers.class); }
     /** Sends a prompt to the model. {@code previous} describes the action it took last time, when retrying. */
     private void ask(String prompt, String previous, String mode, String transcript) {
         if (status == null || running != null || recorder != null || transcribing) return; // From the composer, or from home after listening (status is home's hint line).
         RequestLog.Entry entry = RequestLog.start(mode, prompt, transcript, previous);
-        if (!ChatGpt.signedIn(this)) { entry.signedOut(); status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
+        Experiment.Answers other = previous == null ? answers() : null; answering = other; // Experiments hook: another assistant answers (text only). A retry follows an action, which only ChatGPT takes.
+        if (other == null && !ChatGpt.signedIn(this)) { entry.signedOut(); status.setText("Sign in with ChatGPT in Settings (long-press the home screen) to ask anything. App names work without it."); return; }
         Diagnostics.action(previous == null ? "assistant_submit" : "assistant_retry", prompt.length() + " chars");
-        if (input != null) input.setEnabled(false); status.setText("Thinking…");
+        if (input != null) input.setEnabled(false); status.setText(other == null ? "Thinking…" : "Asking " + other.who() + "…");
         if (status == homeHint && hintBreath != null) { thinking = hintBreath; hintBreath = null; } // From home: "Transcribing…", "Tidying up…" and "Thinking…" are one breath, never restarted at full ink.
         else thinking = Motion.on() ? Motion.breathe(status, 0.5f, 1f) : null; // Words stay at full ink when nothing may move. hideKeyboard();
-        Assistant assistant = new Assistant(); running = assistant; asking = entry; long started = System.currentTimeMillis();
-        assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), new Assistant.Listener() {
+        Assistant.Running[] self = new Assistant.Running[1]; long started = System.currentTimeMillis(); asking = entry;
+        Assistant.Listener listener = new Assistant.Listener() {
             TextView answer;
-            public void text(String soFar) { ui(() -> { if (running != assistant) return; if (answer == null) answer = answerScreen(prompt); answer.setText(soFar); }); }
+            public void text(String soFar) { ui(() -> { if (running != self[0]) return; if (answer == null) answer = answerScreen(prompt); answer.setText(soFar); }); }
+            public void working(String what) { ui(() -> { if (running == self[0] && answer == null && status != null) status.setText(what); }); }
             public void action(Intent intent, String description) {
                 ui(() -> {
-                    if (running != assistant) return; running = null;
+                    if (running != self[0]) return; running = null;
                     Diagnostics.action("assistant_action", description + " in " + (System.currentTimeMillis() - started) + " ms"); entry.action(description);
                     ComponentName target = intent.resolveActivity(getPackageManager()); // A blocked app's block screen comes first (over home), as from the app list.
                     if (target != null && Blocks.get(MainActivity.this).isLockedNow(target.getPackageName())) { entry.blocked(); forget(); home(); }
@@ -606,14 +610,14 @@ public class MainActivity extends Activity {
             }
             public void answered(String text) {
                 ui(() -> {
-                    if (running != assistant) return; running = null; forget();
+                    if (running != self[0]) return; running = null; forget();
                     Diagnostics.action("assistant_answer", text.length() + " chars in " + (System.currentTimeMillis() - started) + " ms"); entry.answered(text);
                     if (answer == null) answer = answerScreen(prompt); answer.setText(text);
                 });
             }
             public void failed(String message) {
                 ui(() -> {
-                    if (running != assistant && running != null) return; running = null;
+                    if (running != self[0] && running != null) return; running = null;
                     Diagnostics.error("assistant_failed", message == null ? "" : message); entry.failed(message);
                     draft = prompt; if (!page.equals("assistant")) assistant();
                     Motion.stop(thinking); thinking = null; status.setAlpha(1); Motion.reject(root);
@@ -621,24 +625,30 @@ public class MainActivity extends Activity {
                 });
             }
             public void streamEnded(String error) { entry.streamEnded(error); } // After an action; a cut tail is logged, never shown.
-        });
+        };
+        if (other != null) self[0] = other.ask(this, prompt, listener); // Text only: its listener's action() is never called.
+        else { Assistant assistant = new Assistant(); self[0] = assistant::cancel; assistant.run(this, prompt, previous, apps, name(), prefs.getString("about", ""), listener); }
+        running = self[0];
     }
 
     /** The single answer. There is no reply box: continue in ChatGPT, or go home. */
     private TextView answerScreen(String prompt) {
         screen("answer");
-        TextView asked = ink.text(prompt, 15, ink.soft, ink.mono); asked.setMaxLines(3); asked.setEllipsize(TextUtils.TruncateAt.END); asked.setPadding(0, dp(28), 0, dp(14)); root.addView(asked);
+        Experiment.Answers other = answering; // Experiments hook: who answered, quietly, and a reply instead of ChatGPT.
+        if (other != null) { TextView who = ink.text(other.who(), 13, ink.soft, ink.mono); who.setLetterSpacing(0.08f); who.setPadding(0, dp(28), 0, 0); who.setContentDescription(other.who() + " answered"); root.addView(who); }
+        TextView asked = ink.text(prompt, 15, ink.soft, ink.mono); asked.setMaxLines(3); asked.setEllipsize(TextUtils.TruncateAt.END); asked.setPadding(0, other != null ? dp(4) : dp(28), 0, dp(14)); root.addView(asked);
         ScrollView scroll = new ScrollView(this); TextView answer = ink.text("", 24, ink.ink, ink.casual); answer.setTextIsSelectable(true);
         answer.setLineSpacing(0, 1.2f); answer.setHighlightColor(Ink.alpha(ink.accent, 0.25f));
         scroll.addView(answer); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout actions = new LinearLayout(this); actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.setPadding(0, dp(12), 0, dp(10)); actions.setClipChildren(false);
-        actions.addView(ink.pill("Continue in ChatGPT", false, () -> {
+        if (other != null) actions.addView(ink.pill("Reply", false, () -> { Diagnostics.action("exp_" + ((Experiment) other).id() + "_reply", ""); forget(); assistant(true); })); // The conversation carries on.
+        else actions.addView(ink.pill("Continue in ChatGPT", false, () -> {
             Diagnostics.action("continue_in_chatgpt", "");
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/?q=" + URLEncoder.encode(prompt, StandardCharsets.UTF_8)))); home(); }
             catch (Exception e) { toast("ChatGPT couldn’t be opened."); }
         }));
-        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1)); actions.addView(ink.pill("Done", true, this::home)); root.addView(actions);
+        actions.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1)); actions.addView(ink.pill("Done", true, () -> { if (other != null) other.end(this); home(); })); root.addView(actions);
         return answer;
     }
     private void cancelAssistant() {
@@ -810,6 +820,10 @@ public class MainActivity extends Activity {
         macPanel.addView(button("Report a problem", this::openReport));
         int waiting = Diagnostics.pendingReports();
         macPanel.addView(text("Or shake the phone anywhere in Still. Crashes, errors, and connection failures go to your Mac; prompts and answers don’t." + (waiting > 0 ? "\n" + waiting + " report" + (waiting == 1 ? "" : "s") + " waiting to send." : ""), 15, ink.soft));
+        LinearLayout experimentsPanel = section(content, "Experiments"); // Ideas behind switches (Experiments).
+        long switchedOn = Experiments.all().stream().filter(e -> Experiments.on(this, e)).count();
+        experimentsPanel.addView(text(switchedOn == 0 ? "Ideas being tried out. All off." : switchedOn + " on. Turning one off puts Still back the way it was.", 15, ink.soft));
+        experimentsPanel.addView(button("Experiments", this::experimentsPage));
         LinearLayout aboutPanel = section(content, "About");
         aboutPanel.addView(button("What’s new", () -> showWhatsNew(false)));
         aboutPanel.addView(text("Still " + BuildConfig.VERSION_NAME + ". Long-press the home screen to open Settings.", 15, ink.soft));
@@ -821,6 +835,14 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setClipChildren(false); scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
         ShortcutsPage.build(this, ink, content, Actions.installed(this));
+    }
+
+    /** Settings › Experiments (see {@link Experiments}). */
+    private void experimentsPage() {
+        screen("experiments"); heading("Experiments", this::settings);
+        ScrollView scroll = new ScrollView(this); LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
+        Experiments.page(this, ink, content);
     }
 
     /** Settings › Dictation › Vocabulary (see {@link VocabularyPage}). */

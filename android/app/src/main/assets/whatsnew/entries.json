@@ -1,6 +1,32 @@
 {
   "entries": [
     {
+      "id": "0.10.5-hermes-from-home",
+      "version": "0.10.5",
+      "date": "2026-11-23",
+      "title": "Talk to Hermes from home",
+      "points": [
+        "The first experiment: with Hermes from home on, what you say or type to the assistant goes to your Hermes agent on the Mac, not ChatGPT.",
+        "A small “Hermes” label shows who answered. Reply carries the conversation on; Done ends it.",
+        "Hermes only sends text; it can't do anything on the phone. If the Mac or Hermes can't be reached, Still says so rather than asking ChatGPT."
+      ],
+      "image": "hermes-home-answer.jpg",
+      "reports": ["7e848d51-539c-4f6d-baa8-6f0c4c6360b1"]
+    },
+    {
+      "id": "0.10.5-experiments",
+      "version": "0.10.5",
+      "date": "2026-11-23",
+      "title": "Experiments you can switch off",
+      "points": [
+        "Settings › Experiments holds new ideas to try, each with its own switch. They're all off until you turn them on.",
+        "Turning one off puts Still back exactly as it was.",
+        "Each experiment is built as its own piece, so trying an idea doesn't make the rest of Still harder to change."
+      ],
+      "image": "experiments-page.jpg",
+      "reports": ["7e848d51-539c-4f6d-baa8-6f0c4c6360b1"]
+    },
+    {
       "id": "0.10.4-hold-for-sample",
       "version": "0.10.4",
       "date": "2026-11-23",
