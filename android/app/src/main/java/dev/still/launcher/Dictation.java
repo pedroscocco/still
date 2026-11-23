@@ -203,6 +203,8 @@ final class Dictation {
         interface Level { void level(float value); }
         private final AudioRecord record; private final Thread thread; private volatile boolean running = true; private final int max;
         private final Buffer audio = new Buffer();
+        /** When the microphone started (real recordings only) and stopped, for {@link #lostSeconds}. */
+        private long startedNanos, stoppedNanos;
         Recorder(Level level) { this(MAX_SECONDS, level); }
         @SuppressLint("MissingPermission") // Callers check RECORD_AUDIO first.
         Recorder(int maxSeconds, Level level) {
@@ -210,7 +212,7 @@ final class Dictation {
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
             record = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE));
             if (record.getState() != AudioRecord.STATE_INITIALIZED) { record.release(); throw new IllegalStateException("Microphone unavailable."); }
-            record.startRecording();
+            record.startRecording(); startedNanos = System.nanoTime();
             thread = new Thread(() -> {
                 short[] chunk = new short[RATE / 10];
                 while (running && audio.length() < max) { int n = record.read(chunk, 0, chunk.length); if (n > 0) add(chunk, n, level); }
@@ -231,9 +233,29 @@ final class Dictation {
             thread.start();
         }
         private void add(short[] chunk, int n, Level level) {
-            audio.add(chunk, n);
+            audio.add(chunk, n); tape(chunk, n);
             double sum = 0; for (int i = 0; i < n; i++) sum += chunk[i] * (double) chunk[i];
             level.level((float) Math.min(1, Math.sqrt(sum / n) / 6000));
+        }
+        /**
+         * The raw recording from its first sample, for a voice sample made from this dictation ({@link LastTake}): the
+         * recorder may {@link #forget} what's been transcribed, so it keeps its own copy of the first
+         * {@link #MAX_SECONDS} (a sample's limit). Null once the recording is longer than that.
+         */
+        float[] tape() {
+            synchronized (tapeLock) {
+                if (tapeLength < 0) return null; float[] out = new float[tapeLength];
+                for (int i = 0; i < out.length; i++) out[i] = tape[i] / 32768f; return out;
+            }
+        }
+        private final Object tapeLock = new Object(); private short[] tape = new short[RATE * 10]; private int tapeLength;
+        private void tape(short[] chunk, int n) {
+            synchronized (tapeLock) {
+                if (tapeLength < 0) return;
+                if (tapeLength + n > RATE * MAX_SECONDS) { tapeLength = -1; tape = null; return; } // Too long for a sample.
+                if (tapeLength + n > tape.length) tape = java.util.Arrays.copyOf(tape, Math.min(RATE * MAX_SECONDS, Math.max(tape.length * 2, tapeLength + n)));
+                System.arraycopy(chunk, 0, tape, tapeLength, n); tapeLength += n;
+            }
         }
         /** Samples recorded so far (16 kHz), including any forgotten. */
         int length() { return audio.length(); }
@@ -243,8 +265,17 @@ final class Dictation {
         float[] samples(int from, int to) { return audio.samples(from, to); }
         /** Drops the samples before {@code before}; they're no longer needed. */
         void forget(int before) { audio.forget(before); }
+        /**
+         * Seconds the microphone ran beyond the audio read from it: audio Android dropped because the recorder thread fell
+         * behind (an overrun), plus a little start-up latency. 0 for debug audio. Logged with each listen and sample, so a
+         * busy phone (live previews decode while you speak) losing words would show.
+         */
+        float lostSeconds() {
+            if (startedNanos == 0) return 0; long end = stoppedNanos != 0 ? stoppedNanos : System.nanoTime();
+            return Math.max(0, (end - startedNanos) / 1e9f - audio.length() / (float) RATE);
+        }
         float[] stop() {
-            running = false; try { thread.join(1000); } catch (InterruptedException ignored) {}
+            if (stoppedNanos == 0) stoppedNanos = System.nanoTime(); running = false; try { thread.join(1000); } catch (InterruptedException ignored) {}
             if (record != null) { record.stop(); record.release(); }
             return samples(0, length());
         }

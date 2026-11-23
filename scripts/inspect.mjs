@@ -54,7 +54,7 @@ function showSamples({count,samples}) {
   for(const s of samples) {
     const tag=s.voice+'/'+s.place; tags[tag]=(tags[tag]||0)+1;
     const ref=s.reference.length>90?s.reference.slice(0,90)+'…':s.reference;
-    console.log(`${time(s.at)}  ${s.id.slice(0,8)}  ${(s.durationMs/1000).toFixed(1).padStart(5)} s  ${tag.padEnd(14)} ${s.fromDraft?'(from draft) ':''}${JSON.stringify(ref)}  [${s.build}]`);
+    console.log(`${time(s.at)}  ${s.id.slice(0,8)}  ${(s.durationMs/1000).toFixed(1).padStart(5)} s  ${tag.padEnd(14)} ${s.origin?`(${s.origin.surface}, ${s.origin.tier}) `:''}${s.fromDraft?'(from draft) ':''}${JSON.stringify(ref)}  [${s.build}]`);
   }
   console.log(`\n${count} sample${count===1?'':'s'} in .local/voice-samples: `+Object.entries(tags).map(([t,n])=>n+' '+t).join(', ')+'. Score them with node scripts/voice-bench.mjs.');
 }

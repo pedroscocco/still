@@ -12,6 +12,8 @@ export const MAX_BYTES = 44 + MAX_SECONDS * RATE * 2; // A 16-bit WAV of MAX_SEC
 export const MAX_BODY = Math.ceil(MAX_BYTES / 3) * 4 + 200000; // Base64 audio plus the sidecar fields.
 export const MAX_SAMPLES = 1000;
 export const VOICES = ['normal', 'quiet', 'whisper'], PLACES = ['hand', 'desk'];
+/** Where a sample made from a real dictation came from (the phone's LastTake); rehearsed samples have no origin. */
+export const SURFACES = ['report', 'composer', 'home', 'pebble'], TIERS = ['device', 'cloud', 'none'], AUDIO = ['raw', 'speech'];
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : '';
@@ -38,6 +40,17 @@ export function wavDuration(bytes) {
   fail('The WAV has no audio.');
 }
 
+/**
+ * `origin`: a sample made from a dictation just done (hold the stop button, or the pebble), not recorded on the
+ * sample page: the surface, the tier that heard it and why the cloud wasn't used, whether the audio is the raw
+ * recording or only the kept speech (reports over two minutes), and when it was dictated. Absent for a rehearsed sample.
+ */
+function origin(v) {
+  if (v == null) return undefined;
+  if (typeof v !== 'object' || !SURFACES.includes(v.surface) || !TIERS.includes(v.tier) || !AUDIO.includes(v.audio)) fail('Invalid origin.');
+  return { surface: v.surface, tier: v.tier, ...(typeof v.fallback === 'string' ? { fallback: str(v.fallback, 80) } : {}), audio: v.audio, ...(Number.isFinite(v.at) ? { at: v.at } : {}) };
+}
+
 /** A vocabulary list as the phone keeps it (Vocabulary.toJson): at most 100 terms with up to 8 aliases. */
 function vocabulary(v) {
   if (v == null) return [];
@@ -52,7 +65,7 @@ export class VoiceSamples {
 
   /**
    * Stores one sample: `{ id, at, reference, voice, place, audio (base64 WAV), device?, build?, model?, draft?,
-   * fromDraft?, vocabulary?, settings? }`. The WAV must be 16 kHz mono 16-bit, half a second to two minutes; its
+   * fromDraft?, vocabulary?, settings?, origin? }` (origin: see `origin` above). The WAV must be 16 kHz mono 16-bit, half a second to two minutes; its
    * duration comes from the audio, not the phone. Resending an id returns `duplicate: true`.
    */
   add(input) {
@@ -72,10 +85,11 @@ export class VoiceSamples {
     const durationMs = wavDuration(wav);
     if (this.count() >= MAX_SAMPLES) fail('The Mac holds ' + MAX_SAMPLES + ' samples. Move some out of .local/voice-samples first.');
     const settings = input.settings && typeof input.settings === 'object' ? { cloud: input.settings.cloud === true, cleanup: input.settings.cleanup === true } : undefined;
+    const from = origin(input.origin);
     const record = {
       id: input.id, at: input.at, receivedAt: Date.now(), reference, voice: input.voice, place: input.place, durationMs,
       device: str(input.device, 80), build: str(input.build, 40), model: str(input.model, 80),
-      draft: str(input.draft, 4000), fromDraft: input.fromDraft === true, vocabulary: vocabulary(input.vocabulary), ...(settings ? { settings } : {}),
+      draft: str(input.draft, 4000), fromDraft: input.fromDraft === true, vocabulary: vocabulary(input.vocabulary), ...(settings ? { settings } : {}), ...(from ? { origin: from } : {}),
       audio: input.id + '.wav',
     };
     this.write(join(this.dir, input.id + '.wav'), wav);

@@ -120,7 +120,7 @@ final class Transcribe {
     static Runnable recording(Context context, float[] samples, String name, Done done) {
         Context c = context.getApplicationContext(); Vad.Clip clip = Vad.trim(c, samples);
         if (clip.empty()) Diagnostics.action("dictation_silent", String.format(Locale.ROOT, "%.1f s audio, vad %s", samples.length / (float) Dictation.RATE, clip.vad));
-        return transcribe(c, clip, name, null, done);
+        return transcribe(c, clip, name, null, r -> { LastTake.keep(c, name, samples, clip, r); done.done(r); }); // Kept briefly, to become a voice sample if asked.
     }
 
     /**

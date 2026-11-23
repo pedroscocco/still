@@ -203,6 +203,12 @@ public final class DictateService extends AccessibilityService {
         frame.addView(pebble, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, (left ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL));
         pebble.setOnTouchListener(new Drag());
         pebble.setOnClickListener(v -> tap());
+        // Hold the pebble soon after its words land: that dictation opens as a voice sample (report 3a3ff5dc). Touch holds
+        // come from Drag; this listener also answers the accessibility action, offered only while there's a take to save.
+        pebble.setOnLongClickListener(v -> { if (!canSave()) return false; Diagnostics.action("dictate_anywhere_sample", ""); SampleActivity.open(this, LastTake.PEBBLE); return true; });
+        pebble.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(v, info);
+            if (canSave()) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Save the last dictation as a voice sample")); } });
         pebble.cancel.setOnClickListener(v -> cancel());
         pebble.confirm.setOnClickListener(v -> confirm());
     }
@@ -220,27 +226,38 @@ public final class DictateService extends AccessibilityService {
         if (y != params.y) { params.y = y; windows.updateViewLayout(frame, params); }
     }
 
-    /** Drag the closed pebble anywhere; on release it glides to the nearer side and remembers where it sits. */
+    /** How long after its words land a hold on the pebble saves that dictation as a voice sample. */
+    static final long SAMPLE_WINDOW_MS = 2 * 60_000L;
+    /** The pebble is resting and its last dictation is recent enough to hold for a sample. */
+    private boolean canSave() { return state == State.READY && LastTake.recent(LastTake.PEBBLE, SAMPLE_WINDOW_MS); }
+
+    /**
+     * Drag the closed pebble anywhere; on release it glides to the nearer side and remembers where it sits. Held still
+     * for a long press within {@link #SAMPLE_WINDOW_MS} of a dictation, it opens that dictation as a voice sample.
+     */
     private final class Drag implements View.OnTouchListener {
-        private float downX, downY; private int startX, startY; private final int slop = ViewConfiguration.get(DictateService.this).getScaledTouchSlop();
+        private float downX, downY; private int startX, startY; private boolean held; private View pressed;
+        private final int slop = ViewConfiguration.get(DictateService.this).getScaledTouchSlop();
+        private final Runnable hold = () -> { View v = pressed; if (v == null || dragging) return; held = true; v.setPressed(false); release(v); v.performLongClick(); };
         @Override public boolean onTouch(View v, MotionEvent e) {
             if (state != State.READY) return false; // Open or working: the pill stays where it is.
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> {
-                    downX = e.getRawX(); downY = e.getRawY(); v.setPressed(true);
+                    downX = e.getRawX(); downY = e.getRawY(); v.setPressed(true); held = false; pressed = v;
+                    handler.removeCallbacks(hold); if (canSave()) handler.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                     if (Motion.on()) v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90).setInterpolator(Motion.GIVE).start(); // Pressed into the paper.
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 }
                 case MotionEvent.ACTION_MOVE -> {
                     if (!dragging && Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > slop) {
-                        dragging = true; v.setPressed(false); release(v);
+                        dragging = true; v.setPressed(false); handler.removeCallbacks(hold); if (!held) release(v);
                         Rect screen = windows.getCurrentWindowMetrics().getBounds(); // Free movement: measure from the left while dragging.
                         startX = left ? params.x : screen.width() - frame.getWidth() - params.x; startY = params.y; params.gravity = Gravity.TOP | Gravity.LEFT; params.x = startX;
                     }
                     if (dragging && added) { params.x = startX + Math.round(e.getRawX() - downX); params.y = startY + Math.round(e.getRawY() - downY); windows.updateViewLayout(frame, params); }
                 }
-                case MotionEvent.ACTION_UP -> { v.setPressed(false); release(v); if (dragging) snap(); else v.performClick(); }
-                case MotionEvent.ACTION_CANCEL -> { v.setPressed(false); release(v); if (dragging) snap(); }
+                case MotionEvent.ACTION_UP -> { handler.removeCallbacks(hold); pressed = null; v.setPressed(false); if (!held) release(v); if (dragging) snap(); else if (!held) v.performClick(); }
+                case MotionEvent.ACTION_CANCEL -> { handler.removeCallbacks(hold); pressed = null; v.setPressed(false); if (!held) release(v); if (dragging) snap(); }
                 default -> { return false; }
             }
             return true;
@@ -286,6 +303,7 @@ public final class DictateService extends AccessibilityService {
         }
         handler.removeCallbacks(release);
         if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; } // A new dictation supersedes the last one's tidy-up.
+        LastTake.drop(this); // And the last one's recording goes.
         if (debug) startDebugAudio();
         else {
             try { Pebble p = pebble; recorder = new Dictation.Recorder(p::level); }

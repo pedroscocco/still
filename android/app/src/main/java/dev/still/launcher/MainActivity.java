@@ -51,12 +51,15 @@ public class MainActivity extends Activity {
     private BlockScreen blockScreen; // The block screen up over Still, if any: Home and leaving put it away (it would otherwise open its app by itself later).
     // Talking on home (see listenOnHome): the greeting becomes the words, the water the voice, the pebble a T for typing.
     private TextView hello, homeHint; private ImageButton homeTalk; private Listen listen; private boolean listenSending, fading;
+    /** The stop button (composer) or the T (home) was held: once the words land, the take opens as a voice sample ({@link SampleActivity}). */
+    private boolean composerSample, homeSample;
     private String heardText = ""; private CharSequence helloText; private int helloColor; private boolean helloBreathing;
     private Runnable homeTidy, untraceHome = () -> {}; private android.animation.ValueAnimator helloBreath, hintBreath, inking; private android.media.AudioManager.OnModeChangedListener callWatch;
     private long listenStartedAt; // Since when home has been listening (whether speech was heard is Listen.heard: Silero, even before the model has loaded).
     private String lateSoFar; private View heardRow; // T before the last phrase was transcribed: the words carried over, and the quiet offer of the rest once you've typed.
     /** T this soon after starting, or before any speech, means "I want to type": the audio is dropped unheard. */
     static final long TYPE_GRACE_MS = 1000;
+    static final String DEBUG_COMPOSER_WAV = "composer-dictation.wav"; // Debug builds: the composer's microphone, as home's below.
     static final String DEBUG_LISTEN_WAV = "home-listen.wav"; // Debug builds: played in as the microphone when present (see homeTalkPressed).
 
     @Override public void onCreate(Bundle state) {
@@ -173,7 +176,8 @@ public class MainActivity extends Activity {
         homeHint = ink.text("", 14, ink.soft, ink.mono); homeHint.setPadding(0, 0, 0, dp(2)); homeHint.setVisibility(View.GONE); words.addView(homeHint);
         bottom.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         homeTalk = ink.pebble(R.drawable.ic_wave, "Talk to the assistant", true, this::homeTalkPressed); homeTalk.setPadding(dp(17), dp(17), dp(17), dp(17));
-        homeTalk.setOnLongClickListener(v -> { if (listen == null && !listenSending) assistant(); return true; }); // Hold to type straight away.
+        homeTalk.setOnLongClickListener(v -> { // Hold to type straight away; while listening, hold the T to stop and make what you said a voice sample.
+            if (listen != null) { homeSample = true; typeInstead(); } else if (!listenSending) assistant(); return true; });
         homeTalk.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(v, info); if (listen == null) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, "Type instead")); } });
         LinearLayout.LayoutParams talkSpot = new LinearLayout.LayoutParams(dp(64), dp(64)); talkSpot.gravity = Gravity.BOTTOM; // Beside the greeting; at the foot of a long paragraph of words.
@@ -218,7 +222,7 @@ public class MainActivity extends Activity {
         Dictation.Recorder recorder;
         try { recorder = fake != null ? new Dictation.Recorder(Dictation.readWav(fake), level) : new Dictation.Recorder(level); }
         catch (Exception e) { Diagnostics.error("home_listen_start", e); notice("The microphone isn’t available."); return; }
-        Diagnostics.action("home_listen", fake != null ? "debug audio" : ""); rings = r; heardText = ""; listenStartedAt = SystemClock.elapsedRealtime();
+        Diagnostics.action("home_listen", fake != null ? "debug audio" : ""); homeSample = false; LastTake.drop(this); rings = r; heardText = ""; listenStartedAt = SystemClock.elapsedRealtime();
         listen = new Listen(this, recorder, new Listen.Ui() {
             public void ready() { if (heardText.isEmpty()) showHello("Listening…", ink.soft, false); }
             public void words(String text) { heard(text); }
@@ -339,12 +343,14 @@ public class MainActivity extends Activity {
     private void typeInstead() {
         Listen l = listen; listen = null; endListening();
         boolean words = l.heard() && SystemClock.elapsedRealtime() - listenStartedAt >= TYPE_GRACE_MS;
+        boolean sample = homeSample; homeSample = false;
         if (!words) { l.cancel(); Diagnostics.action("home_listen_type", "empty"); heardText = ""; draft = ""; spoken.setLength(0); assistant(true); return; }
         Diagnostics.action("home_listen_type", "words");
         String soFar = heardText; draft = soFar; spoken.setLength(0); spoken.append(soFar); assistant(true);
         transcribing = true; lateSoFar = soFar; transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); EditText field = input; status.setText("Transcribing…");
         l.finish(raw -> {
             if (!page.equals("assistant") || input != field) return;
+            if (sample) openSample(LastTake.HOME); // The words land in the composer as with T; then the sample page over it.
             Listen.Late late = Listen.late(soFar, field.getText().toString(), raw);
             String untouched = late.fill() != null ? late.fill() : raw != null && !raw.isBlank() && field.getText().toString().equals(soFar) ? raw.trim() : null;
             if (untouched != null) { fillLate(field, soFar, Vocabulary.apply(this, untouched)); return; } // Untouched: the transcript (tidied) replaces the words, once, even when it's what you saw.
@@ -480,6 +486,7 @@ public class MainActivity extends Activity {
         root.addView(space());
         LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER);
         talk = ink.pebble(R.drawable.ic_mic, "Dictate", false, this::talkPressed); talk.setPadding(dp(21), dp(21), dp(21), dp(21)); updateTalk();
+        talk.setOnLongClickListener(v -> { if (recorder == null || transcribing) return false; composerSample = true; stopDictation(true); return true; }); // Hold stop: stop, and make what you said a voice sample.
         bar.addView(talk, new LinearLayout.LayoutParams(dp(76), dp(76))); bar.setClipChildren(false); bar.setPadding(0, dp(4), 0, dp(10));
         root.addView(bar);
         if (Dictation.downloading()) showDownload();
@@ -649,15 +656,20 @@ public class MainActivity extends Activity {
         if (!Dictation.ready(this)) { offerDownload(); return; }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC); return; }
         if (rings == null) rings = new Motion.Listening(talk, ink.accent, dp(26), dp(26), ink.dp(2f)); Motion.Listening listening = rings;
-        try { recorder = new Dictation.Recorder(listening::level); }
+        File fake = BuildConfig.DEBUG ? new File(getFilesDir(), DEBUG_COMPOSER_WAV) : null; // Debug builds: played in as the microphone when present.
+        try { recorder = fake != null && fake.exists() ? new Dictation.Recorder(Dictation.readWav(fake), listening::level) : new Dictation.Recorder(listening::level); }
         catch (Exception e) { Diagnostics.error("dictation_start", e); status.setText("The microphone isn’t available."); return; }
+        composerSample = false; LastTake.drop(this); // A new dictation: the last one's recording goes.
         worker.execute(() -> Dictation.load(this)); // Load the model while you speak.
         hideKeyboard(); talk.setImageResource(R.drawable.ic_stop); talk.setContentDescription("Stop dictating"); ink.paintPebble(talk, true); status.setText("Listening…"); listening.start();
     }
-    private void stopDictation() {
+    private void stopDictation() { stopDictation(false); }
+    /** {@code held}: the finger is still on the button, and lifting it springs it back (no snap to full size here). */
+    private void stopDictation(boolean held) {
         Dictation.Recorder r = recorder; recorder = null; transcribing = true;
         if (rings != null) rings.stop(); // The last rings spread out and fade.
-        talk.setScaleX(1); talk.setScaleY(1); talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); ink.paintPebble(talk, false); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); status.setText("Transcribing…");
+        if (!held) { talk.setScaleX(1); talk.setScaleY(1); }
+        talk.setImageResource(R.drawable.ic_mic); talk.setContentDescription("Dictate"); ink.paintPebble(talk, false); transcribingBreath = Motion.breathe(talk, 0.4f, 0.75f); status.setText(composerSample ? "Transcribing for a voice sample…" : "Transcribing…");
         worker.execute(() -> transcribeRecording(r.stop()));
     }
     /** A finished composer recording, off the main thread: the tier's text goes in (then the vocabulary pass and the clean-up swap). */
@@ -677,7 +689,12 @@ public class MainActivity extends Activity {
             String before = input.getText().toString().trim(); input.setText(before.isEmpty() ? text : before + " " + text); input.setSelection(input.length());
             tidy(input.length() - text.length(), text, before);
         }
+        if (composerSample) { composerSample = false; openSample(LastTake.COMPOSER); return; } // The words landed: now the sample page (the keyboard can wait).
         showKeyboard();
+    }
+    /** After a held stop: a beat to see the words land, then the voice-sample page for that dictation, over this page. */
+    private void openSample(String surface) {
+        View anchor = root; anchor.postDelayed(() -> { if (!destroyed && !isFinishing()) SampleActivity.open(this, surface); }, ReportDialog.SAMPLE_BEAT_MS);
     }
     /** The raw transcript is already in the composer; swap in the cleaned-up text if it arrives in time and is still untouched. */
     private void tidy(int start, String raw, String before) {

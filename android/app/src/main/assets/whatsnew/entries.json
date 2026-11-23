@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.10.4-hold-for-sample",
+      "version": "0.10.4",
+      "date": "2026-11-23",
+      "title": "Hold stop to keep it as a voice sample",
+      "points": [
+        "When dictation gets you wrong, hold the stop button instead of tapping it: on the report page, in the assistant, or the T on home.",
+        "Your words land as usual, then the voice-sample page opens with that recording and what it heard, ready for you to fix and send.",
+        "With the dictation pebble in other apps, hold the pebble within two minutes of the words landing.",
+        "The recording stays on your phone for ten minutes and only goes to your Mac if you press Send."
+      ],
+      "image": "hold-for-sample.jpg",
+      "reports": ["3a3ff5dc-f79e-45f7-9a89-30d77fa91284"]
+    },
+    {
       "id": "0.10.3-dictate-skips-placeholders",
       "version": "0.10.3",
       "date": "2026-11-22",
