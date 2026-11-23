@@ -22,8 +22,8 @@ export function createFakeHermes({ key = 'fake-hermes-key' } = {}) {
     const chunk = (delta, finish = null, extra = {}) => frame({ id: 'chatcmpl-fake', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }], ...extra });
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Hermes-Session-Id': session });
     chunk({ role: 'assistant' });
-    if (/slow/i.test(user)) for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 1000)); res.write(': keepalive\n\n'); }
     if (/tool/i.test(user)) frame({ tool: 'terminal', emoji: '💻', label: 'ls ~/secret-dir', toolCallId: 'call_1', status: 'running' }, 'hermes.tool.progress');
+    if (/slow/i.test(user)) for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 1000)); res.write(': keepalive\n\n'); }
     if (/approve/i.test(user)) { frame({ type: 'approval.request', command: 'rm -rf x' }, 'approval.request'); req.socket.on('close', () => res.end()); return; }
     if (/fail/i.test(user)) { chunk({}, 'error', { error: { message: 'Provider down' } }); res.end('data: [DONE]\n\n'); return; }
     const reply = history.length ? `Hermes here. You said “${user}”; earlier you said “${history.at(-1)}”.` : `Hermes here. You said “${user}”.`;
