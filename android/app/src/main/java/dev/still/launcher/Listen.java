@@ -100,7 +100,9 @@ final class Listen {
         String kind = vad.kind();
         cancelTranscribe = Transcribe.transcribe(context, t.clip, name, device, r -> {
             heard(r.textOrNull(), r, started, kind);
-            if (!cancelled) done.done(r.textOrNull());
+            if (cancelled) return;
+            LastTake.keep(context, name, recorder.tape(), t.clip, r); // Kept briefly, to become a voice sample if asked (the raw recording, not just the speech).
+            done.done(r.textOrNull());
         });
         if (cancelled) cancelTranscribe.run();
     }

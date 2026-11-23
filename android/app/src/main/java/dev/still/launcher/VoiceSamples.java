@@ -31,10 +31,14 @@ final class VoiceSamples {
         return b.array();
     }
 
-    /** What the phone sends (see backend/samples.mjs). {@code draft} is the on-device transcript, if one was made. */
+    /**
+     * What the phone sends (see backend/samples.mjs). {@code draft} is the on-device transcript, if one was made, or what
+     * the dictation heard; {@code origin} says which dictation the audio came from ({@link LastTake.Take#origin}), null for
+     * a sample recorded on the page.
+     */
     static JSONObject payload(String id, long at, float[] samples, String reference, String voice, String place, String draft, boolean fromDraft,
-                              List<Vocabulary.Entry> vocabulary, boolean cloud, boolean cleanup, String device, String build, String model) throws Exception {
-        return new JSONObject().put("id", id).put("at", at).put("reference", reference.trim()).put("voice", voice).put("place", place)
+                              List<Vocabulary.Entry> vocabulary, boolean cloud, boolean cleanup, String device, String build, String model, JSONObject origin) throws Exception {
+        return new JSONObject().putOpt("origin", origin).put("id", id).put("at", at).put("reference", reference.trim()).put("voice", voice).put("place", place)
             .put("audio", java.util.Base64.getEncoder().encodeToString(wav(samples)))
             .put("draft", draft == null ? "" : draft).put("fromDraft", fromDraft)
             .put("vocabulary", new JSONArray(Vocabulary.toJson(vocabulary)))

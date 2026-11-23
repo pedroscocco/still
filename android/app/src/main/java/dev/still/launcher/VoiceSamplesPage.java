@@ -28,6 +28,10 @@ import java.util.concurrent.Executors;
  *
  * <p>Leaving the app while recording stops the recording and keeps it (to paste the reference from elsewhere);
  * leaving the page drops it. Debug builds play {@code files/voice-sample.wav} (16 kHz mono) in as the microphone.
+ *
+ * <p>From a dictation ({@link SampleActivity}, report 3a3ff5dc): the page opens with that dictation's recording as the
+ * take ({@link LastTake}) and what it heard in the field, marked as a start to correct; sending it unchanged asks once
+ * more, as with the draft. The sample carries its {@code origin} (surface, tier), so the Mac can tell it from a rehearsed one.
  */
 final class VoiceSamplesPage {
     static final int ASK_MIC = 7301;
@@ -42,12 +46,17 @@ final class VoiceSamplesPage {
     private float[] take; private long takeAt; private String draft = ""; private boolean fromDraft, sending, gone; private int generation;
     private String voice, place;
     private final Runnable tick = this::tick;
+    /** The dictation this take came from, until a new recording replaces it; null for a take recorded here. */
+    private LastTake.Take origin; private final Runnable onSent;
 
-    VoiceSamplesPage(Activity a, Ink ink, LinearLayout content) {
-        this.a = a; this.ink = ink; prefs = a.getSharedPreferences("still", 0);
+    VoiceSamplesPage(Activity a, Ink ink, LinearLayout content) { this(a, ink, content, null, null); }
+    /** {@code from}: a dictation to turn into a sample (null for the plain page); {@code sent} runs after it's sent. */
+    VoiceSamplesPage(Activity a, Ink ink, LinearLayout content, LastTake.Take from, Runnable sent) {
+        this.a = a; this.ink = ink; this.onSent = sent; prefs = a.getSharedPreferences("still", 0);
         voice = choice(prefs.getString(PREF_VOICE, "normal"), VoiceSamples.VOICES); place = choice(prefs.getString(PREF_PLACE, "hand"), VoiceSamples.PLACES);
 
-        TextView intro = ink.text("Say something the way you usually talk to the phone, then type exactly what you said. Each sample goes to your Mac, only to test how well dictation hears you.", 15, ink.soft, ink.sans);
+        TextView intro = ink.text(from != null ? "What you just dictated " + where(from.surface) + ". Fix the words to exactly what you said, tag how you were talking, and send it to your Mac to test how well dictation hears you."
+            : "Say something the way you usually talk to the phone, then type exactly what you said. Each sample goes to your Mac, only to test how well dictation hears you.", 15, ink.soft, ink.sans);
         intro.setPadding(0, ink.dp(4), 0, ink.dp(2)); content.addView(intro);
         count = ink.text(VoiceSamples.count(prefs.getInt(PREF_SENT, 0)), 14, ink.soft, ink.mono); count.setPadding(0, ink.dp(8), 0, 0); content.addView(count);
 
@@ -80,7 +89,16 @@ final class VoiceSamplesPage {
         send = ink.pill("Send", true, this::send); foot.addView(send, new LinearLayout.LayoutParams(-2, ink.dp(52)));
         content.addView(foot, new LinearLayout.LayoutParams(-1, -2));
         status = ink.text("", 14, ink.soft, ink.sans); status.setPadding(0, ink.dp(6), 0, 0); content.addView(status);
+        status.addTextChangedListener(new TextWatcher() { // What Send says ("That’s the draft as it was…") sits under it: bring it into view.
+            public void beforeTextChanged(CharSequence t, int x, int y, int z) {} public void onTextChanged(CharSequence t, int x, int y, int z) {}
+            public void afterTextChanged(Editable e) { if (e.length() > 0) status.post(() -> status.requestRectangleOnScreen(new android.graphics.Rect(0, 0, status.getWidth(), status.getHeight() + ink.dp(12)), !Motion.on())); }
+        });
 
+        if (from != null) { // The dictation's recording is the take; what it heard is the start of the reference, to correct.
+            origin = from; take = from.samples; takeAt = from.at; draft = from.heard.trim();
+            if (!draft.isEmpty()) { reference.setText(draft); reference.setSelection(reference.length()); fromDraft = true; }
+            Diagnostics.action("voice_sample_take", String.format(java.util.Locale.ROOT, "%s, %.1f s, %s, %s", from.surface, from.seconds(), from.audio, from.tier));
+        }
         refresh();
         WORKER.execute(() -> { // The Mac's own count, when it can be reached; otherwise what this phone has sent.
             try { int n = api().request("/v1/voice-samples?summary=1", null).getInt("count"); main.post(() -> { if (!gone) count.setText(VoiceSamples.count(n)); }); }
@@ -106,7 +124,7 @@ final class VoiceSamplesPage {
             recorder = BuildConfig.DEBUG && debug.exists() ? new Dictation.Recorder(Dictation.readWav(debug), Dictation.MAX_SECONDS, listening::level)
                 : new Dictation.Recorder(Dictation.MAX_SECONDS, listening::level);
         } catch (Exception e) { Diagnostics.error("voice_sample_start", e); status.setText("The microphone isn’t available."); return; }
-        generation++; take = null; draft = ""; fromDraft = false; takeAt = System.currentTimeMillis();
+        generation++; take = null; origin = null; draft = ""; fromDraft = false; takeAt = System.currentTimeMillis();
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         pebble.setImageResource(R.drawable.ic_stop); pebble.setContentDescription("Stop"); listening.start();
         status.setText(""); refresh(); main.post(tick);
@@ -155,14 +173,14 @@ final class VoiceSamplesPage {
         if (words.isEmpty()) { reference.requestFocus(); status.setText("Type what you said first."); return; }
         if (fromDraft && words.equals(draft)) { status.setText("That’s the draft as it was. Fix it to exactly what you said, or send again to keep it."); fromDraft = false; return; }
         sending = true; status.setText("Sending…"); refresh();
-        float[] samples = take; long at = takeAt; String v = voice, p = place, d = draft; boolean chosen = fromDraft || (!d.isEmpty() && words.equals(d)); int mine = generation;
+        float[] samples = take; long at = takeAt; String v = voice, p = place, d = draft; LastTake.Take o = origin; boolean chosen = fromDraft || (!d.isEmpty() && words.equals(d)); int mine = generation;
         WORKER.execute(() -> {
             String error = null; int n = -1;
             try {
                 org.json.JSONObject body = VoiceSamples.payload(UUID.randomUUID().toString(), at, samples, words, v, p, d, chosen, Vocabulary.entries(a),
-                    Transcribe.switchedOn(a), Cleanup.switchedOn(a), Diagnostics.device(), BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")", android.os.Build.MODEL);
+                    Transcribe.switchedOn(a), Cleanup.switchedOn(a), Diagnostics.device(), BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")", android.os.Build.MODEL, o == null ? null : o.origin());
                 n = api().request("/v1/voice-samples", body).optInt("count", -1);
-                Diagnostics.action("voice_sample_sent", String.format(java.util.Locale.ROOT, "%.1f s, %s, %s", samples.length / (float) Dictation.RATE, v, p));
+                Diagnostics.action("voice_sample_sent", String.format(java.util.Locale.ROOT, "%.1f s, %s, %s%s", samples.length / (float) Dictation.RATE, v, p, o == null ? "" : ", from " + o.surface));
             } catch (Exception e) { error = e.getMessage() == null ? "Couldn’t reach your Mac. Try again." : e.getMessage(); Diagnostics.error("voice_sample_send", e.getClass().getSimpleName()); }
             String failure = error; int total = n;
             main.post(() -> {
@@ -170,8 +188,10 @@ final class VoiceSamplesPage {
                 if (failure != null) { status.setText(failure.startsWith("Use an HTTPS") ? "Pair your Mac in Settings › Mac companion to send samples." : failure); refresh(); return; }
                 int sent = prefs.getInt(PREF_SENT, 0) + 1; prefs.edit().putInt(PREF_SENT, sent).apply();
                 count.setText(VoiceSamples.count(total >= 0 ? total : sent)); Motion.confirm(send);
+                if (o != null) LastTake.drop(a); // Sent: it's on the Mac now, and not offered again.
                 if (mine == generation) clear();
-                status.setText("Sent. Ready for the next one.");
+                status.setText(o != null && onSent != null ? "Sent to your Mac." : "Sent. Ready for the next one.");
+                if (o != null && onSent != null) main.postDelayed(() -> { if (!gone) onSent.run(); }, 900); // Back to what you were doing.
             });
         });
     }
@@ -201,9 +221,11 @@ final class VoiceSamplesPage {
     /** Brings the hint, the draft and the actions in line with the state. */
     private void refresh() {
         boolean recording = recorder != null, have = take != null;
-        if (!recording) { hint.setTypeface(ink.sans); hint.setTextColor(ink.soft); hint.setText(have ? VoiceSamples.clock(take.length) + " recorded. Tap to record again." : "Tap to record"); }
+        if (!recording) { hint.setTypeface(ink.sans); hint.setTextColor(ink.soft); hint.setText(!have ? "Tap to record" : VoiceSamples.clock(take.length) + (origin != null ? " dictated " + where(origin.surface) : " recorded") + ". Tap to record again."); }
         boolean showDraft = have && !draft.isEmpty();
-        if (have && !draft.isEmpty()) draftLine.setText(fromDraft ? "Started from the on-device draft. Fix every word that isn’t what you said." : "On-device draft, not checked: “" + draft + "”");
+        if (have && !draft.isEmpty()) draftLine.setText(fromDraft ? (origin != null ? "Started from what dictation heard." : "Started from the on-device draft.") + " Fix every word that isn’t what you said."
+            : (origin != null ? "Dictation heard, not checked: “" : "On-device draft, not checked: “") + draft + "”");
+        else if (have && origin != null) draftLine.setText("Dictation didn’t catch anything here. Type what you said.");
         else if (!(have && draftLine.getText().toString().startsWith("Getting"))) draftLine.setText("");
         draftLine.setVisibility(draftLine.getText().length() > 0 ? View.VISIBLE : View.GONE);
         useDraft.setVisibility(showDraft && !fromDraft ? View.VISIBLE : View.GONE);
@@ -234,6 +256,10 @@ final class VoiceSamplesPage {
             b.setBackground(on ? ink.shape(ink.accent, 20, false) : ink.pressable(ink.shape(ink.wash, 20, false))); b.setTextColor(on ? ink.onAccent : ink.accent); b.setSelected(on);
             if (on) ink.lift(b, 2); else b.setElevation(0);
         }
+    }
+    /** "on the report page", for the page's lines. */
+    static String where(String surface) {
+        return switch (surface) { case LastTake.REPORT -> "on the report page"; case LastTake.HOME -> "on home"; case LastTake.COMPOSER -> "to the assistant"; default -> "with the dictation pebble"; };
     }
     private static String choice(String value, String[] allowed) { for (String v : allowed) if (v.equals(value)) return v; return allowed[0]; }
     private Api api() throws Exception { return new Api(prefs.getString("url", ""), Secrets.read(a)); }

@@ -30,10 +30,11 @@ final class ReportDialog extends Dialog {
     private final Activity activity; private final Bitmap shot; private final String page; private final Consumer<String> toast; private final Runnable offerDownload;
     private final Ink ink; private boolean expanded = false;
     private LinearLayout root, writing, marking, tray; private FrameLayout body, thumb; private TextView trayTitle, trayNote;
-    private int bars, room, reserve; private android.animation.ValueAnimator morph; private Runnable untrace = () -> {}, dropReserve;
+    private int bars, room, reserve; private android.animation.ValueAnimator morph; private Runnable untrace = () -> {}, untraceTalk = () -> {}, dropReserve;
     private Markup markup; private EditText note; private TextView status; private ImageButton talk; private Dictation.Recorder recorder; private Listen listen; private boolean transcribing; private Runnable tidying; private Motion.Listening rings; private android.animation.ValueAnimator breath;
     private final List<String> dictated = new ArrayList<>(); // Each dictation's final words as they landed, for learned corrections (Corrections).
-    private String dictatedBefore = ""; private boolean keyboardOnce; private final android.window.OnBackInvokedCallback foldBack = this::fold;
+    /** sampleAfter: the stop button was held, so the take opens as a voice sample once its words land. */
+    private String dictatedBefore = ""; private boolean keyboardOnce, sampleAfter; private final android.window.OnBackInvokedCallback foldBack = this::fold;
 
     /** {@code offerDownload} is the assistant's speech-model prompt; MainActivity forwards download progress and the mic permission result. */
     ReportDialog(Activity activity, Bitmap shot, String page, Consumer<String> toast, Runnable offerDownload) {
@@ -101,6 +102,7 @@ final class ReportDialog extends Dialog {
         controls.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1));
         talk = new ImageButton(c); talk.setScaleType(ImageView.ScaleType.CENTER_INSIDE); talk.setPadding(dp(13), dp(13), dp(13), dp(13)); styleTalk(false);
         talk.setOnClickListener(v -> toggleDictation()); Motion.pressable(talk, true);
+        talk.setOnLongClickListener(v -> { if (recorder == null || transcribing) return false; sampleAfter = true; stopDictation(true); return true; }); // Hold stop: stop, and make what you said a voice sample.
         LinearLayout.LayoutParams talkSize = new LinearLayout.LayoutParams(dp(50), dp(50)); talkSize.setMargins(dp(8), 0, dp(10), 0); controls.addView(talk, talkSize);
         Button send = ink.pill("Send", true, () -> {}); send.setMinWidth(dp(84)); send.setMinimumWidth(dp(84)); send.setPadding(dp(18), 0, dp(18), 0);
         controls.addView(send, new LinearLayout.LayoutParams(-2, dp(50))); writing.addView(controls);
@@ -271,7 +273,9 @@ final class ReportDialog extends Dialog {
     }
     private Motion.Listening rings() { if (rings == null) rings = new Motion.Listening(talk, ink.accent, dp(26), dp(14), ink.dp(1.8f)); return rings; }
     private void startDictation(Dictation.Recorder r, Motion.Listening listening) {
-        recorder = r; if (tidying != null) { tidying.run(); tidying = null; }
+        recorder = r; sampleAfter = false; LastTake.drop(activity);
+        untraceTalk.run(); ImageButton b = talk; // check-motion: the stop button's scale and alpha (x1000), pressed, held and released.
+        untraceTalk = Motion.trace(root, new String[]{"talk_scale", "talk_alpha"}, new java.util.function.IntSupplier[]{() -> Math.round(b.getScaleX() * 1000), () -> Math.round(b.getAlpha() * 1000)}); if (tidying != null) { tidying.run(); tidying = null; }
         dictatedBefore = note.getText().toString().trim();
         Keyboard.hide(note);
         note.setEnabled(false); keepScreenOn(true); styleTalk(true); listening.start();
@@ -287,10 +291,14 @@ final class ReportDialog extends Dialog {
         note.setText(text); note.setSelection(note.length()); note.setError(null);
         note.post(() -> { if (note.getLayout() != null) note.scrollTo(0, Math.max(0, note.getLayout().getHeight() + note.getTotalPaddingTop() + note.getTotalPaddingBottom() - note.getHeight())); });
     }
-    private void stopDictation() {
+    /** After the words land and before the sample page opens: long enough to see them arrive. */
+    static final long SAMPLE_BEAT_MS = 450;
+    private void stopDictation() { stopDictation(false); }
+    /** {@code held}: the finger is still on the button, and lifting it springs it back (no snap to full size here). */
+    private void stopDictation(boolean held) {
         Listen l = listen; boolean full = recorder != null && recorder.full(); recorder = null; listen = null; transcribing = true;
-        if (rings != null) rings.stop(); talk.setScaleX(1); talk.setScaleY(1); styleTalk(false); breath = Motion.breathe(talk, 0.4f, 0.75f);
-        status(full ? "Ten minutes is the most at once. Transcribing…" : "Transcribing…");
+        if (rings != null) rings.stop(); if (!held) { talk.setScaleX(1); talk.setScaleY(1); } styleTalk(false); breath = Motion.breathe(talk, 0.4f, 0.75f);
+        status(full ? "Ten minutes is the most at once. Transcribing…" : sampleAfter ? "Transcribing for a voice sample…" : "Transcribing…");
         l.finish(this::insertDictation);
     }
     private void keepScreenOn(boolean on) {
@@ -322,11 +330,13 @@ final class ReportDialog extends Dialog {
         String text = words == null ? before : Listen.join(before, words);
         if (words != null && !words.isBlank()) dictated.add(words.trim());
         if (!text.equals(note.getText().toString())) { showWords(text); if (soft && Motion.on()) { note.setAlpha(0.55f); note.animate().alpha(1f).setDuration(260).start(); } }
+        root.postDelayed(() -> { untraceTalk.run(); untraceTalk = () -> {}; }, 1200);
+        if (sampleAfter) { sampleAfter = false; note.postDelayed(() -> { if (isShowing()) SampleActivity.open(activity, LastTake.REPORT); }, SAMPLE_BEAT_MS); } // The words land, a beat to see them, then the sample page over the report.
     }
     @Override protected void onStop() {
         if (listen != null) { listen.cancel(); listen = null; } recorder = null; transcribing = false; keepScreenOn(false);
         if (tidying != null) { tidying.run(); tidying = null; }
-        if (rings != null) { rings.clear(); rings = null; } Motion.stop(breath); if (morph != null) morph.end(); untrace.run();
+        if (rings != null) { rings.clear(); rings = null; } Motion.stop(breath); if (morph != null) morph.end(); untrace.run(); untraceTalk.run();
         if (dropReserve != null) { root.removeCallbacks(dropReserve); dropReserve = null; }
         Keyboard.cancel(); super.onStop();
     }

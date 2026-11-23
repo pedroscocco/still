@@ -233,9 +233,29 @@ final class Dictation {
             thread.start();
         }
         private void add(short[] chunk, int n, Level level) {
-            audio.add(chunk, n);
+            audio.add(chunk, n); tape(chunk, n);
             double sum = 0; for (int i = 0; i < n; i++) sum += chunk[i] * (double) chunk[i];
             level.level((float) Math.min(1, Math.sqrt(sum / n) / 6000));
+        }
+        /**
+         * The raw recording from its first sample, for a voice sample made from this dictation ({@link LastTake}): the
+         * recorder may {@link #forget} what's been transcribed, so it keeps its own copy of the first
+         * {@link #MAX_SECONDS} (a sample's limit). Null once the recording is longer than that.
+         */
+        float[] tape() {
+            synchronized (tapeLock) {
+                if (tapeLength < 0) return null; float[] out = new float[tapeLength];
+                for (int i = 0; i < out.length; i++) out[i] = tape[i] / 32768f; return out;
+            }
+        }
+        private final Object tapeLock = new Object(); private short[] tape = new short[RATE * 10]; private int tapeLength;
+        private void tape(short[] chunk, int n) {
+            synchronized (tapeLock) {
+                if (tapeLength < 0) return;
+                if (tapeLength + n > RATE * MAX_SECONDS) { tapeLength = -1; tape = null; return; } // Too long for a sample.
+                if (tapeLength + n > tape.length) tape = java.util.Arrays.copyOf(tape, Math.min(RATE * MAX_SECONDS, Math.max(tape.length * 2, tapeLength + n)));
+                System.arraycopy(chunk, 0, tape, tapeLength, n); tapeLength += n;
+            }
         }
         /** Samples recorded so far (16 kHz), including any forgotten. */
         int length() { return audio.length(); }

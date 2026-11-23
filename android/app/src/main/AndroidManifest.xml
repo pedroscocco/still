@@ -55,6 +55,8 @@
         <!-- The block screen over an app opened outside Still (started by the accessibility service). Its own task, never in recents. -->
         <activity android:name=".BlockActivity" android:exported="false" android:taskAffinity="dev.still.launcher.block" android:excludeFromRecents="true" android:launchMode="standard" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Still" />
         <!-- The focus timer's full-screen view; over the block screen it joins that task, so Back returns to it. -->
+        <!-- A dictation just done, as a voice sample: over the report or composer, or (from the pebble) in its own task so Back returns to the other app. -->
+        <activity android:name=".SampleActivity" android:exported="false" android:taskAffinity="dev.still.launcher.sample" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" android:label="Voice sample" />
         <activity android:name=".FocusActivity" android:exported="false" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Focus" />
         <!-- The focus session's end alarm and the notification's Stop. -->
         <receiver android:name=".Focus$Receiver" android:exported="false" />

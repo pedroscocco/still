@@ -57,6 +57,19 @@ test('a sample is stored as its raw WAV and a private sidecar, and listed', asyn
   assert.ok(!events.includes('voice-samples') && !events.includes('Marta'));
 });
 
+test('a sample made from a dictation keeps where it came from; a rehearsed one has no origin', async t => {
+  const { call, dir } = await setup(t);
+  const s = sample({ origin: { surface: 'report', tier: 'device', fallback: 'off', audio: 'raw', at: 1795424100000, extra: 'dropped' } });
+  assert.equal((await call('POST', s)).status, 200);
+  const side = JSON.parse(await readFile(join(dir, s.id + '.json'), 'utf8'));
+  assert.deepEqual(side.origin, { surface: 'report', tier: 'device', fallback: 'off', audio: 'raw', at: 1795424100000 });
+  const plain = sample(); await call('POST', plain);
+  assert.equal(JSON.parse(await readFile(join(dir, plain.id + '.json'), 'utf8')).origin, undefined);
+  for (const bad of [{ surface: 'elsewhere', tier: 'device', audio: 'raw' }, { surface: 'home', tier: 'tape', audio: 'raw' }, { surface: 'home', tier: 'cloud', audio: 'mp3' }, 'report']) {
+    const r = await call('POST', sample({ origin: bad })); assert.equal(r.status, 400); assert.equal(r.body.error, 'Invalid origin.');
+  }
+});
+
 test('samples are refused when invalid, too long or the wrong format', async t => {
   const { call } = await setup(t);
   const bad = [

@@ -160,7 +160,7 @@ final class Motion {
             if (listening) {
                 long gap = level > 0.06f ? (long) (380 - 260 * Math.min(1, level * 1.6f)) : 1500; // A slow breath when you're quiet.
                 if (now - lastRing >= gap) { rings.add(new float[]{now, level > 0.06f ? 0.35f + 0.65f * Math.min(1, level * 1.8f) : 0.4f, level > 0.06f ? 1100 - 450 * Math.min(1, level * 1.6f) : 1300}); lastRing = now; }
-                float s = 1 + 0.06f * Math.min(1, level * 1.5f); pebble.setScaleX(s); pebble.setScaleY(s);
+                if (!pebble.isPressed()) { float s = 1 + 0.06f * Math.min(1, level * 1.5f); pebble.setScaleX(s); pebble.setScaleY(s); } // A finger on it (a tap, or holding stop): the press owns the scale.
             }
             rings.removeIf(r -> now - r[0] > r[2]);
             if (!listening && rings.isEmpty()) { clock.cancel(); clock = null; parent.getOverlay().remove(this); return; }
