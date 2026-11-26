@@ -3,7 +3,6 @@ package dev.still.launcher;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.animation.ValueAnimator;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -407,23 +406,19 @@ final class ShortcutSheet {
     }
     private void refill() { if (grid != null) { grid.removeAllViews(); fill(grid); } }
 
-    /** Holding an app found by name: add it to the shortcuts, or take it off. */
+    /** Holding an app found by name: add it to the shortcuts or take it off, or its App info. */
     private void offer(Actions.App app) {
-        List<Actions.App> apps = host.apps(); boolean has = Shortcuts.contains(activity, app, apps), full = !has && Shortcuts.full(activity, apps);
-        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(app.label())
-            .setMessage(has ? "On your shortcuts." : full ? "Your shortcuts are full (" + Shortcuts.MAX + "). Hold one to remove it first." : "Add it to your shortcuts?")
-            .setNegativeButton("Cancel", null);
-        if (has) b.setPositiveButton("Remove from shortcuts", (d, w) -> { Shortcuts.remove(activity, app, apps); changed(); });
-        else if (!full) b.setPositiveButton("Add to shortcuts", (d, w) -> { if (Shortcuts.add(activity, app, apps)) worker.execute(() -> AppIcons.warm(activity.getApplicationContext(), List.of(app))); changed(); });
-        Ink.show(b, ink);
+        List<Actions.App> apps = host.apps(); boolean had = Shortcuts.contains(activity, app, apps);
+        AppMenu.show(activity, ink, app, AppMenu.shortcutNote(activity, app, apps), "sheet_find", AppMenu.shortcut(activity, app, apps, () -> {
+            if (!had) worker.execute(() -> AppIcons.warm(activity.getApplicationContext(), List.of(app)));
+            changed();
+        }));
     }
-    /** Holding a shortcut: remove it here, or reorder them in Settings › Shortcuts. */
+    /** Holding a shortcut: remove it here, reorder them in Settings › Shortcuts, or its App info. */
     private void manage(Actions.App app) {
-        AlertDialog.Builder b = new AlertDialog.Builder(activity).setTitle(app.label()).setMessage("One of your shortcuts.")
-            .setPositiveButton("Remove", (d, w) -> { Shortcuts.remove(activity, app, host.apps()); changed(); })
-            .setNeutralButton("Reorder", (d, w) -> { closeNow(); host.edit(); })
-            .setNegativeButton("Cancel", null);
-        Ink.show(b, ink);
+        AppMenu.show(activity, ink, app, null, "sheet_shortcut",
+            new AppMenu.Choice("Remove from shortcuts", () -> { Shortcuts.remove(activity, app, host.apps()); changed(); }),
+            new AppMenu.Choice("Reorder shortcuts", () -> { closeNow(); host.edit(); }));
     }
     /** After a change from a dialog: the shortcuts again, as they now are. */
     private void changed() { if (find == null) return; find.setText(""); refill(); showMatches(); }
@@ -461,7 +456,7 @@ final class ShortcutSheet {
         pebble.setOnClickListener(v -> { closeNow(); host.launch(app); });
         pebble.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); manage(app); return true; });
         pebble.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo info) {
-            super.onInitializeAccessibilityNodeInfo(v, info); info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Remove or reorder")); } });
+            super.onInitializeAccessibilityNodeInfo(v, info); info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Options")); } });
         return labelled(pebble, app.label(), quiet ? ink.soft : ink.ink);
     }
 

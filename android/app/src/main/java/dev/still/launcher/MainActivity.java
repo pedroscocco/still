@@ -481,6 +481,7 @@ public class MainActivity extends Activity {
                 suggestions.removeAllViews();
                 for (Actions.App app : AppMatch.match(apps, e.toString(), 3, recentApps)) { // Names only; tapping opens it through the block gate like the app list.
                     String typed = e.toString().trim(); Button row = ink.pill(app.label(), false, () -> { RequestLog.start(spoken.length() > 0 ? RequestLog.COMPOSER_DICTATED : RequestLog.COMPOSER_TYPED, typed, spoken.toString(), null).opened(app.packageName()); launch(app); }); // Logged like an exact-name open, so suggestion taps show up in `inspect requests`. row.setMinHeight(dp(48)); row.setMinimumHeight(dp(48)); row.setSingleLine(true); row.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    row.setOnLongClickListener(v -> { appMenu(app, apps, "composer"); return true; }); // Hold: the same app menu as everywhere.
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48)); lp.topMargin = dp(8); suggestions.addView(row, lp);
                 }
             }
@@ -895,7 +896,7 @@ public class MainActivity extends Activity {
             list.removeAllViews();
             for (Actions.App app : entries) if (app.label().toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))) {
                 TextView row = ink.text(app.label(), 22, ink.ink, ink.casual); row.setMinHeight(dp(56)); row.setGravity(Gravity.CENTER_VERTICAL); row.setOnClickListener(v -> launch(app));
-                row.setOnLongClickListener(v -> { appMenu(app, entries); return true; });
+                row.setOnLongClickListener(v -> { appMenu(app, entries, "apps"); return true; });
                 list.addView(row);
             }
             if (list.getChildCount() == 0) list.addView(text("No matching apps.", 17, ink.soft));
@@ -906,14 +907,10 @@ public class MainActivity extends Activity {
     }
 
     /** Holding an app in the list: add it to (or take it off) the shortcuts, or its Android app info. */
-    private void appMenu(Actions.App app, List<Actions.App> entries) {
-        boolean has = Shortcuts.contains(this, app, entries), full = !has && Shortcuts.full(this, entries);
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(app.label())
-            .setMessage(has ? "On your shortcuts. Swipe up on home to open it." : full ? "Your shortcuts are full (" + Shortcuts.MAX + "). Remove one in Settings › Shortcuts first." : "Add it to the shortcuts you open with a swipe up on home?")
-            .setNegativeButton("App info", (d, w) -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.packageName()))));
-        if (has) b.setPositiveButton("Remove from shortcuts", (d, w) -> { Shortcuts.remove(this, app, entries); toast("Removed from shortcuts."); });
-        else if (!full) b.setPositiveButton("Add to shortcuts", (d, w) -> { Shortcuts.add(this, app, entries); toast("Added to shortcuts."); });
-        Ink.show(b, ink);
+    private void appMenu(Actions.App app, List<Actions.App> entries, String where) {
+        boolean has = Shortcuts.contains(this, app, entries);
+        String note = has ? "On your shortcuts. Swipe up on home to open it." : AppMenu.shortcutNote(this, app, entries);
+        AppMenu.show(this, ink, app, note, where, AppMenu.shortcut(this, app, entries, () -> toast(has ? "Removed from shortcuts." : "Added to shortcuts.")));
     }
 
     // ---- Companion, updates, reports ----

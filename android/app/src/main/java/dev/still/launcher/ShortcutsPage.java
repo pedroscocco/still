@@ -44,7 +44,8 @@ final class ShortcutsPage {
                 row.addView(remove);
                 row.setContentDescription(app.label()); row.setLongClickable(true);
                 chosen.addView(row);
-                Reorder.attach(row, chosen, mine.size(), ink, () -> {}, to -> Shortcuts.move(a, app, to, installed));
+                Reorder.attach(row, chosen, mine.size(), ink, () -> AppMenu.show(a, ink, app, mine.size() > 1 ? "Hold and drag to reorder." : null, "shortcuts_page", // Held without moving: the app menu.
+                    new AppMenu.Choice("Remove from shortcuts", () -> { Shortcuts.remove(a, app, installed); render[0].run(); })), to -> Shortcuts.move(a, app, to, installed));
             }
             boolean isFull = mine.size() >= Shortcuts.MAX;
             full.setVisibility(isFull ? View.VISIBLE : View.GONE); search.setVisibility(isFull ? View.GONE : View.VISIBLE);
