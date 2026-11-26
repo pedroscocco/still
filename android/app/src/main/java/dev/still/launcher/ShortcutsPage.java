@@ -44,7 +44,8 @@ final class ShortcutsPage {
                 row.addView(remove);
                 row.setContentDescription(app.label()); row.setLongClickable(true);
                 chosen.addView(row);
-                Reorder.attach(row, chosen, mine.size(), ink, () -> {}, to -> Shortcuts.move(a, app, to, installed));
+                Reorder.attach(row, chosen, mine.size(), ink, () -> AppMenu.show(a, ink, app, mine.size() > 1 ? "Hold and drag to reorder." : null, "shortcuts_page", // Held without moving: the app menu.
+                    new AppMenu.Choice("Remove from shortcuts", () -> { Shortcuts.remove(a, app, installed); render[0].run(); })), to -> Shortcuts.move(a, app, to, installed));
             }
             boolean isFull = mine.size() >= Shortcuts.MAX;
             full.setVisibility(isFull ? View.VISIBLE : View.GONE); search.setVisibility(isFull ? View.GONE : View.VISIBLE);
@@ -55,6 +56,7 @@ final class ShortcutsPage {
                 TextView row = ink.text(app.label(), 22, ink.ink, ink.casual); row.setMinHeight(ink.dp(56)); row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setContentDescription("Add " + app.label());
                 row.setOnClickListener(v -> { if (Shortcuts.add(a, app, installed)) { Motion.confirm(v); render[0].run(); } });
+                row.setOnLongClickListener(v -> { AppMenu.show(a, ink, app, null, "shortcuts_page_add", AppMenu.shortcut(a, app, installed, render[0])); return true; });
                 others.addView(row);
             }
             if (others.getChildCount() == 0) others.addView(ink.text("No matching apps.", 17, ink.soft, ink.sans));

@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.7-app-info-anywhere",
+      "version": "0.10.7",
+      "date": "2026-11-26",
+      "title": "App info wherever you hold an app",
+      "points": [
+        "Hold an app anywhere in Still, in the shortcuts, Find an app, All apps or Settings › Shortcuts, and the same small menu opens.",
+        "App info is always at the bottom, straight to Android's page for that app.",
+        "Everything you could do before is still there; dragging to reorder in Settings › Shortcuts works as it did."
+      ],
+      "image": "app-info-anywhere.jpg",
+      "reports": ["bc9bb31c-3e2e-42a0-9a0e-607ebbce2eb3"]
+    },
+    {
       "id": "0.10.6-catch-up",
       "version": "0.10.6",
       "date": "2026-11-23",
