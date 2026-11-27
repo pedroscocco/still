@@ -891,10 +891,12 @@ public class MainActivity extends Activity {
         screen("apps"); heading("Apps", this::settings); EditText search = ink.search("Find an app"); root.addView(search);
         root.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(10)));
         ScrollView scroll = new ScrollView(this); LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); scroll.addView(list); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1)); scroller = scroll; root.requestApplyInsets();
-        List<Actions.App> entries = Actions.installed(this);
+        List<Actions.App> entries = Actions.installed(this); List<String> recentApps = AppMatch.recent(this); // Read once per page, not per keystroke.
         java.util.function.Consumer<String> render = filter -> {
             list.removeAllViews();
-            for (Actions.App app : entries) if (app.label().toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))) {
+            AppMatch.Found found = filter.isBlank() ? new AppMatch.Found(entries, false) : AppMatch.find(entries, filter, Integer.MAX_VALUE, recentApps); // Every app, or the best matches first.
+            if (found.close()) list.addView(ShortcutSheet.closeHint(ink));
+            for (Actions.App app : found.apps()) {
                 TextView row = ink.text(app.label(), 22, ink.ink, ink.casual); row.setMinHeight(dp(56)); row.setGravity(Gravity.CENTER_VERTICAL); row.setOnClickListener(v -> launch(app));
                 row.setOnLongClickListener(v -> { appMenu(app, entries, "apps"); return true; });
                 list.addView(row);

@@ -1,7 +1,7 @@
 ---
 # still-gevj
 title: App search forgives small typos
-status: todo
+status: in-progress
 type: feature
 created_at: 2026-11-27T18:28:47Z
 updated_at: 2026-11-27T18:28:47Z

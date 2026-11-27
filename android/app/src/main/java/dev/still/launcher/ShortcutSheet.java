@@ -334,27 +334,28 @@ final class ShortcutSheet {
             }
         });
         find.setOnEditorActionListener((v, action, event) -> {
-            List<Actions.App> found = found(1);
+            List<Actions.App> found = found(1).apps();
             if (!found.isEmpty()) { if (adding) add(found.get(0)); else open(found.get(0), "go"); } return true;
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = ink.dp(14); into.addView(find, lp);
     }
 
     /**
-     * What the field finds: apps matching the text; while adding, only apps that aren't shortcuts yet, and with no
-     * text the ones opened most recently.
+     * What the field finds: apps matching the text (or, failing that, close to it); while adding, only apps that
+     * aren't shortcuts yet, and with no text the ones opened most recently.
      */
-    private List<Actions.App> found(int limit) {
+    private AppMatch.Found found(int limit) {
         String text = find == null ? "" : find.getText().toString(); List<Actions.App> apps = host.apps();
-        if (!adding) return AppMatch.match(apps, text, limit, recent);
+        if (!adding) return AppMatch.find(apps, text, limit, recent);
         List<Actions.App> have = Shortcuts.get(activity, apps), out = new ArrayList<>();
         if (text.isBlank()) {
             for (String pkg : recent) { if (out.size() == limit) break;
                 for (Actions.App a : apps) if (a.packageName().equals(pkg) && !have.contains(a) && !out.contains(a)) { out.add(a); break; } }
-            return out;
+            return new AppMatch.Found(out, false);
         }
-        for (Actions.App a : AppMatch.match(apps, text, limit + have.size(), recent)) if (!have.contains(a) && out.size() < limit) out.add(a);
-        return out;
+        AppMatch.Found all = AppMatch.find(apps, text, limit + have.size(), recent);
+        for (Actions.App a : all.apps()) if (!have.contains(a) && out.size() < limit) out.add(a);
+        return new AppMatch.Found(out, all.close() && !out.isEmpty());
     }
 
     /** While there's text, or while adding: up to {@link #MATCHES} apps by name in place of the shortcuts (blocked ones quieter), or a quiet line. */
@@ -368,7 +369,8 @@ final class ShortcutSheet {
             Button cancel = ink.link("Cancel", this::stopAdding); cancel.setPadding(ink.dp(12), 0, 0, 0); head.addView(cancel, new LinearLayout.LayoutParams(-2, ink.dp(44)));
             matches.addView(head, new LinearLayout.LayoutParams(-1, -2));
         }
-        List<Actions.App> found = found(MATCHES);
+        AppMatch.Found result = found(MATCHES); List<Actions.App> found = result.apps();
+        if (result.close()) matches.addView(closeHint(ink)); // Nothing by that name: say these are near it.
         if (found.isEmpty()) {
             TextView none = ink.text(typing ? "No app by that name." : "Type the name of an app.", 17, ink.soft, ink.sans);
             none.setMinHeight(ink.dp(56)); none.setGravity(Gravity.CENTER_VERTICAL); matches.addView(none); return;
@@ -384,6 +386,10 @@ final class ShortcutSheet {
             else { row.setOnClickListener(v -> open(app, "tap")); row.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); offer(app); return true; }); }
             matches.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
+    }
+    /** The quiet line over close matches, when nothing has the name typed: soft sans 15sp, like "Tap an app to add it". */
+    static TextView closeHint(Ink ink) {
+        TextView hint = ink.text("Close matches", 15, ink.soft, ink.sans); hint.setMinHeight(ink.dp(36)); hint.setGravity(Gravity.CENTER_VERTICAL); return hint;
     }
     private void open(Actions.App app, String how) { Diagnostics.action("shortcuts_find_open", how); closeNow(); host.launch(app); }
 

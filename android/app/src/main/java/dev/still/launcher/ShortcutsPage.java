@@ -7,7 +7,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Settings › Shortcuts: the apps on home's swipe-up sheet ({@link ShortcutSheet}). The chosen ones sit in a wash panel,
@@ -50,9 +49,11 @@ final class ShortcutsPage {
             boolean isFull = mine.size() >= Shortcuts.MAX;
             full.setVisibility(isFull ? View.VISIBLE : View.GONE); search.setVisibility(isFull ? View.GONE : View.VISIBLE);
             others.removeAllViews(); if (isFull) return;
-            String filter = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-            for (Actions.App app : installed) {
-                if (mine.contains(app) || !app.label().toLowerCase(Locale.ROOT).contains(filter)) continue;
+            String filter = search.getText().toString();
+            List<Actions.App> rest = new java.util.ArrayList<>(); for (Actions.App app : installed) if (!mine.contains(app)) rest.add(app);
+            AppMatch.Found found = filter.isBlank() ? new AppMatch.Found(rest, false) : AppMatch.find(rest, filter, Integer.MAX_VALUE, AppMatch.recent(a));
+            if (found.close()) others.addView(ShortcutSheet.closeHint(ink));
+            for (Actions.App app : found.apps()) {
                 TextView row = ink.text(app.label(), 22, ink.ink, ink.casual); row.setMinHeight(ink.dp(56)); row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setContentDescription("Add " + app.label());
                 row.setOnClickListener(v -> { if (Shortcuts.add(a, app, installed)) { Motion.confirm(v); render[0].run(); } });
