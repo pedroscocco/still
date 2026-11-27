@@ -1,6 +1,20 @@
 {
   "entries": [
     {
+      "id": "0.10.8-close-app-matches",
+      "version": "0.10.8",
+      "date": "2026-11-27",
+      "title": "App search forgives a slip",
+      "points": [
+        "Hit a key next to the one you meant, miss a letter, add one or swap two, and Still shows the app you probably meant.",
+        "When nothing has the name you typed, the closest apps appear under a quiet “Close matches”.",
+        "Apps that really start with what you typed always come first, and one or two letters work just as before.",
+        "Works everywhere you find an app: the composer, the shortcut sheet, All apps and Settings › Shortcuts."
+      ],
+      "image": "close-app-matches.jpg",
+      "reports": ["ca5f5ca1-d7db-444a-8bbf-7e34fdd097bb"]
+    },
+    {
       "id": "0.10.7-app-info-anywhere",
       "version": "0.10.7",
       "date": "2026-11-26",
