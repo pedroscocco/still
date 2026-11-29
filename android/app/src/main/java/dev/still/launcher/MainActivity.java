@@ -154,9 +154,13 @@ public class MainActivity extends Activity {
         root.setClipChildren(false); root.setClipToPadding(false); // The pebble's shadow may fall past its row; home has nothing that scrolls.
         root.setContentDescription("Home. Swipe up for shortcuts, long-press for settings."); shortcuts.attach(root);
         TextClock clock = new TextClock(this); clock.setFormat12Hour("h:mm"); clock.setFormat24Hour("HH:mm"); clock.setTextSize(84); clock.setTextColor(ink.ink);
-        clock.setTypeface(ink.mono); clock.setFontFeatureSettings("'tnum'"); clock.setLetterSpacing(-0.03f); clock.setIncludeFontPadding(false); clock.setPadding(0, dp(36), 0, dp(10)); root.addView(clock);
+        clock.setTypeface(ink.mono); clock.setFontFeatureSettings("'tnum'"); clock.setLetterSpacing(-0.03f); clock.setIncludeFontPadding(false);
+        homeTap(clock, "Open Clock", () -> openFromHome("clock", HomeTaps.clock(getPackageManager())));
+        LinearLayout.LayoutParams clockSpot = new LinearLayout.LayoutParams(-2, -2); clockSpot.setMargins(-dp(12), dp(30), -dp(12), dp(4)); root.addView(clock, clockSpot); // Same place as before: 36dp above, 10dp below.
         TextView date = ink.text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, ink.soft, ink.mono); root.addView(date);
-        TextView weather = ink.text("", 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10)); showWeather(weather, Weather.cached(this)); root.addView(weather);
+        TextView weather = ink.text("", 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10));
+        homeTap(weather, "Open Weather", () -> openFromHome("weather", HomeTaps.weather(getPackageManager(), prefs))); weather.setPadding(dp(12), dp(13), dp(12), dp(13));
+        showWeather(weather, Weather.cached(this)); LinearLayout.LayoutParams weatherSpot = new LinearLayout.LayoutParams(-1, -2); weatherSpot.setMargins(-dp(12), -dp(7), -dp(12), -dp(7)); root.addView(weather, weatherSpot); // A 48dp target (7dp more above and below) over the line's old space, so nothing moves at any font size.
         weather.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitWeather(weather));
         TextView habitLine = HabitsPage.homeLine(this, ink, Habits.get(this), this::habits);
         if (habitLine != null) { root.addView(habitLine); watchHabits(() -> HabitsPage.renderHome(habitLine, ink, Habits.get(this))); }
@@ -186,8 +190,29 @@ public class MainActivity extends Activity {
         bottom.addView(homeTalk, talkSpot);
         root.addView(bottom);
     }
+    /**
+     * Home's clock and weather open their apps: a paper ripple reaching 12dp past the gutter (as Catch-up's rows), a
+     * comfortable target, and holding still opens Settings like the rest of home.
+     */
+    private void homeTap(TextView view, String label, Runnable open) {
+        view.setPadding(dp(12), dp(6), dp(12), dp(6)); view.setBackground(ink.pressable(ink.shape(ink.paper, 16, false)));
+        view.setOnClickListener(v -> open.run()); view.setOnLongClickListener(v -> { settings(); return true; });
+        view.setAccessibilityDelegate(new View.AccessibilityDelegate() { @Override public void onInitializeAccessibilityNodeInfo(View v, android.view.accessibility.AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(v, info); if (v.isClickable()) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, label)); } });
+    }
+    /** Opens what a home tap chose through the block gate, as the app list does; nothing to open is a quiet no-op. */
+    private void openFromHome(String what, Intent intent) {
+        if (intent == null) { Diagnostics.action("home_tap", what + ": nothing to open"); return; }
+        ComponentName target = intent.resolveActivity(getPackageManager()); String pkg = target == null ? null : target.getPackageName();
+        blocked(Blocks.gate(this, pkg, () -> {
+            Diagnostics.action("launch_app", pkg + " (home " + what + ")"); if (pkg != null) AppMatch.opened(this, pkg);
+            try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); }
+            catch (Exception e) { Diagnostics.error("launch_app", e); toast("That app is no longer available."); }
+        }));
+    }
     /** The weather line, its doodle and what a screen reader hears; {@link #fitWeather} keeps it to one line if it can. */
     private void showWeather(TextView weather, String line) {
+        boolean shown = !line.isEmpty(); weather.setClickable(shown); weather.setLongClickable(shown); weather.setBackground(shown ? ink.pressable(ink.shape(ink.paper, 16, false)) : null); // Empty: home as before.
         weather.setTag(line); weather.setText(line); weather.setContentDescription(Weather.spoken(line)); weatherIcon(weather, line); fitWeather(weather);
     }
 

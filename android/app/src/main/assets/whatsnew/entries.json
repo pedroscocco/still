@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.10.9-home-clock-weather-taps",
+      "version": "0.10.9",
+      "date": "2026-11-29",
+      "title": "Tap the clock or the weather",
+      "points": [
+        "Tap the clock on home to open your clock app, straight to your alarms.",
+        "Tap the weather line to open your weather app. With none installed, a web forecast for where you are opens instead.",
+        "Blocks and holding home for Settings work just as before."
+      ],
+      "image": "home-clock-weather-taps.jpg",
+      "reports": ["0e34cf65-70b8-4ff7-8610-c0ef8d84f899"]
+    },
+    {
       "id": "0.10.8-close-app-matches",
       "version": "0.10.8",
       "date": "2026-11-27",

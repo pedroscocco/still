@@ -51,7 +51,8 @@ final class Weather {
                 JSONObject now = json.getJSONObject("current"), day = json.getJSONObject("daily");
                 String line = line(now.getDouble("temperature_2m"), now.getInt("weather_code"),
                     day.getJSONArray("temperature_2m_min").getDouble(0), day.getJSONArray("temperature_2m_max").getDouble(0));
-                c.getSharedPreferences("still", 0).edit().putString("weather", line).putLong("weatherAt", System.currentTimeMillis()).apply();
+                c.getSharedPreferences("still", 0).edit().putString("weather", line).putLong("weatherAt", System.currentTimeMillis())
+                    .putFloat("weatherLat", Math.round(at.getLatitude() * 100) / 100f).putFloat("weatherLon", Math.round(at.getLongitude() * 100) / 100f).apply(); // Rounded, for the forecast a tap opens (HomeTaps).
                 done.shown(line);
             } catch (Exception e) { Diagnostics.error("weather", e.getClass().getSimpleName() + ": " + e.getMessage()); }
             finally { busy = false; }
