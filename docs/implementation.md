@@ -86,7 +86,7 @@ The companion stores each sample as `<id>.wav` and a sidecar `<id>.json` (refere
 
 ## Home and weather
 
-`Weather` uses the freshest last-known coarse location (or requests one), rounds it to two decimals, and calls Open-Meteo. The result is cached for 30 minutes and shown for up to three hours. Location is requested once on first launch; Settings can request it later. Greetings come in three variants per part of the day, chosen by day and two-hour block.
+`Weather` uses the freshest last-known coarse location (or requests one), rounds it to two decimals, and calls Open-Meteo. The result is cached for 30 minutes and shown for up to three hours. Location is requested once on first launch; Settings can request it later. Tapping the clock opens the clock app (`AlarmClock.ACTION_SHOW_ALARMS` when one app answers it, else Google Clock, AOSP DeskClock or Samsung Clock); tapping the weather line opens a weather app (Pixel Weather first, then other common ones), or with none installed Yr's web forecast for the weather's place (stored rounded to two decimals with the line), or nothing. Both go through the block gate like any launch and count toward recent apps (`HomeTaps`); an empty weather line isn't tappable, and holding either opens Settings like the rest of home. Greetings come in three variants per part of the day, chosen by day and two-hour block.
 
 ## Shortcuts
 

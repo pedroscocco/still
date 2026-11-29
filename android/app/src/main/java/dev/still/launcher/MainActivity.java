@@ -159,8 +159,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams clockSpot = new LinearLayout.LayoutParams(-2, -2); clockSpot.setMargins(-dp(12), dp(30), -dp(12), dp(4)); root.addView(clock, clockSpot); // Same place as before: 36dp above, 10dp below.
         TextView date = ink.text(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(new Date()), 16, ink.soft, ink.mono); root.addView(date);
         TextView weather = ink.text("", 16, ink.soft, ink.mono); weather.setCompoundDrawablePadding(dp(10));
-        homeTap(weather, "Open Weather", () -> openFromHome("weather", HomeTaps.weather(getPackageManager(), prefs))); weather.setMinHeight(dp(48)); weather.setGravity(Gravity.CENTER_VERTICAL);
-        showWeather(weather, Weather.cached(this)); LinearLayout.LayoutParams weatherSpot = new LinearLayout.LayoutParams(-1, -2); weatherSpot.setMargins(-dp(12), -dp(7), -dp(12), -dp(7)); root.addView(weather, weatherSpot); // A 48dp target over the line's old space, so nothing below moves.
+        homeTap(weather, "Open Weather", () -> openFromHome("weather", HomeTaps.weather(getPackageManager(), prefs))); weather.setPadding(dp(12), dp(13), dp(12), dp(13));
+        showWeather(weather, Weather.cached(this)); LinearLayout.LayoutParams weatherSpot = new LinearLayout.LayoutParams(-1, -2); weatherSpot.setMargins(-dp(12), -dp(7), -dp(12), -dp(7)); root.addView(weather, weatherSpot); // A 48dp target (7dp more above and below) over the line's old space, so nothing moves at any font size.
         weather.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitWeather(weather));
         TextView habitLine = HabitsPage.homeLine(this, ink, Habits.get(this), this::habits);
         if (habitLine != null) { root.addView(habitLine); watchHabits(() -> HabitsPage.renderHome(habitLine, ink, Habits.get(this))); }
