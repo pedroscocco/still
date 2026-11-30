@@ -30,6 +30,7 @@ import java.util.Set;
 final class UsageBlocksWatch {
     static final long POLL_MS = 500, IDLE_MS = 10_000, RECHECK_MS = 2_000, DEBOUNCE_MS = 1_500, LOOK_BACK_MS = 10 * 60_000;
     private static final String TAG = "StillUsageBlocks";
+    @android.annotation.SuppressLint("StaticFieldLeak") // Holds only the application context.
     private static UsageBlocksWatch running;
 
     static synchronized void start(Context c) { if (running == null) running = new UsageBlocksWatch(c.getApplicationContext()); }
