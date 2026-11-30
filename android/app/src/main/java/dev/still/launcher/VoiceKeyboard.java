@@ -52,6 +52,8 @@ public final class VoiceKeyboard extends InputMethodService {
     /** Debug builds only: if this file is in the app's files directory, it plays in as the microphone (tests). */
     static final String DEBUG_WAV = "voice-keyboard.wav";
     private static final long RELEASE_AFTER_MS = 90_000, SAMPLE_BEAT_MS = 450, NOTE_MS = 2600;
+    /** The panel's height above the navigation bar. */
+    private static final int PANEL_DP = 248;
     /** True while the keyboard is recording, so the dictation pebble doesn't open the microphone a second time. */
     static volatile boolean listening;
     /** True while the panel is on screen: the dictation pebble stays away (it would sit on top of it). */
@@ -159,8 +161,9 @@ public final class VoiceKeyboard extends InputMethodService {
     @Override public View onCreateInputView() {
         untrace.run(); ink = new Ink(this); // Built afresh on a theme change: the panel follows Still's Light, Dark or System.
         root = new FrameLayout(this); root.setBackgroundColor(ink.paper); root.setClipChildren(false); root.setClipToPadding(false);
-        root.setMinimumHeight(ink.dp(248)); // Fixed: the app above never shifts as words come and go.
-        root.setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.navigationBars()).bottom); return insets; });
+        root.setMinimumHeight(ink.dp(PANEL_DP)); // Fixed: the app above never shifts as words come and go.
+        root.setOnApplyWindowInsetsListener((v, insets) -> { // The navigation bar (and its keyboard switcher) sits under the panel, not in it.
+            int bottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom; v.setPadding(0, 0, 0, bottom); v.setMinimumHeight(ink.dp(PANEL_DP) + bottom); return insets; });
 
         LinearLayout top = new LinearLayout(this); top.setOrientation(LinearLayout.VERTICAL); top.setGravity(Gravity.CENTER_HORIZONTAL);
         words = ink.text("", 20, ink.soft, ink.casual); words.setGravity(Gravity.CENTER); words.setMaxLines(2); words.setMinLines(2); words.setLineSpacing(0, 1.05f);
