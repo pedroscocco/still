@@ -51,7 +51,7 @@ public class VoiceKeyboardTest {
         assertEquals("Search", VoiceKeyboard.actionLabel(TEXT, EditorInfo.IME_ACTION_SEARCH, null));
         assertEquals("Send", VoiceKeyboard.actionLabel(TEXT, EditorInfo.IME_ACTION_SEND, null));
         assertEquals("Post", VoiceKeyboard.actionLabel(TEXT, EditorInfo.IME_ACTION_DONE, "Post"));
-        assertEquals("New line", VoiceKeyboard.actionLabel(TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, EditorInfo.IME_ACTION_SEND, null));
+        assertNull(VoiceKeyboard.actionLabel(TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, EditorInfo.IME_ACTION_SEND, null));
         assertNull(VoiceKeyboard.actionLabel(TEXT, EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_ENTER_ACTION, null));
         assertNull(VoiceKeyboard.actionLabel(TEXT, EditorInfo.IME_ACTION_UNSPECIFIED, null));
         assertNull(VoiceKeyboard.actionLabel(TEXT, EditorInfo.IME_ACTION_NONE, null));

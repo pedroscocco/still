@@ -98,9 +98,12 @@ public final class VoiceKeyboard extends InputMethodService {
         };
     }
 
-    /** The field's Enter: its action ("Search", "Go", "Send"…), "New line" in a box of several lines, or null. Pure, for tests. */
+    /**
+     * The field's Enter: its action ("Search", "Go", "Send"…), or null. None in a box of several lines (a chat box has its
+     * own send button, and a new line is rarely what you mean after speaking): T brings the full keyboard for that. Pure, for tests.
+     */
     static String actionLabel(int inputType, int imeOptions, CharSequence custom) {
-        if ((inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT && (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) return "New line";
+        if ((inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT && (inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) return null;
         if ((imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return null;
         if (custom != null && custom.length() > 0) return custom.toString();
         return switch (imeOptions & EditorInfo.IME_MASK_ACTION) {
@@ -156,19 +159,19 @@ public final class VoiceKeyboard extends InputMethodService {
     @Override public View onCreateInputView() {
         untrace.run(); ink = new Ink(this); // Built afresh on a theme change: the panel follows Still's Light, Dark or System.
         root = new FrameLayout(this); root.setBackgroundColor(ink.paper); root.setClipChildren(false); root.setClipToPadding(false);
-        root.setMinimumHeight(ink.dp(216));
+        root.setMinimumHeight(ink.dp(248)); // Fixed: the app above never shifts as words come and go.
         root.setOnApplyWindowInsetsListener((v, insets) -> { v.setPadding(0, 0, 0, insets.getInsets(WindowInsets.Type.navigationBars()).bottom); return insets; });
 
         LinearLayout top = new LinearLayout(this); top.setOrientation(LinearLayout.VERTICAL); top.setGravity(Gravity.CENTER_HORIZONTAL);
-        words = ink.text("", 22, ink.soft, ink.casual); words.setGravity(Gravity.CENTER); words.setMaxLines(2); words.setMinLines(2); words.setLineSpacing(0, 1.05f);
+        words = ink.text("", 20, ink.soft, ink.casual); words.setGravity(Gravity.CENTER); words.setMaxLines(2); words.setMinLines(2); words.setLineSpacing(0, 1.05f);
         words.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); // "Listening", "Transcribing", what went wrong; never the words themselves (they're in the field).
         status = ink.text("", 14, ink.soft, ink.sans); status.setGravity(Gravity.CENTER); status.setSingleLine(true);
         top.addView(words, new LinearLayout.LayoutParams(-1, -2)); top.addView(status, new LinearLayout.LayoutParams(-1, -2));
-        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP); topLp.setMargins(ink.dp(64), ink.dp(12), ink.dp(64), 0);
+        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP); topLp.setMargins(ink.dp(32), ink.dp(36), ink.dp(32), 0); // Under the action link's row.
         root.addView(top, topLp);
 
         action = ink.link("", this::editorAction); action.setPadding(ink.dp(12), 0, ink.dp(12), 0); action.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END); actionLp.setMargins(0, ink.dp(6), ink.dp(8), 0);
+        FrameLayout.LayoutParams actionLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END); actionLp.setMargins(0, 0, ink.dp(12), 0);
         root.addView(action, actionLp);
 
         talk = ink.pebble(R.drawable.ic_wave, "Talk", true, this::talkPressed); int p = ink.dp(23); talk.setPadding(p, p, p, p);
@@ -361,11 +364,10 @@ public final class VoiceKeyboard extends InputMethodService {
         if (delete == null || !delete.isPressed() || state != State.IDLE) return;
         sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL); handler.postDelayed(this, 60);
     } };
-    /** The field's Enter: its own action (Search, Go, Send…), or a new line in a box of several lines. */
+    /** The field's Enter: its own action (Search, Go, Send…). */
     private void editorAction() {
         if (state != State.IDLE) return;
         EditorInfo info = getCurrentInputEditorInfo(); InputConnection ic = getCurrentInputConnection(); if (info == null || ic == null) return;
-        if ((info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) { ic.commitText("\n", 1); return; }
         int id = info.actionId != 0 ? info.actionId : info.imeOptions & EditorInfo.IME_MASK_ACTION;
         if (!ic.performEditorAction(id)) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER);
     }
