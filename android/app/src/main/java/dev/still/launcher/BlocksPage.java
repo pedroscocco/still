@@ -31,8 +31,10 @@ final class BlocksPage {
         Runnable[] outsideRender = new Runnable[1];
         outsideRender[0] = () -> {
             outside.removeAllViews(); boolean on = DictateService.enabled(a);
-            outside.setVisibility(blocks.all().isEmpty() ? View.GONE : View.VISIBLE);
+            Experiment.BlocksOutside other = Experiments.hook(a, Experiment.BlocksOutside.class); boolean caught = other != null && other.catchesOutside(a); // Experiments hook: caught without the accessibility switch.
+            outside.setVisibility(blocks.all().isEmpty() || (caught && !on) ? View.GONE : View.VISIBLE);
             if (on) { AccessibilityDisclosure.bankNote(a, ink, outside, outsideRender[0]); return; }
+            if (caught) return;
             outside.addView(ink.text("Opened from a notification or recents, they aren’t caught.", 15, ink.soft, ink.sans));
             outside.addView(ink.link("Catch them everywhere", () -> DictateService.turnOnForBlocks(a)));
         };

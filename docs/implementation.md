@@ -279,6 +279,8 @@ Settings › Experiments lists ideas being tried out, each behind one switch wit
 - `Experiment.Answers` (another assistant answers instead of ChatGPT; text only): `MainActivity.ask` (who answers), `sendFromHome` (no ChatGPT sign-in needed), the composer hint ("Ask Hermes, or open something") and `answerScreen` (a quiet label, **Reply** instead of **Continue in ChatGPT**, and **Done** ending the conversation).
 - `Experiment.HomeLine` (a line of its own on home, under the habit lines): `MainActivity.home`. The line keeps itself current while home is in view.
 - `Experiment.Pages` (pages of its own inside Still, under a heading with Back, arriving like any deeper page): `MainActivity.experimentPage`. `""` is the main page and `"settings"` its settings page, which opens when the switch is turned on; `rows` adds links under its switch. The host opens apps through `Blocks.gate`, as `launch` does.
+- `Experiment.Background` (work of its own in Still's process): `StillApp.onCreate` starts it whenever the process starts.
+- `Experiment.BlocksOutside` (catches blocked apps opened outside Still without the accessibility service): `BlocksPage.list` hides the "aren't caught" line while it does.
 - `Experiment.on` / `off` run when the switch changes.
 - Companion: `server.mjs` hands `/v1/experiments/<id>/…` to the module with that id, after the pairing check. Unknown ids are 404.
 
@@ -303,6 +305,10 @@ The companion talks to Hermes's API server (`/v1/chat/completions`, `stream: tru
 3. `node scripts/setup-hermes.mjs --check` should say Hermes accepts the key. Restart the companion only if this branch's companion code isn't running yet.
 
 `scripts/fake-hermes.mjs` stands in for Hermes in `backend/test/hermes.test.mjs` and on the emulator (`node scripts/fake-hermes.mjs <port> <key>`; "tool", "approve", "fail" and "slow" in a message exercise those paths).
+
+### Blocks without accessibility
+
+`UsageBlocksExperiment` and `UsageBlocksWatch` (spike: [notes/2026-11-30-blocks-without-accessibility.md](notes/2026-11-30-blocks-without-accessibility.md)). When it's on, blocked apps opened from a notification, recents or anywhere else are covered without the accessibility service. While the screen is on and some block holds an app, a thread in Still's process polls `UsageStatsManager.queryEvents` every 500 ms for `ACTIVITY_RESUMED`. The newest one is the app in front. It decides with `BlockWatch.decide` and covers with the same `BlockActivity` intent. While a blocked app stays in front, it asks again every 2 s, which covers a timed unlock ending, hours starting, the day changing and a call ending. Starting the activity from the background is allowed because Still is the default home (`BAL_ALLOW_ALLOWLISTED_COMPONENT`). When Still isn't home, Android refuses it, so release builds don't try. It needs usage access and Still as home, and its panel offers both. While Still's accessibility service is on, it covers nothing and leaves that to `BlockWatch`. Websites still need the accessibility service. The "A minute left." toast isn't built. Diagnostics: `exp_usageblocks_watch start|stop` and `exp_usageblocks_cover <pkg> opened|recheck <ms>` (ms from the resume event to the cover). Debug builds read `experiment_usageblocks_poll_ms` to try other intervals.
 
 ### Catch-up
 

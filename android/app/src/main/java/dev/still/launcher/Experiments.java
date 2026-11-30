@@ -15,7 +15,8 @@ final class Experiments {
     /** One line per experiment. Removing an experiment is deleting its line here and its own files. */
     private static final List<Experiment> ALL = List.of(
         new HermesExperiment(),
-        new CatchupExperiment()
+        new CatchupExperiment(),
+        new UsageBlocksExperiment()
     );
 
     static List<Experiment> all() { return ALL; }

@@ -14,6 +14,19 @@
       "reports": []
     },
     {
+      "id": "0.11.0-blocks-without-accessibility",
+      "version": "0.11.0",
+      "date": "2026-11-30",
+      "title": "Blocks without the accessibility switch",
+      "points": [
+        "A new experiment in Settings › Experiments catches blocked apps opened from notifications or recents without Still’s accessibility switch.",
+        "Some bank apps refuse to run while that switch is on. With this experiment, you can leave the switch off.",
+        "It needs Still as your home screen and usage access. Blocked websites still need the switch."
+      ],
+      "image": "blocks-without-accessibility.jpg",
+      "reports": []
+    },
+    {
       "id": "0.10.9-home-clock-weather-taps",
       "version": "0.10.9",
       "date": "2026-11-29",
