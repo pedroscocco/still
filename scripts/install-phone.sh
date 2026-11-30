@@ -7,6 +7,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ADB="${ADB:-$HOME/Library/Android/sdk/platform-tools/adb}"
 APK="$ROOT/.local/releases/still.apk"
+# Pedro can pause phone installs (e.g. while a banking app objects to Still): touch .local/no-phone-install.
+[ -f "$ROOT/.local/no-phone-install" ] && { echo "Phone installs are paused (.local/no-phone-install); not installing."; exit 0; }
 ADDR="${PHONE_ADB:-$(cat "$ROOT/.local/phone-adb" 2>/dev/null)}"
 [ -n "$ADDR" ] || { echo "No phone address in .local/phone-adb; the phone will update itself."; exit 0; }
 [ -f "$APK" ] || { echo "No release at $APK; run scripts/release.py first." >&2; exit 1; }
