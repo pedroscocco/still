@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.11.0-accessibility-disclosure-banks",
+      "version": "0.11.0",
+      "date": "2026-11-30",
+      "title": "Bank apps and Still’s switch",
+      "points": [
+        "Before Still sends you to turn on its accessibility switch, it says plainly what the switch does and never does. No thanks changes nothing.",
+        "Some bank apps, like Nubank, refuse to open while the switch is on. Still now says so wherever it shows the switch as on.",
+        "Switch it off with one tap in Settings › Dictation or Blocked apps, or jump to Android’s accessibility settings."
+      ],
+      "image": "bank-apps-switch.jpg",
+      "reports": []
+    },
+    {
       "id": "0.10.9-home-clock-weather-taps",
       "version": "0.10.9",
       "date": "2026-11-29",

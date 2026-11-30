@@ -25,17 +25,19 @@ final class BlocksPage {
     static Habits.Listener list(Activity a, Ink ink, LinearLayout root, Blocks blocks, Habits habits, List<Actions.App> installed, Consumer<Block> edit, Runnable addHabit) {
         TextView intro = ink.text("Apps and websites that wait until today’s habits are done.", 16, ink.soft, ink.sans);
         intro.setPadding(0, 0, 0, ink.dp(14)); root.addView(intro);
-        // Opened from a notification, recents or anywhere else, a blocked app is covered only while the accessibility service is on.
+        // Opened from a notification, recents or anywhere else, a blocked app is covered only while the accessibility service
+        // is on. Off, one line says so and offers to catch them; on, one quiet line warns about bank apps (AccessibilityDisclosure).
         LinearLayout outside = new LinearLayout(a); outside.setOrientation(LinearLayout.VERTICAL); outside.setPadding(0, 0, 0, ink.dp(10)); root.addView(outside);
-        Runnable outsideRender = () -> {
+        Runnable[] outsideRender = new Runnable[1];
+        outsideRender[0] = () -> {
             outside.removeAllViews(); boolean on = DictateService.enabled(a);
-            outside.setVisibility(on || blocks.all().isEmpty() ? View.GONE : View.VISIBLE);
-            if (on) return;
+            outside.setVisibility(blocks.all().isEmpty() ? View.GONE : View.VISIBLE);
+            if (on) { AccessibilityDisclosure.bankNote(a, ink, outside, outsideRender[0]); return; }
             outside.addView(ink.text("Opened from a notification or recents, they aren’t caught.", 15, ink.soft, ink.sans));
             outside.addView(ink.link("Catch them everywhere", () -> DictateService.turnOnForBlocks(a)));
         };
-        outsideRender.run();
-        outside.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> { if (focused && outside.isAttachedToWindow()) outsideRender.run(); }); // Back from Android's settings.
+        outsideRender[0].run();
+        outside.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> { if (focused && outside.isAttachedToWindow()) outsideRender[0].run(); }); // Back from Android's settings.
         ScrollView scroll = new ScrollView(a); LinearLayout rows = new LinearLayout(a); rows.setOrientation(LinearLayout.VERTICAL); rows.setClipChildren(false); rows.setClipToPadding(false);
         scroll.addView(rows); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         Map<String, String> names = names(a, installed);
