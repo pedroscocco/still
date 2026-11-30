@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.11.0-voice-keyboard",
+      "version": "0.11.0",
+      "date": "2026-11-30",
+      "title": "A voice keyboard for any app",
+      "points": [
+        "Switch to Still voice while you type anywhere, tap the wave and speak: your words appear as you talk and go in where you’re typing.",
+        "It needs no accessibility permission, so banking apps like Nubank don’t object to it. Turn it on in Settings › Dictation › Voice keyboard.",
+        "T brings your own keyboard back. It never listens in password boxes, and holding stop saves that dictation as a voice sample.",
+        "The wave at the edge of the screen is still there if you prefer it."
+      ],
+      "image": "voice-keyboard.jpg"
+    },
+    {
       "id": "0.10.9-home-clock-weather-taps",
       "version": "0.10.9",
       "date": "2026-11-29",

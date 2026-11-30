@@ -159,11 +159,14 @@ public final class VoiceKeyboard extends InputMethodService {
     // ---- The panel ----
 
     @Override public View onCreateInputView() {
+        if (state != State.IDLE) { clearComposing(); drop("rebuilt"); } // A theme change mid-dictation: let it go rather than keep a recording the new panel doesn't show.
         untrace.run(); ink = new Ink(this); // Built afresh on a theme change: the panel follows Still's Light, Dark or System.
-        root = new FrameLayout(this); root.setBackgroundColor(ink.paper); root.setClipChildren(false); root.setClipToPadding(false);
+        fading = false; root = new FrameLayout(this); root.setBackgroundColor(ink.paper); root.setClipChildren(false); root.setClipToPadding(false);
         root.setMinimumHeight(ink.dp(PANEL_DP)); // Fixed: the app above never shifts as words come and go.
         root.setOnApplyWindowInsetsListener((v, insets) -> { // The navigation bar (and its keyboard switcher) sits under the panel, not in it.
             int bottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom; v.setPadding(0, 0, 0, bottom); v.setMinimumHeight(ink.dp(PANEL_DP) + bottom); return insets; });
+
+        View edge = new View(this); edge.setBackgroundColor(ink.rule); root.addView(edge, new FrameLayout.LayoutParams(-1, Math.max(1, ink.dp(1)), Gravity.TOP)); // A hairline where the panel meets the app (over Still's own paper it would otherwise blend in).
 
         LinearLayout top = new LinearLayout(this); top.setOrientation(LinearLayout.VERTICAL); top.setGravity(Gravity.CENTER_HORIZONTAL);
         words = ink.text("", 20, ink.soft, ink.casual); words.setGravity(Gravity.CENTER); words.setMaxLines(2); words.setMinLines(2); words.setLineSpacing(0, 1.05f);
@@ -217,18 +220,27 @@ public final class VoiceKeyboard extends InputMethodService {
     /** The words' line changes softly: a quick fade out, the new text, a settle in (at once with Remove animations). */
     private void show(String text, int color) {
         if (inking != null) { inking.cancel(); inking = null; } shownWords = "";
-        if (text.contentEquals(words.getText()) && words.getCurrentTextColor() == color) return;
-        if (!Motion.on() || !words.isAttachedToWindow()) { words.setText(text); words.setTextColor(color); words.setAlpha(1); return; }
+        landing = text; landingColor = color; // A change mid-fade only changes what lands: one fade, never two in a row.
+        if (fading) return;
+        if (text.contentEquals(words.getText()) && words.getCurrentTextColor() == color && words.getAlpha() == 1) return;
+        if (!Motion.on() || !words.isAttachedToWindow()) { words.animate().cancel(); words.setText(text); words.setTextColor(color); words.setAlpha(1); return; }
         TextView view = words; view.animate().cancel();
-        view.animate().alpha(0).setDuration(120).setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f)).withEndAction(() -> {
-            view.setText(text); view.setTextColor(color); view.animate().alpha(1).setDuration(240).setInterpolator(Motion.SETTLE).start();
-        }).start();
+        if (view.getAlpha() < 1) { land(view); return; } // Already fading in: the new words take over and settle from here.
+        fading = true;
+        view.animate().alpha(0).setDuration(120).setInterpolator(new android.view.animation.AccelerateInterpolator(1.5f)).withEndAction(() -> { fading = false; if (view == words) land(view); }).start();
+    }
+    private String landing = ""; private int landingColor; private boolean fading;
+    private void land(TextView view) {
+        view.setText(landing); view.setTextColor(landingColor); view.animate().alpha(1).setDuration(240).setInterpolator(Motion.SETTLE).start();
     }
 
     /** The live words in the panel: the newest ink in, as on home. */
     private void heardWords(String text) {
         String shown = tail(text), old = shownWords;
-        if (old.isEmpty()) { words.animate().cancel(); words.setAlpha(1); words.setTextColor(ink.ink); }
+        if (old.isEmpty()) { // First words: "Listening…" may still be fading; they settle in from wherever it is, never snap.
+            words.animate().cancel(); fading = false; words.setTextColor(ink.ink);
+            if (Motion.on() && words.getAlpha() < 1) words.animate().alpha(1).setDuration(240).setInterpolator(Motion.SETTLE).start(); else words.setAlpha(1);
+        }
         shownWords = shown;
         int same = 0; while (same < old.length() && same < shown.length() && old.charAt(same) == shown.charAt(same)) same++;
         if (!Motion.on() || same >= shown.length()) { words.setText(shown); words.setTextColor(ink.ink); return; }
@@ -240,12 +252,15 @@ public final class VoiceKeyboard extends InputMethodService {
     }
 
     /** A pebble's mark changes in place: a quick dip, the new mark, back up (as on home). */
-    private void swap(ImageButton b, int icon, boolean filled, String description) {
+    private void swap(ImageButton b, int icon, boolean filled, String description) { swap(b, icon, filled, description, null); }
+    /** {@code then} runs once the pebble is back at rest (the listening pulse starts there, so two things never drive its scale at once). */
+    private void swap(ImageButton b, int icon, boolean filled, String description, Runnable then) {
         b.setContentDescription(description);
         Runnable change = () -> { b.setImageResource(icon); ink.paintPebble(b, filled); };
         b.animate().cancel();
-        if (!Motion.on()) { change.run(); b.setScaleX(1); b.setScaleY(1); return; }
-        b.animate().scaleX(0.86f).scaleY(0.86f).setDuration(110).setInterpolator(Motion.GIVE).withEndAction(() -> { change.run(); b.animate().scaleX(1).scaleY(1).setDuration(320).setInterpolator(Motion.SPRING).start(); }).start();
+        if (!Motion.on()) { change.run(); b.setScaleX(1); b.setScaleY(1); if (then != null) then.run(); return; }
+        b.animate().scaleX(0.86f).scaleY(0.86f).setDuration(110).setInterpolator(Motion.GIVE).withEndAction(() -> { change.run();
+            b.animate().scaleX(1).scaleY(1).setDuration(320).setInterpolator(Motion.SPRING).withEndAction(then).start(); }).start();
     }
     private void breathe(String text) {
         if (breath != null && text != null) { status.setText(text); return; } // "Transcribing…" becomes "Tidying up…" in the same breath: one wait.
@@ -280,8 +295,9 @@ public final class VoiceKeyboard extends InputMethodService {
             public void words(String text) { if (state == State.LISTENING && session == mine) heard(text); }
             public void full() { if (state == State.LISTENING && session == mine) stop(); } // Two minutes: as if you'd tapped stop.
         });
-        rings = r; r.start();
-        swap(talk, R.drawable.ic_stop, true, "Stop and put the words in"); swap(delete, R.drawable.ic_close, false, "Throw this away");
+        rings = r;
+        swap(talk, R.drawable.ic_stop, true, "Stop and put the words in", () -> { if (rings == r && state == State.LISTENING) r.start(); }); // The rings spread once stop has settled.
+        swap(delete, R.drawable.ic_close, false, "Throw this away");
         action.setVisibility(View.GONE); status.setText("");
         show(Dictation.loaded() ? "Listening…" : "Getting ready…", ink.soft);
         watchCalls();
