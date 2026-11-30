@@ -59,6 +59,8 @@ public final class DictateService extends AccessibilityService {
     static final String DEBUG_WAV = "dictate-anywhere.wav";
     /** The one overlay in this process. A new connection removes any left by an earlier one, so there's never a second pebble. */
     private static WeakReference<View> live = new WeakReference<>(null);
+    /** The connected service, so Still can switch it off from its own settings (disableSelf; see AccessibilityDisclosure). */
+    private static WeakReference<DictateService> connected = new WeakReference<>(null);
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -75,7 +77,7 @@ public final class DictateService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         windows = getSystemService(WindowManager.class); prefs = getSharedPreferences("still", 0);
         restyle(); prefs.registerOnSharedPreferenceChangeListener(themeWatch);
-        removeStray();
+        removeStray(); connected = new WeakReference<>(this);
         // Someone who had the service on before blocks existed has no pebble choice stored: record "on" now, so later
         // reading the switch (Catch them everywhere) can't mistake them for a blocks-only setup. Blocks-only writes false first.
         choosePebbleOnConnect(prefs);
@@ -97,6 +99,7 @@ public final class DictateService extends AccessibilityService {
     @Override public void onDestroy() { teardown(); worker.shutdown(); super.onDestroy(); }
     @Override public void onInterrupt() {}
     private void teardown() {
+        if (connected.get() == this) connected = new WeakReference<>(null);
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(themeWatch);
         if (blockWatch != null) { blockWatch.stop(); blockWatch = null; }
         handler.removeCallbacksAndMessages(null); if (cancelTidy != null) { cancelTidy.run(); cancelTidy = null; } if (cancelTranscribe != null) { cancelTranscribe.run(); cancelTranscribe = null; }
@@ -481,8 +484,16 @@ public final class DictateService extends AccessibilityService {
     static void turnOnForBlocks(Activity activity) {
         SharedPreferences p = activity.getSharedPreferences("still", 0);
         // Android's own switch, not the bound list: a service that's on but not bound yet (just upgraded, or after a crash) still counts.
-        if (!switchedOn(activity) && !p.contains("dictatePebble")) setPebble(activity, false);
-        Diagnostics.action("block_watch_enable", ""); openSettings(activity);
+        // Only on Agree: No thanks changes nothing.
+        AccessibilityDisclosure.openSettings(activity, () -> {
+            if (!switchedOn(activity) && !p.contains("dictatePebble")) setPebble(activity, false);
+            Diagnostics.action("block_watch_enable", "");
+        });
+    }
+    /** Switches Android's switch for this service off from inside Still. False if the service isn't connected to do it. */
+    static boolean turnOffSelf() {
+        DictateService s = connected.get(); if (s == null) return false;
+        s.disableSelf(); return true;
     }
 
     /** Whether Android's accessibility switch for this service is on (Settings.Secure), bound or not. */
@@ -521,9 +532,9 @@ public final class DictateService extends AccessibilityService {
             if (!mic) rows.addView(ink.link("Allow the microphone", () -> activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7)));
             boolean blocking = !Blocks.get(activity).all().isEmpty();
             if (on && blocking) rows.addView(ink.link("Turn off", () -> { setPebble(activity, false); again[0].run(); })); // Android's switch stays on for blocked apps.
-            else if (on) rows.addView(ink.link("Turn off in Android settings", () -> openSettings(activity)));
-            else if (service) rows.addView(ink.link("Turn on", () -> { setPebble(activity, true); again[0].run(); })); // Already on for blocked apps.
-            else rows.addView(ink.link("Turn on in Android settings", () -> { setPebble(activity, true); openSettings(activity); }));
+            else if (service && !on) rows.addView(ink.link("Turn on", () -> { setPebble(activity, true); again[0].run(); })); // Already on for blocked apps.
+            else if (!service) rows.addView(ink.link("Turn on in Android settings", () -> AccessibilityDisclosure.openSettings(activity, () -> setPebble(activity, true)))); // The disclosure first; the pebble only on Agree.
+            if (service) AccessibilityDisclosure.bankNote(activity, ink, rows, again[0]); // Also the way to switch it off altogether.
             if (!service) {
                 rows.addView(ink.text("If Android says it’s a restricted setting: open App info, tap the three-dot menu, choose Allow restricted settings, then turn it on again.", 14, ink.soft, ink.sans));
                 rows.addView(ink.link("Open App info", () -> activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.getPackageName())))));
@@ -533,8 +544,11 @@ public final class DictateService extends AccessibilityService {
         // Coming back from Android's settings refreshes the state in place.
         panel.getViewTreeObserver().addOnWindowFocusChangeListener(focused -> { if (focused && panel.isAttachedToWindow()) refresh.run(); });
     }
-    /** Accessibility settings, scrolled to and highlighting Still's entry (the details page itself is a system-only action). */
-    static void openSettings(Activity activity) {
+    /**
+     * Accessibility settings, scrolled to and highlighting Still's entry (the details page itself is a system-only action).
+     * Never call this to turn the switch on: go through {@link AccessibilityDisclosure#openSettings}, which asks first.
+     */
+    static void showSettings(Activity activity) {
         String key = new ComponentName(activity, DictateService.class).flattenToString(); Bundle args = new Bundle(); args.putString(":settings:fragment_args_key", key);
         activity.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(":settings:fragment_args_key", key).putExtra(":settings:show_fragment_args", args));
     }
