@@ -72,6 +72,13 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/dictate_service" />
         </service>
+        <!-- Still's voice keyboard: dictation into any app's text field as an input method (no accessibility). Only the system can bind it. -->
+        <service android:name=".VoiceKeyboard" android:exported="true" android:label="@string/voice_keyboard_label" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/voice_keyboard" />
+        </service>
+        <!-- Asks for the microphone on the voice keyboard's behalf (an input method can't show the dialog). Invisible, its own task. -->
+        <activity android:name=".MicActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity="dev.still.launcher.mic" android:excludeFromRecents="true" android:noHistory="true" android:label="Still" />
         <!-- Experiment "Catch-up" (CatchupExperiment): reads notifications from the apps chosen. Disabled until the experiment is switched on; Android binds it only once notification access is allowed. Ongoing notifications are filtered out by default. -->
         <service android:name=".CatchupListener" android:exported="true" android:enabled="false" android:label="Still Catch-up" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>

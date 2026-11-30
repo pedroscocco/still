@@ -65,6 +65,8 @@ icon('ic_wave', [line((4, 10.4), (4, 13.6)), line((8, 7.2), (8, 16.8)), line((12
 icon('ic_mic', [arc(12, 6.6, 2.9, 180, 360) + [(14.9, 11.2)] + arc(12, 11.2, 2.9, 0, 180) + [(9.1, 6.6)], arc(12, 11, 5.7, 10, 170), line((12, 16.9), (12, 20.4)), line((9.2, 20.6), (14.8, 20.4))], width=2.0)
 # Type instead: a T, the crossbar a touch long like a pen's.
 icon('ic_type', [line((5.2, 5.6), (18.8, 5.4)), line((12, 5.8), (12.1, 19.4))], width=2.3, amount=0.2)
+# The voice keyboard's delete key: a key pointing left with a cross in it.
+icon('ic_backspace', [[(9, 5.6), (20.2, 5.4), (20.4, 18.4), (9, 18.4), (3.4, 12), (9, 5.6)], line((11.8, 9.4), (16.8, 14.6)), line((16.8, 9.4), (11.8, 14.6))], width=1.9)
 icon('ic_send', [line((12, 19.5), (12, 4.8)), [(5.8, 10.8), (12, 4.6), (18.2, 10.9)]], width=2.3, amount=0.2)
 icon('ic_stop', [], fills=[[(7.2, 7.4), (16.8, 7.1), (17, 16.8), (7.1, 16.9), (7.2, 7.4)]], amount=0.35)
 icon('ic_chevron_left', [[(14.6, 5.6), (8.4, 12), (14.8, 18.4)]], width=2.0)

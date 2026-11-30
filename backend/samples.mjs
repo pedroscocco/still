@@ -13,7 +13,7 @@ export const MAX_BODY = Math.ceil(MAX_BYTES / 3) * 4 + 200000; // Base64 audio p
 export const MAX_SAMPLES = 1000;
 export const VOICES = ['normal', 'quiet', 'whisper'], PLACES = ['hand', 'desk'];
 /** Where a sample made from a real dictation came from (the phone's LastTake); rehearsed samples have no origin. */
-export const SURFACES = ['report', 'composer', 'home', 'pebble'], TIERS = ['device', 'cloud', 'none'], AUDIO = ['raw', 'speech'];
+export const SURFACES = ['report', 'composer', 'home', 'pebble', 'keyboard'], TIERS = ['device', 'cloud', 'none'], AUDIO = ['raw', 'speech'];
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
 const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : '';

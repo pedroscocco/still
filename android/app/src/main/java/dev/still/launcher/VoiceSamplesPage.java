@@ -259,7 +259,7 @@ final class VoiceSamplesPage {
     }
     /** "on the report page", for the page's lines. */
     static String where(String surface) {
-        return switch (surface) { case LastTake.REPORT -> "on the report page"; case LastTake.HOME -> "on home"; case LastTake.COMPOSER -> "to the assistant"; default -> "with the dictation pebble"; };
+        return switch (surface) { case LastTake.REPORT -> "on the report page"; case LastTake.HOME -> "on home"; case LastTake.COMPOSER -> "to the assistant"; case LastTake.KEYBOARD -> "with the voice keyboard"; default -> "with the dictation pebble"; };
     }
     private static String choice(String value, String[] allowed) { for (String v : allowed) if (v.equals(value)) return v; return allowed[0]; }
     private Api api() throws Exception { return new Api(prefs.getString("url", ""), Secrets.read(a)); }

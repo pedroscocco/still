@@ -25,7 +25,7 @@ final class LastTake {
     /** Ten minutes. */
     static final long LIFE_MS = 10 * 60_000L;
     /** Where it came from, for the sample's metadata: which surface, and which tier heard it. */
-    static final String REPORT = "report", COMPOSER = "composer", HOME = "home", PEBBLE = "pebble";
+    static final String REPORT = "report", COMPOSER = "composer", HOME = "home", PEBBLE = "pebble", KEYBOARD = "keyboard";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(r, "still-last-take"));
     private static Handler main; // Made on first use, so the pure parts load in JVM tests.
     private static synchronized Handler main() { if (main == null) main = new Handler(Looper.getMainLooper()); return main; }
@@ -50,7 +50,7 @@ final class LastTake {
     /** The surface a dictation's diagnostics name stands for ({@code report_listen} → report), or null for anything else. */
     static String surface(String name) {
         return switch (name) {
-            case "report_listen" -> REPORT; case "home_listen" -> HOME; case "dictation" -> COMPOSER; case "dictate_anywhere" -> PEBBLE;
+            case "report_listen" -> REPORT; case "home_listen" -> HOME; case "dictation" -> COMPOSER; case "dictate_anywhere" -> PEBBLE; case "voice_keyboard" -> KEYBOARD;
             default -> null;
         };
     }

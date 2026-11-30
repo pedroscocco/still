@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Still's voice keyboard (VoiceKeyboard): dictation into any app's text field through the input method framework, no
+  accessibility. One voice subtype, so keyboards that offer a "voice input" shortcut can find it.
+-->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:label="@string/voice_keyboard_subtype" android:imeSubtypeMode="voice" android:isAsciiCapable="false" />
+</input-method>
