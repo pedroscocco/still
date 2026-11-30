@@ -23,6 +23,8 @@ final class Updater {
     private static final long CHECK_EVERY = 15 * 60_000L, RETRY_APPLY = 60 * 60_000L;
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     static final String AUTO = "auto";
+    /** This build updates itself from the companion (debug and sideloaded release; the Play build updates through Play). */
+    static final boolean SUPPORTED = true;
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("still", 0); }
     private static File staged(Context c) { File dir = new File(c.getFilesDir(), "updates"); dir.mkdirs(); return new File(dir, "still.apk"); }
@@ -80,6 +82,12 @@ final class Updater {
         if (count >= 2) { needsConfirmation(c, true); Diagnostics.action("update_needs_confirmation", version); }
         else { prefs(c).edit().putLong("lastApply", System.currentTimeMillis() - RETRY_APPLY + 60_000).apply(); Diagnostics.action("update_retry_later", version); }
         prefs(c).edit().putInt("autoPending", count).apply();
+    }
+
+    /** Before a manual install: if Android doesn't yet let Still install updates, opens that setting and returns true. */
+    static boolean askInstallPermission(android.app.Activity a) {
+        if (a.getPackageManager().canRequestPackageInstalls()) return false;
+        a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + a.getPackageName()))); return true;
     }
 
     /** Manual "Check for update": download now and let Android confirm if it needs to. */

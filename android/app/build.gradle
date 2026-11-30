@@ -22,11 +22,24 @@ android {
                 keyPassword System.getenv('STILL_STORE_PASSWORD')
             }
         }
+        // Google Play upload key (scripts/build-play.sh). Play re-signs with the app signing key it holds; see docs/play/README.md.
+        play {
+            if (System.getenv('STILL_PLAY_KEYSTORE')) {
+                storeFile file(System.getenv('STILL_PLAY_KEYSTORE'))
+                storePassword System.getenv('STILL_PLAY_STORE_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('STILL_PLAY_STORE_PASSWORD')
+            }
+        }
     }
     buildTypes {
         debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
         release { signingConfig signingConfigs.release }
+        // The Google Play build: release without self-update (src/play replaces src/selfupdate). Build the AAB with scripts/build-play.sh.
+        play { initWith release; signingConfig signingConfigs.play; matchingFallbacks = ['release'] }
     }
+    // Self-update from the companion exists in debug and the sideloaded release only.
+    sourceSets { debug.java.srcDirs += 'src/selfupdate/java'; release.java.srcDirs += 'src/selfupdate/java' }
     packaging { jniLibs { useLegacyPackaging true } } // Compress the ~24 MB speech engine so OTA updates stay small.
     // On-device tests (app/src/androidTest): the real Silero model on recorded fixtures. Build with
     // :app:assembleDebugAndroidTest, install both debug APKs on your own emulator, then

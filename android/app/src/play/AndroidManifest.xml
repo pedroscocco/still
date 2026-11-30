@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      The Google Play build (build type "play"). Play forbids self-updates (Device and Network Abuse; REQUEST_INSTALL_PACKAGES
+      policy), so the installer permissions and receiver go. USE_EXACT_ALARM is only for alarm and calendar apps: the focus
+      timer's end then uses an inexact alarm (Focus.java already falls back when exact alarms aren't allowed).
+      See docs/play/README.md.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
+    <application>
+        <receiver android:name=".InstallReceiver" tools:node="remove" />
+    </application>
+</manifest>
