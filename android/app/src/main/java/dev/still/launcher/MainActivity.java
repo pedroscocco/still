@@ -844,7 +844,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) { toast(e.getMessage()); }
         })));
         macPanel.addView(button("Test connection", () -> task(() -> { api().request("/v1/health", null); return "Connected to your Mac."; })));
-        macPanel.addView(button("Check for update", this::checkUpdate));
+        if (Updater.SUPPORTED) macPanel.addView(button("Check for update", this::checkUpdate)); // The Play build updates through Play only.
         macPanel.addView(button("Report a problem", this::openReport));
         int waiting = Diagnostics.pendingReports();
         macPanel.addView(text("Or shake the phone anywhere in Still. Crashes, errors, and connection failures go to your Mac; prompts and answers don’t." + (waiting > 0 ? "\n" + waiting + " report" + (waiting == 1 ? "" : "s") + " waiting to send." : ""), 15, ink.soft));
@@ -950,9 +950,7 @@ public class MainActivity extends Activity {
             if (!getPackageName().equals(release.getString("applicationId"))) return "This update is for the release app. Install the release APK first.";
             ui(() -> Ink.show(new AlertDialog.Builder(this).setTitle("Update to " + release.optString("versionName"))
                 .setMessage("Download from your Mac and install?").setNegativeButton("Later", null).setPositiveButton("Download", (d,w) -> {
-                    if (!getPackageManager().canRequestPackageInstalls()) {
-                        toast("Allow updates from Still, then check again."); startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+getPackageName()))); return;
-                    }
+                    if (Updater.askInstallPermission(this)) { toast("Allow updates from Still, then check again."); return; }
                     task(() -> { Updater.install(this, client, release); return "Installing update…"; });
                 }), ink)); return "Update available.";
         });
