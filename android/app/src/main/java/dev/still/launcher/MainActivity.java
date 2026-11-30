@@ -817,6 +817,7 @@ public class MainActivity extends Activity {
             + (signedIn ? "If it takes over three seconds, you keep the raw text." : "It needs ChatGPT sign-in; until then you get the raw text."), 15, ink.soft));
         gap(dictationPanel, 4); dictationPanel.addView(button("Vocabulary", this::vocabularyPage)); // Words to spell your way (VocabularyPage).
         dictationPanel.addView(button("Record voice samples", this::voiceSamplesPage)); // For the dictation benchmark on the Mac (VoiceSamplesPage).
+        VoiceKeyboard.settingsRows(this, ink, dictationPanel); // The recommended way to dictate in other apps (no accessibility).
         DictateService.settingsRows(this, ink, dictationPanel);
 
         LinearLayout homePanel = section(content, "Home");

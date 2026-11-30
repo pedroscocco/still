@@ -7,8 +7,8 @@ android {
         applicationId 'dev.still.launcher'
         minSdk 33
         targetSdk 36
-        versionCode = (project.findProperty('stillVersionCode') ?: '34').toInteger()
-        versionName = (project.findProperty('stillVersionName') ?: '0.10.9')
+        versionCode = (project.findProperty('stillVersionCode') ?: '35').toInteger()
+        versionName = (project.findProperty('stillVersionName') ?: '0.11.0')
         // Phones and Apple Silicon emulators; keeps the speech engine to one native library.
         ndk { abiFilters 'arm64-v8a' }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner' // The platform's own runner: no test dependencies.

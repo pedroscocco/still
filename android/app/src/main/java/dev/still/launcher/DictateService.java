@@ -126,6 +126,7 @@ public final class DictateService extends AccessibilityService {
     private void check() {
         if (windows == null) return;
         if ((state == State.HIDDEN || state == State.READY) && !pebbleOn(this)) { field = null; hide(); return; } // On only for blocks: no pebble, nothing read.
+        if ((state == State.HIDDEN || state == State.READY) && VoiceKeyboard.shown) { field = null; hide(); return; } // Still's own voice keyboard is up: it has the wave already.
         Rect keyboard = keyboard();
         if (state == State.LISTENING || state == State.WORKING) { place(keyboard); return; } // The field was captured at the tap; finish that first.
         AccessibilityNodeInfo focus = keyboard == null ? null : findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
