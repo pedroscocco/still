@@ -28,7 +28,7 @@ final class BlocksPage {
         // Opened from a notification, recents or anywhere else, a blocked app is covered only while the accessibility service is on.
         LinearLayout outside = new LinearLayout(a); outside.setOrientation(LinearLayout.VERTICAL); outside.setPadding(0, 0, 0, ink.dp(10)); root.addView(outside);
         Runnable outsideRender = () -> {
-            outside.removeAllViews(); boolean on = DictateService.enabled(a);
+            outside.removeAllViews(); Experiment.BlocksOutside other = Experiments.hook(a, Experiment.BlocksOutside.class); boolean on = DictateService.enabled(a) || (other != null && other.catchesOutside(a)); // Experiments hook: caught without the accessibility switch.
             outside.setVisibility(on || blocks.all().isEmpty() ? View.GONE : View.VISIBLE);
             if (on) return;
             outside.addView(ink.text("Opened from a notification or recents, they aren’t caught.", 15, ink.soft, ink.sans));

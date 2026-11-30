@@ -25,6 +25,16 @@ interface Experiment {
     /** Switched off: drop anything it keeps or runs, so the app is back to how it was. */
     default void off(Context c) {}
 
+    /** Hook in StillApp.onCreate: work it keeps running in Still's process while it's on, started again whenever the process starts. */
+    interface Background {
+        void start(Context app);
+    }
+
+    /** Hook in BlocksPage: whether it catches blocked apps opened outside Still, so the page needn't ask for the accessibility switch. */
+    interface BlocksOutside {
+        boolean catchesOutside(Context c);
+    }
+
     /**
      * Hook in MainActivity.ask (and the composer, the answer page and home's send): the assistant's requests go to
      * another assistant instead of ChatGPT. Its reply is text for the answer page and nothing else: the listener's
