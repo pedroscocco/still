@@ -7,7 +7,7 @@ Files here:
 - [checklist.md](checklist.md): who does what, in order, from account creation to an internal-test install on Pedro's phone.
 - [permission-declarations.md](permission-declarations.md): Play Console declaration texts, and the in-app disclosure Play requires before the accessibility switch.
 - [data-safety.md](data-safety.md): answers for the Data safety form.
-- [privacy-policy.md](privacy-policy.md): a draft policy, and where to host it.
+- [privacy-policy.md](privacy-policy.md): the policy, published at <https://pedroscocco.github.io/still-privacy/>.
 - [store-listing.md](store-listing.md): title, short and full description, and the screenshots needed.
 
 ## Recommendations in one place

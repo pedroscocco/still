@@ -39,7 +39,7 @@ In order. **Pedro** = only Pedro can do it (his identity, payment, or his phone)
    - Add a What's new entry.
    - Check it on the emulator and with `check-motion`.
 10. **Coordinator:** record the disclosure video on the emulator: Agree goes to settings; No thanks stays in Still with the feature off. **Pedro:** upload it unlisted to YouTube or Drive.
-11. **Coordinator:** fill in the privacy policy's brackets and publish it, for example to GitHub Pages from a new public repo `still-privacy`. **Pedro:** creates the repo if the coordinator has no access, and approves the text, since it carries his name.
+11. ~~Publish the privacy policy.~~ Done 2026-12-01: <https://pedroscocco.github.io/still-privacy/> (public repo `pedroscocco/still-privacy`, approved by Pedro).
 12. **Coordinator:** take the store screenshots and make the feature graphic and the 512 px icon ([store-listing.md](store-listing.md)).
 
 ## 5. App content forms (Pedro in Play Console, texts ready to paste)

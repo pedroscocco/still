@@ -1,6 +1,6 @@
-# Still privacy policy (draft)
+# Still privacy policy
 
-Draft for the Play listing, 30 November 2026. Fill in the bracketed parts before publishing.
+Published at <https://pedroscocco.github.io/still-privacy/> (public repository `pedroscocco/still-privacy`). Edit here, then copy the policy part to that repository.
 
 **Where to host it.** Play needs a public, active URL that isn't a PDF and isn't geofenced. The companion is reachable only over Pedro's tailnet, so it can't host this page. Options, simplest first:
 
@@ -14,9 +14,9 @@ Use the same URL in Play Console's **App content › Privacy policy** field and 
 
 # Privacy policy for Still
 
-*Last updated: [date]*
+*Last updated: 1 December 2026*
 
-Still is a home screen (launcher) for Android made by [Pedro's legal name], [country] ("I"). This policy says what Still does with your data. Contact: [contact email].
+Still is a home screen (launcher) for Android made by Pedro Scocco ("I"). This policy says what Still does with your data. Questions: open an issue at <https://github.com/pedroscocco/still-privacy/issues>.
 
 ## The short version
 
@@ -42,7 +42,9 @@ The developer runs no server that receives your data. I don't sell or share your
 
 Still doesn't read or keep anything else on screen. Addresses are never stored or sent. Only the name of a blocked site it matched may be noted in diagnostics sent to your own paired computer.
 
-**Usage access.** If you allow it, Still reads how long you've used chosen apps today, to track habits such as "less than 30 minutes of Instagram". This stays on the phone.
+**Voice keyboard (optional).** If you pick "Still voice" as a keyboard, it works like the talk button: it records only while you tap it, transcribes as described above, and types the words into the text box. It doesn't record in password, PIN or card fields, or in incognito browser tabs, and it doesn't keep what you type.
+
+**Usage access.** If you allow it, Still reads how long you've used chosen apps today, to track habits such as "less than 30 minutes of Instagram". With the optional "Blocks without accessibility" experiment, it also checks which app is in front, to cover apps you blocked. This stays on the phone.
 
 **Health Connect.** If you allow it, Still reads your steps, exercise sessions and mindfulness minutes from Health Connect, read-only, to tick off habits. These values stay on the phone. Still never writes to Health Connect or shares this data.
 
