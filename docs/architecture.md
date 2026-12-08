@@ -1,6 +1,6 @@
 # Architecture proposal
 
-Status: long-term design. Version 0.4 implements the launcher and a single-turn, on-phone assistant (ChatGPT sign-in, on-device dictation) whose only actions are a small validated set of intents, the start of the action executor below; see [current implementation](implementation.md). Kotlin/Compose remains an option for a later UI rewrite. Personal-service integrations, content selection from a library, and policy control are still proposals.
+Status: long-term design. Version 0.11 implements the launcher, habits and blocks, and a single-turn, on-phone assistant (ChatGPT sign-in, on-device dictation) whose only actions are a small validated set of intents, the start of the action executor below; see [current implementation](implementation.md). Kotlin/Compose remains an option for a later UI rewrite. Personal-service integrations, content selection from a library, and policy control are still proposals.
 
 ## Launcher
 
