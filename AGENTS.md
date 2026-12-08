@@ -8,6 +8,7 @@ Read README.md and docs/implementation.md before changing the app/service protoc
 - Validate Android changes with `./android/gradlew -p android :app:assembleDebug :app:lintDebug`.
 - Smoke scripts clear the specified app's data; use only an emulator. `smoke-android.py` uses a local fake of the ChatGPT stream (debug builds only) and no quota.
 - The assistant runs on the phone (ChatGPT sign-in, `gpt-6.1-terra`). It may only act through the validated tools in `Actions.java`; add capabilities there, never by interpreting free text.
+- This repository is public on GitHub. Never commit secrets, report text or screenshots, real voice recordings, tailnet hostnames, phone addresses or personal emails.
 - `.local/` contains private pairing/signing data and releases. Never print or commit secrets. Preserve the existing signing key for updates.
 - Keep the release client HTTPS-only. The companion binds to localhost behind Tailscale Serve.
 - Assistant replies are text, never device commands. Add future actions through an explicitly validated protocol.
