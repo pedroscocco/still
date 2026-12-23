@@ -1072,7 +1072,7 @@ public class MainActivity extends Activity {
         else if (code == ASK_MIC) { if (granted && page.equals("assistant")) toggleDictation(); else if (!granted && status != null) status.setText("Dictation needs microphone access."); }
     }
     @Override protected void onResume() {
-        super.onResume(); Keyboard.resumed(this, true); shake.start(); refreshApps(); if (blockScreen != null) blockScreen.returned(); Diagnostics.flushSoon(); cameBack();
+        super.onResume(); Keyboard.resumed(this, true); shake.start(); refreshApps(); if (blockScreen != null) blockScreen.returned(); Diagnostics.flushSoon(); cameBack(); if (shortcuts != null) shortcuts.resumed();
         Habits habits = Habits.get(this); if (!habits.checkDay()) habits.refresh(); // A new day refreshes by itself.
         if (habitWatch != null) habitWatch.habitsChanged(); // The habit line or page catches up with anything missed while away (access granted in settings, say).
         if (water != null && page.equals("home")) water.stir(); // Home comes into view: the water moves a little, then settles.

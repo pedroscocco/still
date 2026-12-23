@@ -15,8 +15,11 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.*;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
+import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
 
 /**
@@ -410,7 +413,13 @@ final class ShortcutSheet {
         if (Shortcuts.add(activity, app, host.apps())) { sheet.performHapticFeedback(HapticFeedbackConstants.CONFIRM); worker.execute(() -> AppIcons.warm(activity.getApplicationContext(), List.of(app))); }
         stopAdding();
     }
+    private final Runnable timesChange = new Runnable() { @Override public void run() {
+        if (!isOpen() || grid == null) return;
+        if (!adding && find != null && find.getText().length() == 0) refill(); else grid.postDelayed(this, 60_000); // Busy finding an app: look again in a minute.
+    } };
     private void refill() { if (grid != null) { grid.removeAllViews(); fill(grid); } }
+    /** Still came back to the front: a sheet left open shows the shortcuts for now (their times may have passed meanwhile). */
+    void resumed() { if (isOpen() && !adding && find != null && find.getText().length() == 0) refill(); }
 
     /** Holding an app found by name: add it to the shortcuts or take it off, or its App info. */
     private void offer(Actions.App app) {
@@ -420,9 +429,10 @@ final class ShortcutSheet {
             changed();
         }));
     }
-    /** Holding a shortcut: remove it here, reorder them in Settings › Shortcuts, or its App info. */
+    /** Holding a shortcut: choose when it shows, remove it here, reorder them in Settings › Shortcuts, or its App info. */
     private void manage(Actions.App app) {
         AppMenu.show(activity, ink, app, null, "sheet_shortcut",
+            new AppMenu.Choice("When it shows…", () -> ShortcutTimesForm.show(activity, ink, app, this::changed)),
             new AppMenu.Choice("Remove from shortcuts", () -> { Shortcuts.remove(activity, app, host.apps()); changed(); }),
             new AppMenu.Choice("Reorder shortcuts", () -> { closeNow(); host.edit(); }));
     }
@@ -431,8 +441,13 @@ final class ShortcutSheet {
 
     /** The shortcuts, four to a row, then the + tile while there's room; or the hint when there are none. */
     private void fill(LinearLayout into) {
-        Context c = activity; List<Actions.App> apps = Shortcuts.get(c, host.apps());
-        if (apps.isEmpty()) {
+        Context c = activity; List<Actions.App> all = Shortcuts.get(c, host.apps());
+        // Shortcuts with times show only then (ShortcutTimes); while the sheet stays open, it fills again at the next change.
+        Map<String, ShortcutTimes.Schedule> times = ShortcutTimes.all(c); LocalDateTime now = LocalDateTime.now();
+        List<Actions.App> apps = ShortcutTimes.shown(all, times, now);
+        into.removeCallbacks(timesChange); LocalDateTime edge = ShortcutTimes.nextEdge(all, times, now);
+        if (edge != null) into.postDelayed(timesChange, ShortcutTimes.delay(ZonedDateTime.now(), edge));
+        if (all.isEmpty()) {
             TextView title = ink.text("No shortcuts yet", 22, ink.ink, ink.casual); title.setAccessibilityHeading(true); into.addView(title);
             TextView hint = ink.text("Pick up to " + Shortcuts.MAX + " apps you open many times a day. They’ll wait here, a swipe up from home, so you needn’t say or type their names.", 16, ink.soft, ink.sans);
             hint.setPadding(0, ink.dp(4), 0, ink.dp(14)); into.addView(hint);
@@ -440,7 +455,8 @@ final class ShortcutSheet {
             row.addView(ink.pill("Add a shortcut", true, () -> startAdding("empty")), new LinearLayout.LayoutParams(-2, ink.dp(52)));
             into.addView(row); return;
         }
-        Blocks blocks = Blocks.get(c); boolean room = apps.size() < Shortcuts.MAX; int cells = apps.size() + (room ? 1 : 0);
+        if (apps.isEmpty()) { TextView none = ink.text("Nothing for now. Your shortcuts show at the times you chose.", 16, ink.soft, ink.sans); none.setPadding(0, 0, 0, ink.dp(10)); into.addView(none); }
+        Blocks blocks = Blocks.get(c); boolean room = all.size() < Shortcuts.MAX; int cells = apps.size() + (room ? 1 : 0);
         LinearLayout row = null;
         for (int i = 0; i < cells; i++) {
             if (i % 4 == 0) { row = new LinearLayout(c); row.setClipChildren(false); row.setClipToPadding(false); into.addView(row, new LinearLayout.LayoutParams(-1, -2)); }
