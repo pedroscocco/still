@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../server.mjs';
 import { createGitHub, scriptSecret, localDay, dayAllowed, HabitValues } from '../habits.mjs';
+// Recent days: the companion keeps values for 30 days, so fixed dates would age out.
+const dayAgo = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10), recent = dayAgo(2), before = dayAgo(3);
 
 const token = 'test-only-token-01234567890123456789';
 const noGitHub = { commits: async () => { throw new Error('GitHub must not be asked'); } };
@@ -32,15 +34,15 @@ test('the script secret is an HMAC of the key under the pairing token (the phone
 test('a script sets a value with its key secret or the pairing token, and only for its own key', async t => {
   const { call } = await setup(t);
   const pages = scriptSecret(token, 'pages');
-  assert.deepEqual((await call('/v1/habits/value', { key: 'pages', value: 12, day: '2026-11-18' }, pages)).body, { key: 'pages', day: '2026-11-18', value: 12 });
-  assert.equal((await call('/v1/habits/value', { key: 'pushups', value: 5, day: '2026-11-18' }, pages)).status, 401);
+  assert.deepEqual((await call('/v1/habits/value', { key: 'pages', value: 12, day: recent }, pages)).body, { key: 'pages', day: recent, value: 12 });
+  assert.equal((await call('/v1/habits/value', { key: 'pushups', value: 5, day: recent }, pages)).status, 401);
   assert.equal((await call('/v1/habits/value', { key: 'pages', value: 1 }, 'wrong')).status, 401);
-  assert.equal((await call('/v1/habits/value', { key: 'pushups', value: '30', day: '2026-11-18' })).status, 200);
+  assert.equal((await call('/v1/habits/value', { key: 'pushups', value: '30', day: recent })).status, 200);
   // The secret never authorizes anything else.
-  assert.equal((await call('/v1/habits?days=2026-11-18&keys=pages', null, pages)).status, 401);
+  assert.equal((await call(`/v1/habits?days=${recent}&keys=pages`, null, pages)).status, 401);
   assert.equal((await call('/v1/health', null, pages)).status, 401);
-  const read = (await call('/v1/habits?days=2026-11-17,2026-11-18&tz=Europe/Lisbon&keys=pages,pushups,unknown')).body;
-  assert.deepEqual(read.values, { pages: { '2026-11-18': 12 }, pushups: { '2026-11-18': 30 } });
+  const read = (await call(`/v1/habits?days=${before},${recent}&tz=Europe/Lisbon&keys=pages,pushups,unknown`)).body;
+  assert.deepEqual(read.values, { pages: { [recent]: 12 }, pushups: { [recent]: 30 } });
   assert.equal(read.github, undefined);
 });
 
@@ -81,9 +83,9 @@ test('keys named like Object’s own properties are plain keys', async t => {
 
 test('values survive a companion restart', async t => {
   const { call, start } = await setup(t);
-  await call('/v1/habits/value', { key: 'pages', value: 3, day: '2026-11-18' });
+  await call('/v1/habits/value', { key: 'pages', value: 3, day: recent });
   const again = await start();
-  assert.deepEqual((await again('/v1/habits?days=2026-11-18&keys=pages')).body.values, { pages: { '2026-11-18': 3 } });
+  assert.deepEqual((await again(`/v1/habits?days=${recent}&keys=pages`)).body.values, { pages: { [recent]: 3 } });
 });
 
 // A fake api.github.com: the user, their events, repos and compares.
