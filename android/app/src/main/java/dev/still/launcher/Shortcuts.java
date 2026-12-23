@@ -50,7 +50,8 @@ final class Shortcuts {
         list.add(app.component()); store(c, list); Diagnostics.action("shortcut_added", app.packageName()); return true;
     }
     static void remove(Context c, Actions.App app, List<Actions.App> installed) {
-        List<String> list = stored(c); if (list.removeIf(s -> s.equals(app.component()) || resolve(List.of(s), installed).contains(app))) { store(c, list); Diagnostics.action("shortcut_removed", app.packageName()); }
+        List<String> list = stored(c); if (list.removeIf(s -> s.equals(app.component()) || resolve(List.of(s), installed).contains(app))) { store(c, list); Diagnostics.action("shortcut_removed", app.packageName());
+            if (ShortcutTimes.get(c, app.packageName()) != null) ShortcutTimes.set(c, app.packageName(), null); }
     }
     /** Moves {@code app} to {@code index} among the installed shortcuts. */
     static void move(Context c, Actions.App app, int index, List<Actions.App> installed) {
