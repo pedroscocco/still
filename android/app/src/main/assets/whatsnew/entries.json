@@ -1,6 +1,19 @@
 {
   "entries": [
     {
+      "id": "0.12.0-shortcut-times",
+      "version": "0.12.0",
+      "date": "2026-12-23",
+      "title": "Shortcuts that show at certain times",
+      "points": [
+        "Choose the days and hours a shortcut shows, like Slack on weekdays from 9:30 to 17:30. At other times it stays off the sheet.",
+        "Switch on “Not on bank holidays” and it stays away on England and Wales bank holidays too. It works offline.",
+        "Tap a shortcut in Settings › Shortcuts, or hold one on the sheet and choose When it shows. You can still open it by name any time."
+      ],
+      "image": "shortcut-times.jpg",
+      "reports": ["492f6153-1aca-4111-92e5-99d437472168"]
+    },
+    {
       "id": "0.11.0-voice-keyboard",
       "version": "0.11.0",
       "date": "2026-11-30",
