@@ -26,17 +26,30 @@ final class AppMenu {
 
     record Choice(String label, Runnable action) {}
 
-    /** The shortcut choice most app menus offer: take it off the shortcuts, add it, or (when full) nothing. {@code after} runs once it changed. */
-    static Choice shortcut(Activity a, Actions.App app, List<Actions.App> apps, Runnable after) {
-        if (Shortcuts.contains(a, app, apps)) return new Choice("Remove from shortcuts", () -> { Shortcuts.remove(a, app, apps); after.run(); });
-        if (Shortcuts.full(a, apps)) return null;
-        return new Choice("Add to shortcuts", () -> { Shortcuts.add(a, app, apps); after.run(); });
+    /** What holding an app offers about the shortcuts, in order: a shortcut's times and taking it off, adding one, or (when full) nothing. */
+    enum Offer { WHEN, REMOVE, ADD }
+    static List<Offer> offers(boolean shortcut, boolean full) {
+        if (shortcut) return List.of(Offer.WHEN, Offer.REMOVE);
+        return full ? List.of() : List.of(Offer.ADD);
     }
-    /** The note that goes with {@link #shortcut}. */
+    /** The choices for {@link #offers}, ready for {@link #show}. {@code after} runs once the shortcuts or a shortcut's times changed. */
+    static Choice[] shortcut(Activity a, Ink ink, Actions.App app, List<Actions.App> apps, Runnable after) {
+        List<Choice> out = new ArrayList<>();
+        for (Offer o : offers(Shortcuts.contains(a, app, apps), Shortcuts.full(a, apps))) out.add(switch (o) {
+            case WHEN -> new Choice("When it shows…", () -> ShortcutTimesForm.show(a, ink, app, after));
+            case REMOVE -> new Choice("Remove from shortcuts", () -> { Shortcuts.remove(a, app, apps); after.run(); });
+            case ADD -> new Choice("Add to shortcuts", () -> { Shortcuts.add(a, app, apps); after.run(); });
+        });
+        return out.toArray(new Choice[0]);
+    }
+    /** The note that goes with {@link #shortcut}: a shortcut with times says them, and "hidden now" while it's off the sheet. */
     static String shortcutNote(Activity a, Actions.App app, List<Actions.App> apps) {
-        if (Shortcuts.contains(a, app, apps)) return "On your shortcuts.";
+        if (Shortcuts.contains(a, app, apps)) return note(ShortcutTimes.get(a, app.packageName()), java.time.LocalDateTime.now());
         if (Shortcuts.full(a, apps)) return "Your shortcuts are full (" + Shortcuts.MAX + "). Remove one to make room.";
         return null;
+    }
+    static String note(ShortcutTimes.Schedule when, java.time.LocalDateTime now) {
+        return when == null ? "On your shortcuts." : "On your shortcuts.\n" + when.text() + (when.shows(now) ? "" : " · hidden now");
     }
 
     /** @param where for diagnostics: which place the app was held in */
