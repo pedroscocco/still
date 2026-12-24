@@ -23,7 +23,7 @@ public class AppMenuTest {
 
     @Test public void theNoteSaysAShortcutsTimesAndWhetherItIsHiddenNow() {
         assertEquals("On your shortcuts.", AppMenu.note(null, THURSDAY_0923));
-        assertEquals("On your shortcuts.\nWeekdays 9:30–17:30 · hidden now", AppMenu.note(WORK, THURSDAY_0923));
+        assertEquals("On your shortcuts, hidden now.\nWeekdays 9:30–17:30", AppMenu.note(WORK, THURSDAY_0923));
         assertEquals("On your shortcuts.\nWeekdays 9:30–17:30", AppMenu.note(WORK, THURSDAY_1000));
     }
 }

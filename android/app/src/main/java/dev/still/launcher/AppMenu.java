@@ -49,7 +49,7 @@ final class AppMenu {
         return null;
     }
     static String note(ShortcutTimes.Schedule when, java.time.LocalDateTime now) {
-        return when == null ? "On your shortcuts." : "On your shortcuts.\n" + when.text() + (when.shows(now) ? "" : " · hidden now");
+        return when == null ? "On your shortcuts." : (when.shows(now) ? "On your shortcuts.\n" : "On your shortcuts, hidden now.\n") + when.text();
     }
 
     /** @param where for diagnostics: which place the app was held in */

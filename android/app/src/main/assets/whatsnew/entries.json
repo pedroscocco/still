@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "0.12.1-shortcut-times-anywhere",
+      "version": "0.12.1",
+      "date": "2026-12-24",
+      "title": "Change when a shortcut shows, wherever you hold it",
+      "points": [
+        "Hold a shortcut you found by name on the sheet, even one hidden right now, and choose When it shows.",
+        "All apps and the composer’s suggestions offer it too, and the menu tells you when a shortcut is hidden and its times."
+      ],
+      "image": "shortcut-find-when.jpg",
+      "reports": ["e07d954b-5d7a-4c9a-8efb-00ed45522c67"]
+    },
+    {
       "id": "0.12.0-shortcut-times",
       "version": "0.12.0",
       "date": "2026-12-23",
