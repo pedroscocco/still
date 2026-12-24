@@ -421,11 +421,11 @@ final class ShortcutSheet {
     /** Still came back to the front: a sheet left open shows the shortcuts for now (their times may have passed meanwhile). */
     void resumed() { if (isOpen() && !adding && find != null && find.getText().length() == 0) refill(); }
 
-    /** Holding an app found by name: add it to the shortcuts or take it off, or its App info. */
+    /** Holding an app found by name: a shortcut's times or take it off, add it, or its App info. Shortcuts hidden now by their times are found too. */
     private void offer(Actions.App app) {
         List<Actions.App> apps = host.apps(); boolean had = Shortcuts.contains(activity, app, apps);
-        AppMenu.show(activity, ink, app, AppMenu.shortcutNote(activity, app, apps), "sheet_find", AppMenu.shortcut(activity, app, apps, () -> {
-            if (!had) worker.execute(() -> AppIcons.warm(activity.getApplicationContext(), List.of(app)));
+        AppMenu.show(activity, ink, app, AppMenu.shortcutNote(activity, app, apps), "sheet_find", AppMenu.shortcut(activity, ink, app, apps, () -> {
+            if (!had && Shortcuts.contains(activity, app, host.apps())) worker.execute(() -> AppIcons.warm(activity.getApplicationContext(), List.of(app)));
             changed();
         }));
     }

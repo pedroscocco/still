@@ -12,7 +12,7 @@ import android.widget.*;
  * "When it shows" for one shortcut: a paper dialog with the seven days as round toggles, From and Until rows that
  * open the time picker, and a "Not on bank holidays" switch. Save keeps it ({@link ShortcutTimes}); "Always show"
  * takes the schedule away. Opened from Settings › Shortcuts (a tap on a row, or holding one) and from holding a
- * shortcut on the sheet. See docs/implementation.md#shortcuts.
+ * shortcut anywhere: on the sheet, in its find results, in All apps or the composer ({@link AppMenu#shortcut}). See docs/implementation.md#shortcuts.
  */
 final class ShortcutTimesForm {
     private ShortcutTimesForm() {}

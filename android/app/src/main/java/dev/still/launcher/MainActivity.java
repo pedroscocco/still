@@ -934,11 +934,14 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Holding an app in the list: add it to (or take it off) the shortcuts, or its Android app info. */
+    /** Holding an app in the list: add it to the shortcuts, or a shortcut's times or take it off, or its Android app info. */
     private void appMenu(Actions.App app, List<Actions.App> entries, String where) {
         boolean has = Shortcuts.contains(this, app, entries);
-        String note = has ? "On your shortcuts. Swipe up on home to open it." : AppMenu.shortcutNote(this, app, entries);
-        AppMenu.show(this, ink, app, note, where, AppMenu.shortcut(this, app, entries, () -> toast(has ? "Removed from shortcuts." : "Added to shortcuts.")));
+        String note = has && ShortcutTimes.get(this, app.packageName()) == null ? "On your shortcuts. Swipe up on home to open it." : AppMenu.shortcutNote(this, app, entries);
+        AppMenu.show(this, ink, app, note, where, AppMenu.shortcut(this, ink, app, entries, () -> {
+            boolean now = Shortcuts.contains(this, app, entries);
+            if (now != has) toast(has ? "Removed from shortcuts." : "Added to shortcuts.");
+        }));
     }
 
     // ---- Companion, updates, reports ----
